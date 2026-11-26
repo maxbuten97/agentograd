@@ -42,6 +42,11 @@ function sameZone(one, other) {
  */
 function zonesOf(country) {
   if (typeof country !== 'string' || !/^[A-Za-z]{2}$/.test(country)) return [];
+  /**
+   * (The list of a locale's time zones is newer than the library these programs are checked against
+   * (es2024), which knows it in neither of its forms: so both are said here.)
+   * @type {Intl.Locale & {getTimeZones?: () => string[]|undefined, timeZones?: string[]}}
+   */
   const locale = new Intl.Locale('und', { region: country.toUpperCase() });
   // (the list was a property before it became a method: Node 20 has the one, Node 24 the other)
   const zones = typeof locale.getTimeZones === 'function' ? locale.getTimeZones() : locale.timeZones;

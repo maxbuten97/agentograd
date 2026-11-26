@@ -6,13 +6,18 @@
 import { statusLine, placeLine, weatherLine, limitUntil } from './text.js';
 
 /**
+ * @import { CastActor, TownLimit } from '../sim/director.js'
+ * @import { StreamState } from '../data/stream.js'
+ */
+
+/**
  * The scene in words, as a screen reader will read it out: the limit that holds the town up, if one
  * does; the weather, if it is known (a guess by the calendar is not told); then everybody in town.
  * @param {object} scene
- * @param {object[]} scene.actors agents and helpers (`kind`, `name`, `fact`, `intent`)
+ * @param {CastActor[]} scene.actors agents and helpers (`kind`, `name`, `fact`, `intent`)
  * @param {import('../sim/weather.js').Air} scene.air
  * @param {string|null} scene.place the name of the town's city, where it is told
- * @param {object|null} scene.limit Director.limit
+ * @param {TownLimit|null} scene.limit Director.limit
  * @returns {string[]} in lower case: these are read, not looked at
  */
 export function sceneLines({ actors, air, place, limit }) {
@@ -44,7 +49,8 @@ const NO_ANSWER = {
  * @param {boolean} town.demo
  * @param {boolean} town.inTelegram the page is the Mini App, behind a relay
  * @param {number} town.residents how many agents the town has
- * @param {object} town.source the data source (`denied`, `connected`, `lost`, `meta.collector`)
+ * @param {{denied: boolean, connected: boolean|null, lost?: boolean, meta: Partial<StreamState>}} town.source the
+ *        data source (`denied`, `connected`, `lost`, `meta.collector`): data/stream.js, or the demo, which is never lost
  * @returns {string[]|null} the lines of the notice, the first one its heading; null when there is nothing to say
  */
 export function townNotice({ demo, inTelegram, residents, source }) {

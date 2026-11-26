@@ -12,6 +12,11 @@ import { paintingAt } from '../gfx/paintings.js';
 import { HOME, OFFICE, LIFT, LEVELS, FLOOR_H, MAX_AGENTS, MAX_BOTS, deskX, botX } from './map.js';
 import { signAt } from '../sim/roofsign.js';
 
+/**
+ * @import { Scene, Director } from '../sim/director.js'
+ * @import { Air } from '../sim/weather.js'
+ */
+
 const hx = HOME.x;
 const ox = OFFICE.x;
 const ROOF = -FLOOR_H * 3;
@@ -134,6 +139,11 @@ function television(ctx, mode, t) {
   }
 }
 
+/**
+ * What gets written on the board, a stroke at a time: where on the board a stroke is, its size, and its
+ * colour on the grid (gfx/palette.js c3).
+ * @type {Array<[x: number, y: number, w: number, h: number, color: string]>}
+ */
 const BOARD_STROKES = [
   [3, 3, 14, 1, '125'], [3, 5, 9, 1, '334'],
   [4, 9, 12, 1, '125'], [4, 15, 12, 1, '125'], [4, 9, 1, 7, '125'], [15, 9, 1, 7, '125'],
@@ -164,6 +174,11 @@ function whiteboard(ctx, strokes) {
 
 /**
  * Indoors, behind the agents.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Scene} scene
+ * @param {Director['doors']} doors how far every door is open, 0..1
+ * @param {number} strokes how much has been written on the board (Director.boardStrokes)
+ * @param {number} t seconds
  * @param {{hour: number, minute: number}} clock what the clock on the wall shows: the time of the town's city
  */
 export function liveInBack(ctx, scene, doors, strokes, t, clock) {
@@ -225,19 +240,34 @@ function serverLights(ctx, visitors, t) {
   }
 }
 
-/** Lights that stay visible in a dark room. The `light` argument is the brightness of every room (0..1). */
+/**
+ * Lights that stay visible in a dark room. The `light` argument is the brightness of every room (0..1).
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Scene} scene
+ * @param {Record<string, number>} light by the id of the room (Director.light)
+ * @param {number} t seconds
+ */
 export function liveInGlow(ctx, scene, light, t) {
   if (light.server < 0.5) serverLights(ctx, scene.servers, t);
 }
 
-/** Indoors, in front of the agents: the monitors on the desks. */
+/**
+ * Indoors, in front of the agents: the monitors on the desks.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Scene} scene
+ * @param {number} t seconds
+ */
 export function liveInFront(ctx, scene, t) {
   for (let i = 0; i < MAX_AGENTS; i++) monitor(ctx, deskX(i) + 15, -FLOOR_H - 20, scene.desks[i], t, i);
 }
 
 /**
  * Outdoors, behind the agents.
- * @param {import('../sim/weather.js').Air} air the weather: it stops the fountain and sends the pigeons away
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Scene} scene
+ * @param {Director['doors']} doors how far every door is open, 0..1
+ * @param {number} t seconds
+ * @param {Air} air the weather: it stops the fountain and sends the pigeons away
  */
 export function liveOutBack(ctx, scene, doors, t, air) {
   // front doors: closed in the wall, or swung open onto the street
@@ -353,6 +383,9 @@ const SIGN_W = 74;
 
 /**
  * Things that shine: drawn after the night tint so they stay bright.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} night how much night there is, 0..1
+ * @param {number} t seconds
  * @param {boolean} halos the machine can show soft light: lamps and signs get a halo at night
  * @param {{headline: string|null, weatherSign: string|null, limitSign: string[]|null}} scene what the roof
  *        sign has to say: a piece of news, which goes before everything; the weather and the limit that

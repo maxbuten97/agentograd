@@ -27,16 +27,34 @@ const FINAL = new Set(['taken', 'nobody', 'expired']);
 
 const listOf = (value, max) => (Array.isArray(value) ? value.slice(0, max) : []);
 
+/** @import { LetterFate, QuestionAnswer, WireLetter } from '../types/wire' */
+
+/**
+ * A letter of a person, while it is on its way to the computer of its agent.
+ * @typedef {object} Letter
+ * @property {string} id
+ * @property {string} machine the computer the agent is on
+ * @property {string} agent the session it is for
+ * @property {string} name what that agent is called to the person
+ * @property {string} text
+ * @property {QuestionAnswer|null} question with it, this is the answer to a question the agent holds, and no letter for it to read
+ * @property {number} at
+ * @property {boolean} saidWaiting the person was told that it waits for its agent
+ */
+
 /**
  * @param {object} deps
- * @param {(userId: string, letter: object, outcome: 'taken'|'waiting'|'nobody'|'expired'|'lost') => void} deps.outcome
+ * @param {(userId: string, letter: Letter, outcome: LetterFate) => void} deps.outcome
  *        told what became of a letter: `waiting` once at most and not as the last word, each of the others as the last
  * @param {() => number} [deps.clock]
  * @param {number} [deps.holdMs]
  * @param {number} [deps.keepMs]
  */
 function createPost({ outcome, clock = Date.now, holdMs = HOLD_MS, keepMs = KEEP_MS }) {
-  /** userId -> Map<letter id, {id, machine, agent, name, text, at, saidWaiting}> */
+  /**
+   * userId -> the letters of that person that are on their way, by their names
+   * @type {Map<string, Map<string, Letter>>}
+   */
   const letters = new Map();
   /** "userId/machine" -> the request of that computer that waits for letters: { answer, have } */
   const held = new Map();
@@ -76,11 +94,11 @@ function createPost({ outcome, clock = Date.now, holdMs = HOLD_MS, keepMs = KEEP
      * Takes a letter of a person for an agent on one of their computers.
      * @param {string} userId
      * @param {string} machine the computer the agent is on
-     * @param {{agent: string, name: string, text: string, question?: {key: string, answers: string[]}}} written the agent, what it
+     * @param {{agent: string, name: string, text: string, question?: QuestionAnswer|null}} written the agent, what it
      *        is called to the person, and the letter. With `question` it is no letter for the agent to read, but the
      *        person's answer to a question the agent holds for them (relay/bot.js): the key of that question, and an
      *        answer to each thing asked; `text` is then those answers in words, for what the person is told of it
-     * @returns {object|null} the letter; null when too many letters of that person are on their way already
+     * @returns {Letter|null} the letter; null when too many letters of that person are on their way already
      */
     send(userId, machine, { agent, name, text, question = null }) {
       let mine = letters.get(userId);
@@ -103,7 +121,7 @@ function createPost({ outcome, clock = Date.now, holdMs = HOLD_MS, keepMs = KEEP
      * @param {string} machine
      * @param {{wait?: boolean, have?: unknown, done?: unknown}} said `have`: the letters it holds (their names);
      *        `done`: [{ id, outcome }]; `wait`: when there is nothing for it, the answer may wait until there is
-     * @returns {Promise<Array<{id: string, agent: string, text: string, question?: object}>>}
+     * @returns {Promise<WireLetter[]>}
      */
     ask(userId, machine, { wait = false, have, done } = {}) {
       settle(userId, listOf(done, 50));

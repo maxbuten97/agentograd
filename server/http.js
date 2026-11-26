@@ -16,7 +16,9 @@ const sendJson = (res, status, value) => send(res, status, JSON.stringify(value)
 
 /**
  * Reads a JSON object from a request body of at most `limit` bytes.
- * @returns {Promise<object>} the object; an empty one for an empty body, or for JSON that is no object
+ * @returns {Promise<Record<string, any>>} the object; an empty one for an empty body, or for JSON that is no
+ *          object. What is in it is whatever was sent: a request body is a boundary of the program, and
+ *          nobody vouches for the shape of a field of it. Whoever reads one looks at it before using it.
  * @throws {HttpError} 413 for a body that is too large, 400 for one that is no JSON
  */
 function readJson(req, limit) {

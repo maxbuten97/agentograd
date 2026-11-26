@@ -8,6 +8,8 @@ import { c3 } from '../gfx/palette.js';
 import { rect, seededRandom } from '../gfx/pixels.js';
 import { drawText, fitText, textWidth, LINE_H } from '../gfx/font.js';
 
+/** @import { Machine } from '../gfx/machines.js' */
+
 /** A rising word is cut to this width: file names can be long. */
 const WORD_MAX_W = 110;
 
@@ -33,8 +35,24 @@ const MAX_SPARKS = 240;
 const MAX_WORDS = 60;
 
 /**
+ * A spark, or a sheet of paper: a small rectangle that flies apart and falls. `mark` is the colour of
+ * the line across a sheet (null for a spark); `age` and `life` are in seconds.
+ * @typedef {{x: number, y: number, w: number, h: number, mark: string|null, vx: number, vy: number, gravity: number,
+ *            age: number, life: number, color: string}} Spark
+ */
+
+/**
+ * A word that rises and fades: where it starts (`x` is its middle, `half` half its width), who says it
+ * (`from`), whether it is its speaker's last for now (`final`). `age` is negative while it waits to appear.
+ * @typedef {{x: number, y: number, half: number, text: string, color: string, age: number, life: number,
+ *            from: string|null, final: boolean}} Word
+ */
+
+/**
  * Whether two words can ever be drawn over each other: they stand over one another, and not so
  * far apart in height that one could not reach the other while it rises.
+ * @param {Word} one
+ * @param {Word} other
  */
 const mayMeet = (one, other) => Math.abs(one.x - other.x) < one.half + other.half && Math.abs(one.y - other.y) < WORD_RISE + WORD_GAP;
 
@@ -54,13 +72,17 @@ const TONES = { good: c3('574'), bad: c3('733'), cheer: c3('774'), calm: c3('667
 
 export class Effects {
   constructor() {
+    /** @type {Spark[]} */
     this.sparks = [];
+    /** @type {Word[]} */
     this.words = [];
     this.random = seededRandom(1987);
   }
 
   /**
    * Sparks flying apart from a point.
+   * @param {number} x where, in world coordinates
+   * @param {number} y
    * @param {string[]} colors one of SPARKS
    * @param {{count?: number, speed?: number, lift?: number, life?: number, gravity?: number}} [how]
    *        `lift` is the upward push every spark gets (pixels per second), `gravity` pulls them back down
@@ -79,7 +101,12 @@ export class Effects {
     if (this.sparks.length > MAX_SPARKS) this.sparks.splice(0, this.sparks.length - MAX_SPARKS);
   }
 
-  /** A sheet of paper leaving a desk: it is tossed up and to the side, and sails down. */
+  /**
+   * A sheet of paper leaving a desk: it is tossed up and to the side, and sails down.
+   * @param {number} x where, in world coordinates
+   * @param {number} y
+   * @param {number} towards 1 to the right, -1 to the left
+   */
   sheet(x, y, towards) {
     const random = this.random;
     this.sparks.push({
@@ -97,7 +124,10 @@ export class Effects {
    * words in its way have risen a line above where it starts; as all rise at one pace, that line
    * stays between them. A word that would wait too long for its turn is not said at all.
    *
-   * @param {string} tone one of TONES
+   * @param {number} x where it starts, in world coordinates: the middle of its width
+   * @param {number} y
+   * @param {string} text
+   * @param {keyof typeof TONES} tone one of TONES
    * @param {object} [how]
    * @param {string|null} [how.from] who says it: any key that tells one speaker from another
    * @param {boolean} [how.final] the speaker's last word for now (the end of a turn). It is always
@@ -111,9 +141,11 @@ export class Effects {
     const fitted = fitText(text, WORD_MAX_W);
     // half its width, with the outline, and a pixel for being drawn on whole pixels
     const half = Math.ceil(textWidth(fitted) / 2) + 2;
+    /** @type {Word} */
     const word = { x, y, half, text: fitted, color: TONES[tone], age: 0, life: WORD_LIFE, from, final };
     if (!final) return this.queue(word);
 
+    /** @param {Word} other */
     const waiting = other => other.age < 0 && !other.final;
     if (from !== null) this.words = this.words.filter(other => !(waiting(other) && other.from === from));
     const behind = this.words.filter(other => waiting(other) && mayMeet(other, word));
@@ -126,6 +158,7 @@ export class Effects {
 
   /**
    * Gives a word its turn: the moment from which nothing is in its way.
+   * @param {Word} word
    * @returns {boolean} false when that moment is too far off, or the town is full of words: the word
    *          is then not said (a speaker's last word always is)
    */
@@ -152,6 +185,7 @@ export class Effects {
     return true;
   }
 
+  /** @param {number} dt seconds since the last call */
   update(dt) {
     for (const spark of this.sparks) {
       spark.age += dt;
@@ -167,6 +201,7 @@ export class Effects {
 
 /**
  * Where a word is drawn at this moment of its life.
+ * @param {Pick<Word, 'y'|'age'>} word
  * @returns {number|null} the y of its top; null while it waits to appear
  */
 export function wordTop(word) {
@@ -180,6 +215,8 @@ const GOING_OUT = 0.35;
 /**
  * How much of an effect shows as it goes out. A machine with patterns lets it fade;
  * an 8-bit one can only show a thing or not, so there it flickers.
+ * @param {{age: number, life: number}} effect a spark or a word
+ * @param {Machine} machine
  * @returns {number} 0..1 opacity
  */
 function presence(effect, machine) {
@@ -189,7 +226,7 @@ function presence(effect, machine) {
   return Math.floor(effect.age * 24) % 2 ? 1 : 0;
 }
 
-/** @param {Effects} effects @param {typeof import('../gfx/machines.js').MACHINES.sega} machine */
+/** @param {CanvasRenderingContext2D} ctx @param {Effects} effects @param {Machine} machine */
 export function drawEffects(ctx, effects, machine) {
   for (const spark of effects.sparks) {
     const shown = presence(spark, machine);

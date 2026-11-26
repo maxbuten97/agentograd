@@ -52,27 +52,64 @@ export const ROOMS = [
   { id: 'board', level: 'O2', x0: ox + 251, x1: ox + OFFICE.w - WALL },
 ];
 
-/** The rectangle of a room in world coordinates: from its ceiling to its floor. */
+/**
+ * A rectangle in world coordinates: its left edge, its top, its width and its height.
+ * @typedef {{x: number, y: number, w: number, h: number}} Box
+ */
+
+/**
+ * The rectangle of a room in world coordinates: from its ceiling to its floor.
+ * @param {typeof ROOMS[number]} room
+ * @returns {Box}
+ */
 export const roomBox = room => ({ x: room.x0, y: LEVELS[room.level].y - ROOM_H, w: room.x1 - room.x0, h: ROOM_H });
 
 export const MAX_AGENTS = 8;
 export const MAX_BOTS = 8;
 
 const DESK_PITCH = 36;
+/** @param {number} slot */
 export const deskX = slot => ox + 50 + slot * DESK_PITCH;
 
 const BUNK_PITCH = 36;
+/** @param {number} bunk */
 export const bunkX = bunk => hx + 84 + bunk * BUNK_PITCH;
 
 const BOT_PITCH = 18;
+/** @param {number} index */
 export const botX = index => ox + 176 + index * BOT_PITCH;
+
+/**
+ * A place where an actor can settle.
+ * @typedef {object} Spot
+ * @property {string} id
+ * @property {string} zone which part of the town it belongs to: 'desk', 'lounge', 'town', 'home', 'bed'…
+ * @property {string} level the walkable line it is on: a key of LEVELS
+ * @property {number} x
+ * @property {string} pose what whoever settles there does (sim/actor.js)
+ * @property {number} face which way they look: 1 right, -1 left
+ * @property {number} [owner] whose it is, where it is somebody's own (a desk, a bed): the slot of that agent
+ * @property {number} [lift] of a bed: how high over the floor its mattress is
+ * @property {string} [act] the pastime, for the status text
+ * @property {boolean} [roofed] outdoors, but under something that keeps the rain off
+ */
 
 /**
  * Spots: places where an agent can settle. `pose` says what the agent does there,
  * `face` which way it looks (1 right, -1 left), `act` names the pastime for the status text.
  * See `isOpenAir` for which of them are out in the weather.
+ * @type {Spot[]}
  */
 export const SPOTS = [];
+/**
+ * @param {string} zone
+ * @param {string} level
+ * @param {number} x
+ * @param {string} pose
+ * @param {number} [face]
+ * @param {Pick<Spot, 'owner'|'lift'|'act'|'roofed'>} [extra]
+ * @returns {Spot}
+ */
 const spot = (zone, level, x, pose, face = 1, extra = {}) => {
   const entry = { id: `${zone}${SPOTS.filter(s => s.zone === zone).length}`, zone, level, x, pose, face, ...extra };
   SPOTS.push(entry);
@@ -124,19 +161,33 @@ spot('home', 'G', hx + 224, 'sitdrink', -1, { act: 'tea' });
 spot('home', 'H1', hx + 27, 'paint', 1, { act: 'paint' });
 spot('home', 'H1', hx + 59, 'water', 1, { act: 'plants' });
 
+/** @param {string} zone */
 export const spotsIn = zone => SPOTS.filter(s => s.zone === zone);
+/** @param {string} zone @param {number} slot */
 export const ownSpot = (zone, slot) => SPOTS.find(s => s.zone === zone && s.owner === slot);
 
-/** Is this point inside a building (lit, not affected by the night outside)? */
+/**
+ * Is this point inside a building (lit, not affected by the night outside)?
+ * @param {string} level
+ * @param {number} x
+ */
 export function isIndoors(level, x) {
   if (level === 'OR') return false;
   if (level !== 'G') return true;
   return (x > hx && x < hx + HOME.w) || (x > ox && x < ox + OFFICE.w);
 }
 
-/** Is whoever settles on this spot out in the weather: outdoors, with no roof overhead? */
+/**
+ * Is whoever settles on this spot out in the weather: outdoors, with no roof overhead?
+ * @param {Spot} spot
+ */
 export const isOpenAir = spot => !spot.roofed && !isIndoors(spot.level, spot.x);
 
+/**
+ * The room a point is in; null when it is in none.
+ * @param {string} level
+ * @param {number} x
+ */
 export function roomAt(level, x) {
   return ROOMS.find(room => room.level === level && x >= room.x0 && x < room.x1) || null;
 }
@@ -145,12 +196,16 @@ export function roomAt(level, x) {
 // Routes
 // ---------------------------------------------------------------------------------------------
 
-/** Connections between levels: [levelA, xA, levelB, xB, kind]. */
+/**
+ * Connections between levels: [levelA, xA, levelB, xB, kind].
+ * @type {Array<[string, number, string, number, 'stairs'|'lift']>}
+ */
 const LINKS = [['G', STAIRS.low.x, 'H1', STAIRS.high.x, 'stairs']];
 for (let i = 0; i < LIFT.levels.length; i++) {
   for (let j = i + 1; j < LIFT.levels.length; j++) LINKS.push([LIFT.levels[i], LIFT.x, LIFT.levels[j], LIFT.x, 'lift']);
 }
 
+/** @param {string} level */
 function hopsFrom(level) {
   const hops = [];
   for (const [a, xa, b, xb, kind] of LINKS) {
@@ -161,8 +216,20 @@ function hopsFrom(level) {
 }
 
 /**
+ * A leg of a route: a walk along a level to `x`, or the stairs or the lift from one level to another.
+ * Whoever goes by a leg keeps on it how far they have got (sim/actor.js): that it has begun
+ * (`started`), the share of the stairs climbed (`progress`), the seconds spent at the lift (`time`).
+ * @typedef {{t: 'walk', x: number}
+ *   | {t: 'stairs'|'lift', from: string, to: string, fromX: number, toX: number, started?: boolean, progress?: number, time?: number}} Leg
+ */
+
+/**
  * Plans how to get from one point to another.
- * @returns {Array<{t:'walk', x:number} | {t:'stairs'|'lift', from:string, to:string, fromX:number, toX:number}>}
+ * @param {string} fromLevel
+ * @param {number} fromX
+ * @param {string} toLevel
+ * @param {number} toX
+ * @returns {Leg[]}
  */
 export function planRoute(fromLevel, fromX, toLevel, toX) {
   // breadth-first search over levels (there are five of them)
@@ -181,6 +248,7 @@ export function planRoute(fromLevel, fromX, toLevel, toX) {
   const hops = [];
   for (let level = toLevel; cameBy.get(level); level = cameBy.get(level).from) hops.unshift(cameBy.get(level));
 
+  /** @type {Leg[]} */
   const legs = [];
   let x = fromX;
   for (const hop of hops) {
@@ -192,7 +260,11 @@ export function planRoute(fromLevel, fromX, toLevel, toX) {
   return legs;
 }
 
-/** Total walking distance of a route, used to decide whether to hurry. */
+/**
+ * Total walking distance of a route, used to decide whether to hurry.
+ * @param {Leg[]} legs
+ * @param {number} fromX
+ */
 export function routeLength(legs, fromX) {
   let x = fromX;
   let total = 0;

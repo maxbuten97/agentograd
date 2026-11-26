@@ -54,12 +54,40 @@ const ASK_GRACE_MS = 4000;
 const LIMIT_WORDS = { hours: 'пятичасовой лимит', week: 'недельный лимит', other: 'лимит' };
 
 /**
- * @param {object} town the town's reading and wording (relay/town.js loadTown)
- * @param {object} town.presence public/js/sim/presence.js
- * @param {object} town.text public/js/ui/text.js
- * @param {object} town.weather public/js/sim/weather.js
- * @param {object} town.tiers timing of an agent's day (live)
- * @param {number} [town.minTurnMs] shorter turns end without a message
+ * @import { Fact, Weather } from '../types/facts'
+ * @import { Town, Presence, LimitNow } from '../types/town'
+ */
+
+/**
+ * A piece of news (see the top of the file): something to say about an agent or of the whole town,
+ * or the word that a question put to the person is over.
+ * @typedef {{text: string, agent: string|null, reply: boolean, direct: boolean, ask?: import('../types/facts').Question & {name: string}}} Said
+ * @typedef {{agent: string, askOver: string}} AskOver
+ * @typedef {Said | AskOver} News
+ */
+
+/**
+ * What is remembered of an agent between the reviews of its person's town.
+ * @typedef {object} Memo
+ * @property {string|null} attention the call already announced as waiting for the person
+ * @property {{key: string, since: number}|null} asking the question whose variants are waited for, and since when
+ * @property {string|null} asked the question that was put to the person with its variants, by its key
+ * @property {boolean} running whether a turn was running at the last review
+ * @property {number|null} startedAt when that turn began; null when the part the collector read does not say
+ * @property {number} seenAt since when it has been seen running here
+ * @property {string|null} ended the end of a turn (the sheet's `endId`) that is already known
+ */
+
+/**
+ * A limit that holds a person's town up, as it is remembered.
+ * @typedef {{kind: LimitNow['kind'], model: string|null, resetsAt: number|null, told: boolean}} HeldLimit
+ * @typedef {{agents: Map<string, Memo>, limits: Map<string, HeldLimit>, shown: Map<string, string>}} Known what is remembered of a person's town
+ */
+
+/**
+ * @param {Pick<Town, 'presence'|'text'|'weather'|'tiers'> & {minTurnMs?: number}} town the town's reading and
+ *        wording (relay/town.js loadTown): sim/presence.js, ui/text.js, sim/weather.js of the page, the timing
+ *        of an agent's day (live); `minTurnMs`: shorter turns end without a message
  */
 function createNotifier({ presence: reading, text: wording, weather: { townClock }, tiers, minTurnMs = 30e3 }) {
   const { derivePresence, limitAt, limitKey } = reading;
@@ -128,8 +156,9 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
    * When a limit will be lifted, as a line of a message; nothing when its sheet does not say.
    * The time of day is told where the clock of the person's city is known (their collector reports
    * its weather): this server's own clock is of another place.
-   * @param {object} limit a reading of limitAt
-   * @param {object|null} weather the weather report of the person's town
+   * @param {LimitNow} limit a reading of limitAt
+   * @param {number} now relay clock, ms
+   * @param {Weather|null} weather the weather report of the person's town
    */
   function resetLine(limit, now, weather) {
     if (limit.resetsAt === null) return '';
@@ -150,12 +179,12 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
 
   /**
    * @param {string} userId
-   * @param {object[]} agents the person's current fact sheets
+   * @param {Fact[]} agents the person's current fact sheets
    * @param {number} now relay clock, ms
    * @param {object} context
    * @param {boolean} context.watched whether the person has the town open right now
-   * @param {object|null} [context.weather] the weather report of their town, when there is one
-   * @returns {Array<{text: string, agent: string|null, reply: boolean, direct: boolean}>} the news, oldest first
+   * @param {Weather|null} [context.weather] the weather report of their town, when there is one
+   * @returns {News[]} the news, oldest first
    */
   function review(userId, agents, now, { watched, weather = null }) {
     const known = memoryOf(userId);
@@ -258,8 +287,8 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
 
   /**
    * Remembers a limit that holds a person's town up.
-   * @param {Map} limits the limits remembered for that person
-   * @param {object} limit a reading of limitAt or limitsAt
+   * @param {Known['limits']} limits the limits remembered for that person
+   * @param {LimitNow} limit a reading of limitAt or limitsAt
    * @param {boolean} told the person has had a message about it
    */
   function keep(limits, limit, told) {
@@ -277,7 +306,9 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
   /**
    * Keeps the limits that hold a person's town up: every one its sheets show (those of helpers
    * too: it is one account), so that the person can be told when its time is up.
-   * @param {object} known what is remembered of that person's town
+   * @param {Known} known what is remembered of that person's town
+   * @param {Fact[]} agents
+   * @param {number} now
    */
   function noteLimits(known, agents, now) {
     const present = new Set();
@@ -314,7 +345,7 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
    * The limits whose time is up, for whoever they held up: one message for each. Asked between
    * reports and without them: a limit is lifted by the clock, whatever the person's computer does.
    * @param {number} now relay clock, ms
-   * @returns {Array<[string, object[]]>} [userId, news] (see the top of the file)
+   * @returns {Array<[string, News[]]>} [userId, news] (see the top of the file)
    */
   function due(now) {
     const out = [];

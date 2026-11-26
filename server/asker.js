@@ -37,6 +37,8 @@ const fs = require('fs');
 const { letterboxAt, alive } = require('./letterbox');
 const { readInput, HOSTS } = require('./waiter');
 
+/** @import { QuestionItem } from '../types/facts' */
+
 /** How often an asker looks for its answer. */
 const LOOK_MS = 400;
 /** As much of the end of a transcript as is looked through for the call that asks: it is the last thing written there. */
@@ -56,20 +58,34 @@ const DESCRIPTION_MAX = 600;
 /** An answer of the person's own words may be this long. */
 const ANSWER_MAX = 2000;
 
+/**
+ * Whether something is a record of JSON (and no list of it). What is in one is whatever the agent
+ * called its tool with: every field is looked at where it is read.
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
 const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/**
+ * Whether something is a text that says something, and is no longer than it may be.
+ * @param {unknown} value
+ * @param {number} max the most characters it may have
+ * @returns {value is string}
+ */
 const isText = (value, max) => typeof value === 'string' && value.trim() !== '' && value.length <= max;
 
 /**
  * What is asked, as it is held for whoever answers from elsewhere: every question with its variants.
  * @param {unknown} input what the agent called AskUserQuestion with
- * @returns {Array<{question: string, header: string|null, multiSelect: boolean, options: Array<{label: string, description: string|null}>}>|null}
- *          null when it is not a question of the shape this program knows: such a one is left to the window
+ * @returns {QuestionItem[]|null} null when it is not a question of the shape this program knows: such a
+ *          one is left to the window
  */
 function itemsOf(input) {
   if (!isRecord(input) || !Array.isArray(input.questions) || input.questions.length < 1 || input.questions.length > ITEMS_MAX) return null;
+  /** @type {QuestionItem[]} */
   const items = [];
   for (const asked of input.questions) {
     if (!isRecord(asked) || !isText(asked.question, QUESTION_MAX) || !Array.isArray(asked.options) || asked.options.length < 1 || asked.options.length > OPTIONS_MAX) return null;
+    /** @type {QuestionItem['options']} */
     const options = [];
     for (const option of asked.options) {
       if (!isRecord(option) || !isText(option.label, LABEL_MAX)) return null;
@@ -87,6 +103,8 @@ function itemsOf(input) {
 /**
  * The answers as they came from elsewhere, when they are answers to what was asked: one to each
  * question, a text of the person's choice (the name of a variant, several names, or words of their own).
+ * @param {Array<{question: string}>} items what was asked
+ * @param {unknown} given what came as the answers to it
  * @returns {string[]|null}
  */
 function answersTo(items, given) {
@@ -99,7 +117,7 @@ function answersTo(items, given) {
  * and the answers to it, as it would with what the person chose in the window. Written in ASCII
  * alone: a shell that stands between this program and Claude Code (PowerShell) would otherwise read
  * the letters of the question in a code page of its own.
- * @param {object} input what the agent called the tool with
+ * @param {Record<string, unknown>} input what the agent called the tool with
  * @param {Array<{question: string}>} items
  * @param {string[]} answers
  */
@@ -124,7 +142,8 @@ function decisionOf(input, items, answers) {
  * is the past of the session: the question it is started for cannot have been answered yet, so a
  * call of these words that the turn has gone past already is an earlier one (the agent asks the same
  * again), and the one to follow is still to be written.
- * @param {unknown} file the transcript, as the event names it
+ * @param {string} file the transcript, as the event names it. (Another program names it: whether it is a
+ *        name at all is looked at here, and what is none is followed nowhere.)
  * @param {Array<{question: string}>} items what is asked
  * @param {{clock?: () => number, tailBytes?: number, findMs?: number}} [options]
  * @returns {{movedOn: () => boolean}|null} `movedOn`: whether the question waits no more — or cannot be
@@ -255,7 +274,7 @@ function followerOf(file, items, { clock = Date.now, tailBytes = TAIL_BYTES, fin
  * @param {ReturnType<typeof letterboxAt>} options.box
  * @param {string} options.session the session Claude Code started this asker in
  * @param {number|null} options.claude the process of that session, where Claude Code names it
- * @param {object[]} options.items what is asked (`itemsOf`)
+ * @param {QuestionItem[]} options.items what is asked (`itemsOf`)
  * @param {number} [options.pid] this asker's own process
  * @param {() => number} [options.clock]
  * @param {(pid: number) => boolean} [options.isAlive]
@@ -299,6 +318,12 @@ async function hold({ box, session, claude, items, pid = process.pid, clock = Da
 async function main({ lettersDir, env = process.env }) {
   let said = null;
   try {
+    /**
+     * (What Claude Code told this hook. Each thing in it is looked at before it is used: the session
+     * and the transcript where `follower` is made, the input of the tool by `itemsOf` — a few lines
+     * before they are read again, which the compiler does not follow. So to it they are of any type.)
+     * @type {Record<string, any>|null}
+     */
     const told = await readInput(process.stdin);
     const claude = Number(env.CLAUDE_PID);
     const items = told && told.tool_name === 'AskUserQuestion' ? itemsOf(told.tool_input) : null;

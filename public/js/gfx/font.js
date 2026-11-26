@@ -128,6 +128,7 @@ const ALIASES = {
 /**
  * Where every glyph stands in the atlas and how wide it is. Known from the table alone, with nothing
  * painted: how wide a text is can be asked wherever there is no canvas to paint on.
+ * @type {Map<string, {x: number, w: number}>}
  */
 const slots = new Map();
 const PARSED = Object.entries(GLYPHS).map(([char, source]) => {
@@ -143,7 +144,9 @@ for (const { char, rows } of PARSED) {
   atlasW += rows[0].length + 1;
 }
 
+/** every glyph in white, side by side: painted when the first text is drawn @type {HTMLCanvasElement|null} */
 let whiteAtlas = null;
+/** colour -> the same atlas in that colour @type {Map<string, HTMLCanvasElement>} */
 const tintedAtlases = new Map();
 
 function buildAtlas() {
@@ -159,6 +162,7 @@ function buildAtlas() {
   return canvas;
 }
 
+/** @param {string} color a CSS colour */
 function atlasFor(color) {
   if (!whiteAtlas) whiteAtlas = buildAtlas();
   let atlas = tintedAtlases.get(color);
@@ -174,9 +178,10 @@ function atlasFor(color) {
   return atlas;
 }
 
+/** text -> the glyphs it is drawn with, for the texts drawn lately @type {Map<string, Array<{x: number, w: number}>>} */
 const prepared = new Map();
 
-/** Maps a string to the glyphs that will be drawn for it. */
+/** Maps a string to the glyphs that will be drawn for it. @param {string} text */
 function glyphsOf(text) {
   let list = prepared.get(text);
   if (list) return list;
@@ -195,6 +200,7 @@ function glyphsOf(text) {
   return list;
 }
 
+/** @param {string} text @returns {number} how many pixels wide the text is drawn (at scale 1) */
 export function textWidth(text) {
   const list = glyphsOf(text);
   let width = 0;
@@ -202,7 +208,11 @@ export function textWidth(text) {
   return Math.max(0, width - 1);
 }
 
-/** Cuts `text` so it fits `maxWidth` pixels, ending with an ellipsis when something was cut. */
+/**
+ * Cuts `text` so it fits `maxWidth` pixels, ending with an ellipsis when something was cut.
+ * @param {string} text
+ * @param {number} maxWidth
+ */
 export function fitText(text, maxWidth) {
   if (textWidth(text) <= maxWidth) return text;
   const chars = [...String(text)];
@@ -219,9 +229,12 @@ export function fitText(text, maxWidth) {
 /**
  * Breaks `text` into lines of at most `maxWidth` pixels, between its words. A word wider than a
  * whole line is cut (see fitText).
+ * @param {string} text
+ * @param {number} maxWidth
  * @returns {string[]} the lines; one empty line for a text without words
  */
 export function wrapText(text, maxWidth) {
+  /** @type {string[]} */
   const lines = [];
   let line = '';
   for (const word of String(text).split(/\s+/).filter(Boolean)) {
@@ -237,8 +250,17 @@ export function wrapText(text, maxWidth) {
   return lines;
 }
 
+/** @param {string} color a palette key (one character) or any CSS colour */
 const resolve = color => (color.length === 1 ? PAL[color] : color);
 
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Array<{x: number, w: number}>} list the glyphs: where each stands in the atlas, and how wide it is
+ * @param {number} x
+ * @param {number} y
+ * @param {string} color
+ * @param {number} scale
+ */
 function drawRun(ctx, list, x, y, color, scale) {
   const atlas = atlasFor(resolve(color));
   let cx = x;
@@ -250,6 +272,11 @@ function drawRun(ctx, list, x, y, color, scale) {
 
 /**
  * Draws text with its top-left corner at (x, y).
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} text
+ * @param {number} x
+ * @param {number} y
+ * @param {string} [color] a palette key (one character) or any CSS colour
  * @param {{shadow?: string, outline?: string, scale?: number, align?: 'left'|'center'|'right'}} [options]
  * @returns {number} width of the drawn text in pixels
  */

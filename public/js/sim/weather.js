@@ -8,12 +8,14 @@
 import { DAYLIGHT, WEATHER_FRESH_MS } from '../config.js';
 import { lookup } from '../lookup.js';
 
+/** @import { Weather } from '../../../types/facts.js' */
+
 export const SKIES = ['clear', 'cloudy', 'overcast', 'fog', 'rain', 'snow', 'storm'];
 
 /**
  * @typedef {object} Air
  * @property {'clear'|'cloudy'|'overcast'|'fog'|'rain'|'snow'|'storm'} sky
- * @property {0|1|2|3} force how hard it falls: 0 nothing, 1 light, 2 steady, 3 heavy
+ * @property {number} force how hard it falls: 0 nothing, 1 light, 2 steady, 3 heavy
  * @property {'rain'|'snow'|null} fall what falls from the sky
  * @property {boolean} thunder
  * @property {number} cloud how much of the sky is covered, 0..1
@@ -27,6 +29,7 @@ export const SKIES = ['clear', 'cloudy', 'overcast', 'fog', 'rain', 'snow', 'sto
  *           turning into another, or the other way, is no change of weather
  */
 
+/** @type {Array<Air['season']>} */
 const SEASONS = ['winter', 'spring', 'summer', 'autumn'];
 
 /**
@@ -44,6 +47,11 @@ const FALL = lookup({ rain: 'rain', storm: 'rain', snow: 'snow' });
 /** A wind of this speed and more blows as hard as the picture can show. */
 const GALE_KMH = 45;
 
+/**
+ * How much of the daylight a sky takes away, 0..1.
+ * @param {Air['sky']} sky
+ * @param {number} force
+ */
 function gloomOf(sky, force) {
   switch (sky) {
     case 'cloudy': return 0.12;
@@ -56,7 +64,13 @@ function gloomOf(sky, force) {
   }
 }
 
-/** The parts of the air that follow from the sky alone. */
+/**
+ * The parts of the air that follow from the sky alone.
+ * @param {Air['sky']} sky
+ * @param {number} force how hard the report says it falls
+ * @param {number} cloud how much of the sky is covered, 0..1
+ * @returns {Pick<Air, 'sky'|'force'|'fall'|'thunder'|'cloud'|'gloom'>}
+ */
 function under(sky, force, cloud) {
   const fall = FALL[sky] || null;
   // a sky nothing falls from has no force; one that rains or snows has at least a little
@@ -65,7 +79,7 @@ function under(sky, force, cloud) {
 }
 
 /**
- * @param {object|null} weather the report of the server (`Weather` of server/forecast.js); null when it has none
+ * @param {Weather|null} weather the report of the server (`Weather` of server/forecast.js); null when it has none
  * @param {Date} date today, for the season
  * @returns {Air}
  */
@@ -83,9 +97,9 @@ export function airOf(weather, date) {
 /**
  * A report says what the weather is only for a while after it was observed: one that a stopped
  * stream or a sleeping computer left behind is no weather.
- * @param {object|null|undefined} weather the latest report the page has
+ * @param {Weather|null|undefined} weather the latest report the page has
  * @param {number} now epoch milliseconds
- * @returns {object|null} the report while it is fresh, otherwise null
+ * @returns {Weather|null} the report while it is fresh, otherwise null
  */
 export function freshReport(weather, now) {
   return weather && now - weather.at <= WEATHER_FRESH_MS ? weather : null;
@@ -93,14 +107,18 @@ export function freshReport(weather, now) {
 
 const DAY_MIN = 1440;
 
-/** The minute of the day (with its fraction) on a clock that is `offsetMin` minutes ahead of UTC. */
+/**
+ * The minute of the day (with its fraction) on a clock that is `offsetMin` minutes ahead of UTC.
+ * @param {number} offsetMin
+ * @param {number} now epoch milliseconds
+ */
 const minuteAt = (offsetMin, now) => (((now / 60000 + offsetMin) % DAY_MIN) + DAY_MIN) % DAY_MIN;
 
 /**
  * What the clock of the town shows: the day of the week and the time in the city its weather is
  * reported for, wherever the device that shows the town happens to be. Where the report does not
  * say how that city's clock stands (or there is no report), it is the clock of the device.
- * @param {object|null} weather the report of the server
+ * @param {Weather|null} weather the report of the server
  * @param {number} now epoch milliseconds
  * @param {Date} device the same moment as this device sees it
  * @returns {{weekday: number, hour: number, minute: number, ofCity: boolean}} `weekday` counts from
@@ -120,7 +138,7 @@ export function townClock(weather, now, device) {
  * The hour of the town's own day (see config.js DAYLIGHT) the sky is at. Where the sunrise and the
  * sunset of the place are known, the town's sun rises and sets with the real one: the real day and
  * the real night are stretched onto the town's. Otherwise the sky follows the clock of this device.
- * @param {object|null} weather the report of the server
+ * @param {Weather|null} weather the report of the server
  * @param {number} now epoch milliseconds
  * @param {number} clockHour the hour on this device's clock, 0..24
  * @returns {number} 0..24

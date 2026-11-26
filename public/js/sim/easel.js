@@ -7,6 +7,13 @@
 import { hashString } from '../gfx/pixels.js';
 import { composePainting } from '../gfx/paintings.js';
 
+/**
+ * What stands on the easel: which picture it is (`seed`, `title`: gfx/paintings.js), whose (`owner`: the
+ * id of the resident who paints it; null for the one the town opens with), how far it has got
+ * (`progress`, 0..1), and for how long it has stood finished (`admiredMs`).
+ * @typedef {{seed: number, title: string, owner: string|null, progress: number, admiredMs: number}} EaselCanvas
+ */
+
 export class Easel {
   constructor() {
     /** the residents paint something new every day */
@@ -19,6 +26,11 @@ export class Easel {
     this.canvas = this.newCanvas(null, 1);
   }
 
+  /**
+   * @param {string|null} painterId
+   * @param {number} progress 0..1
+   * @returns {EaselCanvas}
+   */
   newCanvas(painterId, progress) {
     const seed = hashString(`${painterId}:${this.day}:${this.canvases++}`);
     return { seed, title: composePainting(seed).title, owner: painterId, progress, admiredMs: 0 };
@@ -27,6 +39,7 @@ export class Easel {
   /**
    * The resident at the easel works on the picture for `dt` seconds.
    * @param {string} painterId
+   * @param {number} dt seconds
    * @param {{paintMs: number, admireMs: number}} tiers how long a picture takes, and how long it stands finished
    */
   paint(painterId, dt, { paintMs, admireMs }) {

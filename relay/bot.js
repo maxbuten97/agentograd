@@ -130,6 +130,7 @@ function telegramApi(token) {
       throw new Error(`${method}: ${failureReason(err)}`);
     }
     if (answer.ok) return answer.result;
+    /** @type {Error & {code?: number, retryAfter?: number}} */
     const error = new Error(`${method}: ${answer.description || response.status}`);
     error.code = answer.error_code;
     error.retryAfter = answer.parameters ? answer.parameters.retry_after : undefined;
@@ -138,21 +139,42 @@ function telegramApi(token) {
 }
 
 /**
+ * @import { Store } from './store'
+ * @import { Hub } from './hub'
+ * @import { Threads } from './threads'
+ * @import { createCodes } from './codes'
+ * @import { createLocal } from './local'
+ * @import { createPost } from './post'
+ * @import { createStatusLine, createDayLines } from './status'
+ * @import { Ask } from './asks'
+ */
+
+/**
+ * Whatever the bot says to a person, as it waits in the queue of their chat (relay/outbox.js).
+ * @typedef {object} Saying
+ * @property {string} html
+ * @property {Record<string, any>} [extra] what else the message carries: its buttons
+ * @property {string|null} [agent] the agent it is about
+ * @property {boolean} [direct] it answers what the person did themself
+ * @property {{ask: Ask, item: number}} [ask] the part of a question it shows (relay/asks.js)
+ */
+
+/**
  * @param {object} deps
  * @param {ReturnType<typeof telegramApi>} deps.api
- * @param {object} deps.config relay configuration
- * @param {import('./store').Store} deps.store
- * @param {ReturnType<import('./codes').createCodes>} deps.codes
- * @param {import('./hub').Hub} deps.hub
+ * @param {Record<string, any>} deps.config relay configuration
+ * @param {InstanceType<typeof Store>} deps.store
+ * @param {ReturnType<typeof createCodes>} deps.codes
+ * @param {InstanceType<typeof Hub>} deps.hub
  * @param {(userId: string) => 'ok'|'closed'|'full'} deps.admit whether this person may use the relay
  * @param {(userId: string) => void} deps.forget removes everything known about a person
- * @param {(fact: object, helpers: object[], now: number) => string} deps.statusOf one line about an agent
- * @param {(day: object|null, agents: object[], now: number) => object|null} deps.dayLines the totals of a day in words (relay/status.js)
- * @param {ReturnType<import('./local').createLocal>|null} [deps.local] the tie to the computer this relay runs
+ * @param {ReturnType<typeof createStatusLine>} deps.statusOf one line about an agent (relay/status.js)
+ * @param {ReturnType<typeof createDayLines>} deps.dayLines the totals of a day in words (relay/status.js)
+ * @param {ReturnType<typeof createLocal>|null} [deps.local] the tie to the computer this relay runs
  *        on (relay/local.js), where there is one: Start with its word makes the sender the person of that computer
- * @param {ReturnType<import('./post').createPost>|null} [deps.post] where letters to agents go (relay/post.js);
+ * @param {ReturnType<typeof createPost>|null} [deps.post] where letters to agents go (relay/post.js);
  *        without it the bot takes no letters
- * @param {import('./threads').Threads|null} [deps.threads] which message of the bot was about which agent
+ * @param {InstanceType<typeof Threads>|null} [deps.threads] which message of the bot was about which agent
  * @param {object} [deps.pace] other waits than the usual ones: of the asking for messages (PACE), and of the
  *        sending of notifications (relay/outbox.js)
  */
@@ -231,6 +253,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
    * it is about, and `direct` says that it answers what the person did themself.
    */
   const outbox = createOutbox({
+    /** @param {string} userId @param {Saying} message */
     async deliver(userId, message) {
       // (a part of a question that was answered elsewhere while this waited to be sent is not shown any more)
       if (message.ask && !asks.isOpen(message.ask.ask)) return;
@@ -409,7 +432,12 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
     if (refusal) say(userId, escapeHtml(refusal), {}, ask.agent);
   }
 
-  /** A button of a question was pressed: a variant is chosen, marked, the marking is done, or the person will answer in words. */
+  /**
+   * A button of a question was pressed: a variant is chosen, marked, the marking is done, or the person will answer in words.
+   * @param {string} userId
+   * @param {Record<string, any>} query the press, as Telegram tells it
+   * @param {string[]} pressed what the button carries: which kind of press, of which question, of which part and variant
+   */
   function pressedAsk(userId, query, [, what, short, itemText, optionText]) {
     const ask = asks.of(userId, short);
     if (!ask) {
@@ -686,7 +714,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
      * Introduces the bot to Telegram and starts receiving messages. A Telegram that cannot be reached
      * (the network is not up yet, the service is slow) is tried again until it can: said once. A token
      * Telegram does not know is not tried again.
-     * @returns {Promise<object>} the bot as Telegram names it; rejects when Telegram refuses the token
+     * @returns {Promise<{username: string}>} the bot as Telegram names it; rejects when Telegram refuses the token
      */
     async start() {
       let pause = timing.pollRetryMs;

@@ -16,10 +16,27 @@ const { recapOf } = require('./toolCatalog');
 const { digestOf } = require('./digest');
 const { cutAt } = require('./text');
 
+/** @import { Input } from './toolCatalog' */
+
 /** As much of an agent's last words as is kept to give the gist of: the gist is in their beginning. */
 const WORDS_MAX = 6000;
 
 const text = value => (typeof value === 'string' && value ? value : null);
+
+/**
+ * Something the agent wrote, and the message of the transcript it is from (the id of that message;
+ * null where the transcript names none).
+ * @typedef {{text: string, message: string|null}} Said
+ */
+
+/**
+ * The notes of a turn: what each of them is, is said at `noReport`.
+ * @typedef {object} Notes
+ * @property {Said|null} recap
+ * @property {Said|null} words
+ * @property {string|null} report
+ * @property {string|null} answer
+ */
 
 /**
  * The notes of a turn that has said nothing yet.
@@ -28,20 +45,21 @@ const text = value => (typeof value === 'string' && value ? value : null);
  *   `report`  the gist of the turn that is over; null while one runs, and when it left no text;
  *   `answer`  the last words of the turn that is over, whole (as far as they are kept): what the agent
  *             answered whoever began the turn; null while one runs, and when it ended without words.
+ * @returns {Notes}
  */
 const noReport = () => ({ recap: null, words: null, report: null, answer: null });
 
 /**
  * What a message of the agent says of the turn as a whole.
- * @param {object} told the notes of the turn so far (see noReport)
- * @param {object} message the message of the entry
- * @param {object[]} calls its tool calls
+ * @param {Notes} told the notes of the turn so far (see noReport)
+ * @param {Record<string, unknown>} message the message of the entry, as the transcript has it
+ * @param {Array<{name?: unknown, input?: Input}>} calls its tool calls: the blocks of it that call a tool
  * @param {boolean} lastWords the message ends the turn
  * @param {(words: string) => string} [own] what of the last words is the agent's own word: an agent
  *        that answers a letter may begin them with a quote of the letter (server/letterText.js),
  *        which is the person's word. Taken off before the words are measured: what is kept of them
  *        is kept of the agent's own.
- * @returns {object} the notes with this message heard
+ * @returns {Notes} the notes with this message heard
  */
 function hear(told, message, calls, lastWords, own = words => words) {
   // (a message is written as several lines, one to a block: they are told to be of one message by its id)
@@ -69,8 +87,9 @@ function hear(told, message, calls, lastWords, own = words => words) {
 
 /**
  * The turn is over.
+ * @param {Notes} told the notes of the turn
  * @param {boolean} completed it ran to its end (it was not stopped, and did not break off)
- * @returns {object} the notes with the gist of the turn (of its recap, or else of its last words),
+ * @returns {Notes} the notes with the gist of the turn (of its recap, or else of its last words),
  *          and with its last words as its answer
  */
 function conclude(told, completed) {

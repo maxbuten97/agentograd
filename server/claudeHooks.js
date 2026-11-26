@@ -89,7 +89,11 @@ function askHookFor(how) {
   return { type: 'command', timeout: Math.round(HOLD_MS / 1000), ...runs(how, ASK) };
 }
 
-/** By which shell, and with what command, the program of Агентоград is started as `what` (a waiter, an asker). */
+/**
+ * By which shell, and with what command, the program of Агентоград is started as `what` (a waiter, an asker).
+ * @param {Parameters<typeof hookFor>[0]} how
+ * @param {string} what
+ */
 function runs({ node, program, platform = process.platform, bash = platform !== 'win32' || gitBash() !== null }, what) {
   if (!bash) {
     const quoted = text => `'${text.replace(/'/g, "''")}'`;
@@ -104,7 +108,8 @@ function runs({ node, program, platform = process.platform, bash = platform !== 
  * Our hooks as they stand in the settings: each in a group of its own, under its event.
  * @param {Parameters<typeof hookFor>[0]} how
  * @param {{questions?: boolean}} [also] `questions`: the asker as well
- * @returns {Array<{event: string, group: object}>}
+ * @returns {Array<{event: string, group: {matcher?: string, hooks: object[]}}>} `matcher`: the tool a group is
+ *          for, where it is for one; `hooks`: its hooks, each as the settings file has it
  */
 function groupsFor(how, { questions = false } = {}) {
   const wait = hookFor(how);
@@ -126,7 +131,8 @@ const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.
 
 /**
  * @param {string} file the settings file of Claude Code
- * @returns {{raw: string|null, settings: object}} the file as it is (null: there is none), and what it says
+ * @returns {{raw: string|null, settings: Record<string, unknown>}} the file as it is (null: there is none), and
+ *          what it says: a record, with a record for its `hooks` where it has any; the rest is whatever is there
  * @throws {HooksError} when it cannot be read as settings
  */
 function read(file) {

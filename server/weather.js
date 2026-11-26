@@ -36,8 +36,8 @@ const ADDRESS_EVERY_MS = 3 * 3600e3;
 /** The weather does not wait long for the address service: without its answer the place is found the other way. */
 const ADDRESS_TIMEOUT_MS = 5000;
 
+/** @import { Weather } from '../types/facts' */
 /** @typedef {import('./forecast').Place} Place */
-/** @typedef {import('./forecast').Weather} Weather */
 
 /**
  * How a place was found: 'city' — by the name the person gave; 'address' — by the computer's
@@ -69,7 +69,7 @@ class WeatherWatch {
    * @param {FoundBy} [options.by] how that place was found
    * @param {(place: Place, by: FoundBy) => void} [options.onPlace] called when the place has been found, and
    *        again when the computer turns out to be in another one
-   * @param {typeof fetch} [options.fetch]
+   * @param {typeof globalThis.fetch} [options.fetch]
    * @param {(line: string) => void} [options.log]
    * @param {() => number} [options.clock]
    */
@@ -237,7 +237,7 @@ class WeatherWatch {
  * and how. A named city is not looked up again; a place the program found is checked against the
  * address service at every start and a few times a day. `--city auto` finds it out anew.
  * @param {{city: string|null, auto: boolean, forget: boolean}} asked see server/args.js cityAsked
- * @param {{fetch?: typeof fetch, log?: (line: string) => void, zone?: string}} [options]
+ * @param {{fetch?: typeof globalThis.fetch, log?: (line: string) => void, zone?: string}} [options]
  * @returns {WeatherWatch|null} null when there is to be no weather: then nothing is asked from anybody
  */
 function openWeather(asked, { fetch = globalThis.fetch, log = console.log, zone = systemZone() } = {}) {

@@ -7,11 +7,20 @@
  */
 
 /**
- * @param {object} town the town's reading and wording (relay/town.js loadTown)
- * @param {object} town.presence public/js/sim/presence.js
- * @param {object} town.text public/js/ui/text.js
- * @param {object} town.tiers timing of an agent's day (live)
- * @returns {(fact: object, helpers: object[], now: number) => string}
+ * @import { Fact, DayReport } from '../types/facts'
+ * @import { Town } from '../types/town'
+ */
+
+/**
+ * The totals of a day in words: its date, the whole of it, how many sessions worked besides the listed
+ * ones, and a row for each listed session (`id` says which, so that it is called as everywhere else).
+ * @typedef {{date: string, total: string, unlisted: number, rows: Array<{id: string, project: string|null, running: boolean, line: string}>}} DayLines
+ */
+
+/**
+ * @param {Pick<Town, 'presence'|'text'|'tiers'>} town the town's reading and wording (relay/town.js loadTown):
+ *        sim/presence.js and ui/text.js of the page, and the timing of an agent's day (live)
+ * @returns {(fact: Fact, helpers: Fact[], now: number) => string}
  */
 function createStatusLine({ presence: { derivePresence }, text: { statusLine, activityPhrase, duration }, tiers }) {
   return function statusOf(fact, helpers, now) {
@@ -32,13 +41,9 @@ function createStatusLine({ presence: { derivePresence }, text: { statusLine, ac
 
 /**
  * The totals of a day as the lines of a chat message.
- * @param {object} town the town's reading and wording (relay/town.js loadTown)
- * @param {object} town.presence public/js/sim/presence.js
- * @param {object} town.text public/js/ui/text.js
- * @param {object} town.daybook public/js/sim/daybook.js
- * @param {object} town.tiers timing of an agent's day (live)
- * @returns {(day: object|null, agents: object[], now: number) =>
- *           {date: string, total: string, unlisted: number, rows: Array<{id: string, project: string|null, running: boolean, line: string}>}|null}
+ * @param {Pick<Town, 'presence'|'text'|'daybook'|'tiers'>} town the town's reading and wording (relay/town.js
+ *        loadTown): sim/presence.js, ui/text.js and sim/daybook.js of the page, and the timing of an agent's day (live)
+ * @returns {(day: DayReport|null, agents: Fact[], now: number) => DayLines|null}
  *          null when nobody has worked that day; `unlisted` is how many sessions worked besides the listed ones;
  *          a row says which session it is of (`id`), so that it can be called as that session is everywhere else
  */

@@ -11,6 +11,11 @@
 
 import { makeCanvas, ctxOf, noise } from '../gfx/pixels.js';
 
+/**
+ * @import { Air } from '../sim/weather.js'
+ * @import { Machine } from '../gfx/machines.js'
+ */
+
 const wrap = (value, period) => ((value % period) + period) % period;
 
 /**
@@ -93,8 +98,9 @@ function snow(ctx, { width, height, camX, time, drift }, air, plane, stepped) {
 
 /**
  * Rain or snow, as the air has it, in one plane of the picture.
- * @param {import('../sim/weather.js').Air} air with `fall` set
- * @param {typeof import('../gfx/machines.js').MACHINES.sega} machine
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Air} air with `fall` set
+ * @param {Machine} machine
  * @param {'far'|'near'} plane 'far' is drawn behind the town (only on a machine with two planes), 'near' in front of it
  * @param {FallView} view
  */
@@ -106,6 +112,8 @@ export function drawFall(ctx, air, machine, plane, view) {
 
 /**
  * Drops hitting the street: a dot, then a little crown. For machines that say they show them.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Air} air
  * @param {{width: number, groundY: number, streetH: number, camX: number, time: number}} view
  */
 export function drawSplashes(ctx, air, { width, groundY, streetH, camX, time }) {
@@ -173,7 +181,9 @@ const MESH_ROWS = [{ above: 44, tall: 16, speed: 7 }, { above: 84, tall: 10, spe
 
 /**
  * The mist of a fog over everything outdoors.
- * @param {FallView} view `height` is where the street ends
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Machine} machine
+ * @param {Omit<FallView, 'drift'>} view `height` is where the street ends
  */
 export function drawMist(ctx, machine, { width, height, camX, time }) {
   if (machine.dithers) {
@@ -209,7 +219,13 @@ export function drawMist(ctx, machine, { width, height, camX, time }) {
 export const STRIKE_SECONDS = 0.6;
 
 /**
+ * A stroke of lightning: seconds since it struck, which bolt it is, and where across the view it came down (0..1).
+ * @typedef {{age: number, seed: number, at: number}} Strike
+ */
+
+/**
  * How bright the sky is `age` seconds into a stroke, 0..1, and whether the bolt itself is seen.
+ * @param {number} age
  * @returns {{level: number, bolt: boolean}}
  */
 export function flashAt(age) {
@@ -250,8 +266,10 @@ function stroke(ctx, points, thick) {
 
 /**
  * A stroke of lightning in the far sky, behind the town.
- * @param {{age: number, seed: number, at: number}} strike seconds since it struck, which bolt it is, and where
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Strike} strike seconds since it struck, which bolt it is, and where
  *        across the view it came down (0..1)
+ * @param {Machine} machine
  * @param {{width: number, horizon: number}} view
  */
 export function drawLightning(ctx, strike, machine, { width, horizon }) {

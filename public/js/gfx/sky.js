@@ -15,6 +15,11 @@ import { makeCanvas, ctxOf, rect, blit, seededRandom, softLight } from './pixels
 import { makeCloud } from './props.js';
 
 /**
+ * @import { Air } from '../sim/weather.js'
+ * @import { Sprite } from './pixels.js'
+ */
+
+/**
  * Skies of the 8-bit palette: three bands from the zenith to the horizon and the colour of far
  * buildings. An 8-bit sky does not blend from one to the next: the palette is swapped.
  */
@@ -29,6 +34,7 @@ const FLAT = {
 /**
  * hour of day -> colours at the top and at the horizon (blended between the hours listed),
  * how much night there is (0..1), and the 8-bit sky of that hour.
+ * @type {Array<[hour: number, top: string, bottom: string, night: number, flat: typeof FLAT.night]>}
  */
 const KEYFRAMES = [
   [0, '#060a24', '#16264a', 1, FLAT.night],
@@ -42,6 +48,7 @@ const KEYFRAMES = [
   [24, '#060a24', '#16264a', 1, FLAT.night],
 ];
 
+/** @param {number} hour of the town's day, 0..24 */
 function skyAt(hour) {
   let i = 0;
   while (i < KEYFRAMES.length - 2 && hour >= KEYFRAMES[i + 1][0]) i++;
@@ -58,6 +65,7 @@ function skyAt(hour) {
 
 /**
  * The sun crosses the sky between the town's sunrise and sunset (config.js DAYLIGHT), the moon takes the night shift.
+ * @param {number} hour of the town's day, 0..24
  * @returns {{day: boolean, progress: number}} `progress` runs 0..1 from rising (left) to setting (right)
  */
 export function bodyAt(hour) {
@@ -80,13 +88,17 @@ const VEILS = {
   storm: { color: '#4c5262', share: 0.95 },
 };
 
-/** The veil of the air at an hour that is `night` dark (0..1): by night it is taken down to near black. */
+/**
+ * The veil of the air at an hour that is `night` dark (0..1): by night it is taken down to near black.
+ * @param {Air} air
+ * @param {number} night
+ */
 function veilOf(air, night) {
   const veil = VEILS[air.sky];
   return { color: mix(veil.color, '#05070f', night * 0.88), share: veil.share };
 }
 
-/** How much of the distance the air hides, 0..1: a fog all of it, rain and snow a part. */
+/** How much of the distance the air hides, 0..1: a fog all of it, rain and snow a part. @param {Air} air */
 function mistOf(air) {
   if (air.sky === 'fog') return 1;
   if (air.fall === 'snow') return 0.3 + 0.15 * air.force;
@@ -98,21 +110,41 @@ function mistOf(air) {
  * The cloud cover as the sky shows it: in eighths. Everything that depends on the cover (how many
  * clouds, how much sun, the deck) is worked out from this number, and the sky is repainted when
  * this number changes: so the same air always gives the same sky, whatever came before it.
+ * @param {Air} air
  */
 const coverOf = air => Math.round(air.cloud * 8) / 8;
 
-/** How much of the sun (or the moon) comes through a sky with that cover, 0..1. */
+/**
+ * How much of the sun (or the moon) comes through a sky with that cover, 0..1.
+ * @param {Air['sky']} sky
+ * @param {number} cover
+ */
 const sunlightOf = (sky, cover) => (sky === 'fog' ? 0.3 : Math.min(1, Math.max(0, 1 - (cover - 0.45) / 0.4)));
 
 /** With this much cloud cover, every cloud of a fair day is in the sky; with more, they close up. */
 const FAIR_COVER = 0.25;
-/** The first clouds of a list, as many as the cover brings. */
+/**
+ * The first clouds of a list, as many as the cover brings.
+ * @template T
+ * @param {T[]} list
+ * @param {number} cover
+ */
 const cloudsFor = (list, cover) => list.slice(0, Math.round(list.length * Math.min(1, cover / FAIR_COVER)));
 
-/** What a sky is repainted for: the hour in five-minute steps, its height, and the air. */
+/**
+ * What a sky is repainted for: the hour in five-minute steps, its height, and the air.
+ * @param {number} hour
+ * @param {number} height
+ * @param {Air} air
+ */
 const skyKey = (hour, height, air) => `${Math.round(hour * 12)}|${height}|${air.sky}|${air.force}|${coverOf(air)}`;
 
-/** Where the sun or the moon is on a view `viewW` wide whose horizon is at `horizon`. */
+/**
+ * Where the sun or the moon is on a view `viewW` wide whose horizon is at `horizon`.
+ * @param {number} hour
+ * @param {number} viewW
+ * @param {number} horizon
+ */
 function bodyPlace(hour, viewW, horizon) {
   const { day, progress } = bodyAt(hour);
   return {
@@ -122,6 +154,13 @@ function bodyPlace(hour, viewW, horizon) {
   };
 }
 
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} cx
+ * @param {number} cy
+ * @param {number} r
+ * @param {string} color
+ */
 function disc(ctx, cx, cy, r, color) {
   for (let y = -r; y <= r; y++) {
     const half = Math.floor(Math.sqrt(r * r - y * y + r * 0.8));
@@ -129,11 +168,24 @@ function disc(ctx, cx, cy, r, color) {
   }
 }
 
+/** @param {number} value @param {number} period */
 const wrap = (value, period) => ((value % period) + period) % period;
 
-/** A row of far buildings that repeats every `width` pixels. `tall` rows are further away. */
+/**
+ * A far building: where it stands in its row, its size, the seed of its lit windows, and whether it has a mast.
+ * @typedef {{x: number, w: number, h: number, seed: number, mast: boolean}} Building
+ */
+
+/**
+ * A row of far buildings that repeats every `width` pixels. `tall` rows are further away.
+ * @param {number} seed
+ * @param {number} width
+ * @param {boolean} tall
+ * @returns {Building[]}
+ */
 function cityRow(seed, width, tall) {
   const random = seededRandom(seed);
+  /** @type {Building[]} */
   const buildings = [];
   let x = 0;
   while (x < width) {
@@ -145,7 +197,15 @@ function cityRow(seed, width, tall) {
   return buildings;
 }
 
-/** Paints a row of buildings in one colour with a grid of windows; `lit` windows shine. */
+/**
+ * Paints a row of buildings in one colour with a grid of windows; `lit` windows shine.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Building[]} buildings
+ * @param {number} height of the canvas the row is painted on: the buildings stand on its bottom
+ * @param {string} wall the colour of the walls
+ * @param {{litColor: string, darkColor: string, litShare: number}} windows the colours of a window that is lit
+ *        and of one that is not, and which share of the windows is lit (0..1)
+ */
 function paintCity(ctx, buildings, height, wall, { litColor, darkColor, litShare }) {
   for (const b of buildings) {
     rect(ctx, b.x, height - b.h, b.w, b.h, wall);
@@ -163,6 +223,7 @@ const CITY_W = 480;
 const CITY_H = 96;
 const STAR_COUNT = 90;
 
+/** @param {number} count */
 function makeStars(count) {
   const random = seededRandom(42);
   return Array.from({ length: count }, () => ({ x: random(), y: random() * 0.8, phase: random() * 6.28, speed: 0.6 + random() * 1.6, bright: random() < 0.3 }));
@@ -178,7 +239,11 @@ const RIDGE_H = 120;
 const DECK_PITCH = 88;
 const DECK_BANKS = 9;
 
-/** A bank of cloud for the deep sky: wider and taller than a puff, on a flat base. */
+/**
+ * A bank of cloud for the deep sky: wider and taller than a puff, on a flat base.
+ * @param {number} seed
+ * @returns {Sprite}
+ */
 function makeCloudBank(seed) {
   const random = seededRandom(seed);
   const w = 56 + Math.floor(random() * 50);
@@ -199,7 +264,13 @@ function makeCloudBank(seed) {
   return { canvas, w, h };
 }
 
-/** A mountain line that repeats every RIDGE_W pixels: a sum of waves with whole numbers of periods. */
+/**
+ * A mountain line that repeats every RIDGE_W pixels: a sum of waves with whole numbers of periods.
+ * @param {number} seed
+ * @param {number} base the y the line swings about
+ * @param {number} swing how far the largest wave swings
+ * @returns {number[]} the y of the line at every x
+ */
 function ridgeLine(seed, base, swing) {
   const random = seededRandom(seed);
   const waves = [1, 2, 3, 5, 8, 13].map((periods, k) => ({ periods, size: swing / (k + 1.4), shift: random() * 6.28 }));
@@ -210,7 +281,15 @@ function ridgeLine(seed, base, swing) {
   });
 }
 
-/** Lays a haze over what is painted: nothing at `fromY`, the horizon's colour at the bottom. */
+/**
+ * Lays a haze over what is painted: nothing at `fromY`, the horizon's colour at the bottom.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} fromY
+ * @param {number} toY
+ * @param {string} color
+ * @param {number} strength 0..1
+ */
 function haze(ctx, width, fromY, toY, color, strength) {
   const [r, g, b] = hexToRgb(color);
   const veil = ctx.createLinearGradient(0, fromY, 0, toY);
@@ -254,7 +333,9 @@ class DeepSky {
 
   /**
    * Repaints the planes when the hour, the height of the sky or the air changed.
-   * @param {import('../sim/weather.js').Air} air
+   * @param {number} hour of the town's day, 0..24
+   * @param {number} height of the sky: from the top of the view to the street
+   * @param {Air} air
    */
   prepare(hour, height, air) {
     const key = skyKey(hour, height, air);
@@ -313,7 +394,11 @@ class DeepSky {
     this.tinted = new Map();
   }
 
-  /** A cloud lit from above: its underside turns towards the colour of the horizon. */
+  /**
+   * A cloud lit from above: its underside turns towards the colour of the horizon.
+   * @param {Sprite} shape
+   * @returns {HTMLCanvasElement}
+   */
   shaded(shape) {
     let canvas = this.tinted.get(shape);
     if (!canvas) {
@@ -333,6 +418,15 @@ class DeepSky {
     return canvas;
   }
 
+  /**
+   * A plane of clouds: each drifts at its own speed and comes round again.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Array<{shape: Sprite, y: number, speed: number, offset: number}>} list
+   * @param {number} viewW
+   * @param {number} horizon
+   * @param {number} shift how far the camera has carried the plane
+   * @param {number} time seconds
+   */
   clouds(ctx, list, viewW, horizon, shift, time) {
     const span = viewW + 140;
     for (const cloud of list) {
@@ -341,11 +435,20 @@ class DeepSky {
     }
   }
 
+  /**
+   * A painted plane that repeats across the view.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {HTMLCanvasElement} canvas
+   * @param {number} viewW
+   * @param {number} shift how far the camera has carried the plane
+   * @param {number} y
+   */
   plane(ctx, canvas, viewW, shift, y) {
     for (let x = -wrap(Math.floor(shift), canvas.width); x < viewW; x += canvas.width) ctx.drawImage(canvas, x, y);
   }
 
   /**
+   * @param {CanvasRenderingContext2D} ctx
    * @param {number} viewW visible width in pixels
    * @param {number} horizon screen y of the street level
    * @param {number} camX world x of the left edge of the view
@@ -433,7 +536,12 @@ const GREY = {
   storm: { bands: ['#004058', '#7c7c7c', '#7c7c7c'], far: '#000000', cloud: '#bcbcbc' },
 };
 
-/** A sprite filled with one colour: under a grey sky an 8-bit cloud is a plain shape. */
+/**
+ * A sprite filled with one colour: under a grey sky an 8-bit cloud is a plain shape.
+ * @param {Sprite} sprite
+ * @param {string} color
+ * @returns {Sprite}
+ */
 function silhouette(sprite, color) {
   const canvas = makeCanvas(sprite.w, sprite.h);
   const ctx = ctxOf(canvas);
@@ -457,7 +565,12 @@ class FlatSky {
     this.greyClouds = new Map();
   }
 
-  /** @param {import('../sim/weather.js').Air} air */
+  /**
+   * Swaps the palette of the sky when the hour, its height or the air changed.
+   * @param {number} hour of the town's day, 0..24
+   * @param {number} height of the sky: from the top of the view to the street
+   * @param {Air} air
+   */
   prepare(hour, height, air) {
     const key = skyKey(hour, height, air);
     if (key === this.cacheKey) return;
@@ -497,6 +610,13 @@ class FlatSky {
     }
   }
 
+  /**
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} viewW visible width in pixels
+   * @param {number} horizon screen y of the street level
+   * @param {number} camX world x of the left edge of the view
+   * @param {number} time seconds, for the twinkling
+   */
   draw(ctx, viewW, horizon, camX, time) {
     const { night } = this.colors;
     this.bands.forEach(([from, color], i) => {
@@ -537,7 +657,7 @@ class FlatSky {
 const KINDS = { deep: DeepSky, flat: FlatSky };
 const skies = new Map();
 
-/** @param {typeof import('./machines.js').MACHINES.sega} machine @returns {DeepSky|FlatSky} the sky of that machine */
+/** @param {import('./machines.js').Machine} machine @returns {DeepSky|FlatSky} the sky of that machine */
 export function skyFor(machine) {
   if (!skies.has(machine.sky)) skies.set(machine.sky, new KINDS[machine.sky]());
   return skies.get(machine.sky);

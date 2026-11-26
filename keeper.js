@@ -74,7 +74,7 @@ const townUrl = () => `http://localhost:${townPort}`;
 async function townAnswers() {
   try {
     const response = await fetch(`http://127.0.0.1:${townPort}/api/health`, { signal: AbortSignal.timeout(2000) });
-    return response.ok && typeof (await response.json()).trackedTranscripts === 'number';
+    return response.ok && typeof /** @type {{trackedTranscripts?: unknown}} */ (await response.json()).trackedTranscripts === 'number';
   } catch (err) {
     return false; // (nobody there, or not the town)
   }

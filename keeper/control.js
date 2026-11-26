@@ -18,6 +18,27 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+/** @import { Standing } from './supervisor' */
+
+/**
+ * What a keeper answers, by what it is asked (the answers are made in keeper.js, `run`):
+ *   status    how it stands: its process, since when it runs, the folder of its journals, why they
+ *             are not being written (when they are not), and how each of its programs stands;
+ *   stop      that it has stopped them: it ends as soon as it has said so;
+ *   restart   the names of the programs it started anew, and how all of them stand now; or `error`:
+ *             why it started none.
+ * @typedef {object} Answers
+ * @property {{pid: number, since: number, logs: string, journalError: string|null, programs: Standing[]}} status
+ * @property {{stopped: true}} stop
+ * @property {{restarted?: string[], programs?: Standing[], error?: string}} restart
+ */
+
+/**
+ * An answer of a keeper: to one of the questions above; or, to what it could not answer (a question it
+ * does not know, an answer that broke off in the making), why not.
+ * @typedef {Answers[keyof Answers] | {error: string}} Answer
+ */
+
 /** A question longer than this is no question of ours. */
 const QUESTION_MAX = 1024;
 
@@ -56,12 +77,14 @@ function pipeOf(dir) {
 
 /**
  * Asks the keeper of `dir` a question.
+ * @template {keyof Answers} Q
  * @param {string} dir
- * @param {'status'|'stop'|'restart'} question
+ * @param {Q} question 'status', 'stop' or 'restart'
  * @param {number} [timeoutMs] how long the answer is waited for
- * @param {object} [more] what else the question says ({ programs: ['tunnel'] })
- * @returns {Promise<object|null>} its answer; null when no keeper runs there. Rejects with NoAnswer
- *          when the pipe is held and no answer comes of it.
+ * @param {Record<string, unknown>} [more] what else the question says ({ programs: ['tunnel'] })
+ * @returns {Promise<Answers[Q]|null>} its answer, taken as it is written (whoever holds the pipe of a folder
+ *          is the keeper of that copy of the program); null when no keeper runs there. Rejects with
+ *          NoAnswer when the pipe is held and no answer comes of it.
  */
 function ask(dir, question, timeoutMs = 20000, more = {}) {
   return new Promise((resolve, reject) => {
@@ -73,7 +96,7 @@ function ask(dir, question, timeoutMs = 20000, more = {}) {
     socket.on('data', chunk => {
       text += chunk;
     });
-    socket.once('error', err => {
+    socket.once('error', /** @param {NodeJS.ErrnoException} err */ err => {
       // nobody holds the pipe (or, elsewhere than on Windows, the file of a keeper that is gone is left behind)
       if (err.code === 'ENOENT' || err.code === 'ECONNREFUSED') resolve(null);
       else reject(err instanceof NoAnswer ? err : new NoAnswer(`связь с ним оборвалась (${err.code || err.message})`));
@@ -91,7 +114,8 @@ function ask(dir, question, timeoutMs = 20000, more = {}) {
 /**
  * Takes the pipe of `dir` and answers what is asked over it.
  * @param {string} dir
- * @param {(question: string, said: object) => object|Promise<object>} answer `said`: the whole of what was asked
+ * @param {(question: string, said: Record<string, unknown>) => Answer|Promise<Answer>} answer `said`: the whole
+ *        of what was asked, as it was parsed: whatever came over the pipe, to be looked at before it is used
  * @param {(question: string) => void} [answered] called once an answer has been handed over to whoever asked
  * @returns {Promise<import('net').Server>} rejects with an error of code EADDRINUSE when a keeper holds the pipe already
  */
@@ -132,7 +156,7 @@ async function listen(dir, answer, answered = () => {}) {
         .then(reply => socket.end(`${JSON.stringify(reply)}\n`, () => answered(question)));
     });
   });
-  await new Promise((resolve, reject) => {
+  await new Promise(/** @param {(value: void) => void} resolve */ (resolve, reject) => {
     server.once('error', reject);
     server.listen(pipe, () => {
       server.removeListener('error', reject);

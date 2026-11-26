@@ -40,6 +40,11 @@ export const TIERS = {
 };
 
 /**
+ * The timing of an agent's day: how long each of its stages lasts (the fields of TIERS.live, above).
+ * @typedef {typeof TIERS.live} Tiers
+ */
+
+/**
  * The hours of the town's own day at which its sun rises and sets: the sky is painted by this clock
  * (gfx/sky.js). Where the real sunrise and sunset are known, real time is mapped onto it (sim/weather.js).
  */

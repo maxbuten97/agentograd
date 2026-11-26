@@ -8,6 +8,8 @@
 
 const { sameZone } = require('./zone');
 
+/** @import { Weather } from '../types/facts' */
+
 const SOURCE = 'open-meteo.com';
 const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
@@ -23,26 +25,35 @@ const SAME_PLACE_DEG = 0.05;
  */
 
 /**
- * What the town shows of the weather.
- * @typedef {object} Weather
- * @property {'clear'|'cloudy'|'overcast'|'fog'|'rain'|'snow'|'storm'} sky
- * @property {0|1|2|3} force how hard it rains or snows: 0 nothing falls, 1 light, 2 steady, 3 heavy
- * @property {number} tempC whole degrees Celsius
- * @property {number} windKmh
- * @property {number} windFrom where the wind blows from, in degrees (0 north, 90 east)
- * @property {number} cloud how much of the sky is covered, 0..100
- * @property {number} snowCm snow lying on the ground
- * @property {boolean} south the place is in the southern hemisphere: its seasons are the other way round
- * @property {{rise: number, set: number, offsetMin: number}|null} sun today's sunrise and sunset as hours of the
- *           place's own day, to the half hour (see SUN_STEP_H), and how many minutes its clock is ahead of
- *           UTC; null where the sun does not both rise and set within the day
- * @property {number|null} offsetMin how many minutes the clock of the place is ahead of UTC: what the town's
- *           own clock is set by. Said apart from the sun, because it is known also where there is no
- *           sunrise to speak of (a polar night); null only when the service does not tell it
- * @property {number} at when it was observed, epoch milliseconds
+ * What the town shows of the weather: `Weather` of types/facts.d.ts, the shape that travels to the
+ * relay and to the page. What it says, as it is made here (`readWeather`):
+ *   sky        what the sky does: clear, cloudy, overcast, fog, rain, snow, storm
+ *   force      how hard it rains or snows: 0 nothing falls, 1 light, 2 steady, 3 heavy
+ *   tempC      whole degrees Celsius
+ *   windKmh    how fast the wind blows
+ *   windFrom   where the wind blows from, in degrees (0 north, 90 east)
+ *   cloud      how much of the sky is covered, 0..100
+ *   snowCm     snow lying on the ground
+ *   south      the place is in the southern hemisphere: its seasons are the other way round
+ *   sun        today's sunrise and sunset as hours of the place's own day, to the half hour (see
+ *              SUN_STEP_H), and how many minutes its clock is ahead of UTC; null where the sun does
+ *              not both rise and set within the day
+ *   offsetMin  how many minutes the clock of the place is ahead of UTC: what the town's own clock is
+ *              set by. Said apart from the sun, because it is known also where there is no sunrise
+ *              to speak of (a polar night); null only when the service does not tell it
+ *   at         when it was observed, epoch milliseconds
  */
 
-/** WMO weather code -> the sky and the force of what falls from it. */
+/**
+ * The sky and the force of what falls from it, as the table below has them.
+ * @typedef {[Weather['sky'], 0|1|2|3]} SkyAndForce
+ */
+
+/**
+ * WMO weather code -> the sky and the force of what falls from it. (Asked with whatever the service
+ * sent for a code: what is no code of the table is not in it.)
+ * @type {Map<unknown, SkyAndForce>}
+ */
 const BY_CODE = new Map([
   [0, ['clear', 0]], [1, ['clear', 0]], [2, ['cloudy', 0]], [3, ['overcast', 0]],
   [45, ['fog', 0]], [48, ['fog', 0]],
@@ -63,7 +74,7 @@ const USUAL_COVER = { clear: 10, cloudy: 50, overcast: 100, fog: 100, rain: 100,
 /**
  * @param {unknown} code WMO weather code
  * @param {number|null} cloud share of the sky covered, when known
- * @returns {[Weather['sky'], Weather['force']]} a code the table does not know is read by the clouds alone
+ * @returns {SkyAndForce} a code the table does not know is read by the clouds alone
  */
 function skyOf(code, cloud) {
   if (BY_CODE.has(code)) return BY_CODE.get(code);
@@ -71,8 +82,21 @@ function skyOf(code, cloud) {
   return [cloud < 80 ? 'cloudy' : 'overcast', 0];
 }
 
+/**
+ * Whether something is a record of JSON (and no list of it). What is in one is whatever a service
+ * sent, or a file kept: every field is looked at where it is read — by checks the compiler does not
+ * follow (`Number.isFinite`), so to the compiler a field is of any type.
+ * @param {unknown} value
+ * @returns {value is Record<string, any>}
+ */
 const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
+/**
+ * Whether something is a place the weather can be asked about: it has a name, and lies on the globe.
+ * (Whatever else it says is left as it is: a place that was saved says also what it was found for, and how.)
+ * @param {unknown} place
+ * @returns {place is Place & Record<string, unknown>}
+ */
 const usablePlace = place => isRecord(place) && typeof place.name === 'string' && place.name !== ''
   && Number.isFinite(place.latitude) && Math.abs(place.latitude) <= 90
   && Number.isFinite(place.longitude) && Math.abs(place.longitude) <= 180;
@@ -152,7 +176,8 @@ function sunOf(body) {
 
 /**
  * Reduces an answer of the forecast service to what the town shows.
- * @param {unknown} body the answer
+ * @param {any} body the answer, as it was parsed: whatever the service sent (it is looked at before
+ *        anything of it is used, and so is each thing in it)
  * @param {Place} place the place that was asked about
  * @returns {Weather|null} null when the answer holds no current weather
  */

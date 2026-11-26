@@ -5,9 +5,16 @@ import { rect, blit } from './pixels.js';
 import { drawText } from './font.js';
 import { ICONS } from './props.js';
 
+/** @import { Skin } from '../ui/skins.js' */
+
 /**
  * Draws a 7x7 status icon on a light background.
  * Two icons are animated instead of drawn from art: 'think' (three dots) and 'zzz'.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} icon its name: 'think', 'zzz', or one of ICONS (gfx/props.js)
+ * @param {number} x
+ * @param {number} y
+ * @param {number} t seconds, for the icons that move
  */
 export function drawIcon(ctx, icon, x, y, t) {
   if (icon === 'think') {
@@ -22,7 +29,12 @@ export function drawIcon(ctx, icon, x, y, t) {
 
 /**
  * A speech bubble whose tail points at (cx, bottom).
- * @param {object} skin how the machine draws an icon tile: see ui/skins.js
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {Skin} skin how the machine draws an icon tile: see ui/skins.js
+ * @param {number} cx
+ * @param {number} bottom
+ * @param {string} icon as for drawIcon
+ * @param {number} t seconds
  * @param {boolean} urgent the agent needs the user: the bubble flashes
  */
 export function drawBubble(ctx, skin, cx, bottom, icon, t, urgent) {

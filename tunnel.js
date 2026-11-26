@@ -47,7 +47,7 @@ const NO_SSH = 127;
 function leash(sshArgs) {
   // stdin is a pipe that is never closed: ssh gets no end of input for as long as the leash lives
   const ssh = spawn('ssh', sshArgs, { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
-  ssh.on('error', err => {
+  ssh.on('error', /** @param {NodeJS.ErrnoException} err */ err => {
     if (err.code !== 'ENOENT') console.error(`Не удалось запустить ssh: ${err.message}`);
     process.exit(err.code === 'ENOENT' ? NO_SSH : 1);
   });
@@ -79,6 +79,10 @@ function main() {
 
   function startRelay(url) {
     relayAddress = url;
+    /**
+     * (the process of the relay; and, noted on it, that it was asked to stop: see stopRelay)
+     * @type {import('child_process').ChildProcess & {askedToStop?: boolean}}
+     */
     const child = spawn(process.execPath, [path.join(__dirname, 'relay.js')], {
       env: { ...process.env, PUBLIC_URL: url },
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
@@ -99,7 +103,10 @@ function main() {
     });
   }
 
-  /** Asks the relay to save and stop, and waits until it has. */
+  /**
+   * Asks the relay to save and stop, and waits until it has.
+   * @returns {Promise<void>}
+   */
   function stopRelay() {
     const child = relay;
     if (!child) return Promise.resolve();

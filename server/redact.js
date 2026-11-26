@@ -20,8 +20,15 @@
  * collector's `--letters`), and then at any level: an answer is of no use anywhere but where it was asked for.
  */
 
+/** @import { Sheet, Activity, DayReport } from '../types/facts' */
+
 const LEVELS = ['none', 'names', 'full'];
 
+/**
+ * @param {Activity|null} activity a call of a tool, as a sheet has it; or none
+ * @param {string} level one of LEVELS
+ * @returns {Activity|null} the same with everything above the level removed
+ */
 function redactActivity(activity, level) {
   if (!activity || level === 'full') return activity;
   const names = level === 'names';
@@ -39,7 +46,7 @@ function redactActivity(activity, level) {
 /**
  * The sessions that have a namesake: those in projects of one name, when there are several of them.
  * (Sessions, not their helpers: a helper is called by the work it was given, which is a text.)
- * @param {object[]} facts
+ * @param {Sheet[]} facts
  * @returns {Set<string>} their ids
  */
 function namesakes(facts) {
@@ -52,10 +59,12 @@ function namesakes(facts) {
 }
 
 /**
+ * @param {Sheet} fact
+ * @param {string} level one of LEVELS
  * @param {boolean} digest the gist of the agent's report may be sent
  * @param {boolean} letters the agent's answers to letters may be sent
  * @param {boolean} twin the session has a namesake: its title is its name
- * @returns {object} the fact sheet with everything above the level removed
+ * @returns {Sheet} the fact sheet with everything above the level removed
  */
 function redactFact(fact, level, digest, letters, twin) {
   const asked = { report: digest ? fact.report : null, letter: letters ? fact.letter : null, answer: letters ? fact.answer : null };
@@ -75,10 +84,11 @@ function redactFact(fact, level, digest, letters, twin) {
 }
 
 /**
- * @param {object[]} facts
+ * @param {Sheet[]} facts
  * @param {string} level one of LEVELS
  * @param {{digest?: boolean, letters?: boolean}} [also] `digest`: the person asked for the gist of the reports
  *        to be sent too; `letters`: they write letters to their agents, and the answers are sent
+ * @returns {Sheet[]} the sheets with everything above the level removed
  */
 function redactFacts(facts, level, { digest = false, letters = false } = {}) {
   if (!LEVELS.includes(level)) throw new Error(`unknown detail level "${level}"`);
@@ -89,6 +99,9 @@ function redactFacts(facts, level, { digest = false, letters = false } = {}) {
 /**
  * The day's report (SessionWatcher.dayReport) at the level: it is numbers and project names,
  * and the names are what "none" keeps back.
+ * @param {DayReport} day
+ * @param {string} level one of LEVELS
+ * @returns {DayReport}
  */
 function redactDay(day, level) {
   if (!LEVELS.includes(level)) throw new Error(`unknown detail level "${level}"`);

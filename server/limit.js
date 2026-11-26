@@ -19,7 +19,12 @@
  *                                                (five of the nine say nothing of when it is lifted)
  */
 
-/** `rateLimitType` of the API -> the kind of limit the town speaks of, for the allowances of the whole account. */
+/** @import { Limit } from '../types/facts' */
+
+/**
+ * `rateLimitType` of the API -> the kind of limit the town speaks of, for the allowances of the whole account.
+ * @type {Map<string, Limit['kind']>}
+ */
 const KINDS = new Map([
   ['five_hour', 'hours'],
   ['seven_day', 'week'],
@@ -28,18 +33,22 @@ const KINDS = new Map([
 /** A moment in seconds that a calendar has (the year 5138 is far enough). */
 const SECONDS_MAX = 1e11;
 
+/**
+ * Whether something is a record of JSON (and no list of it): an entry of a transcript, or a part of one.
+ * What is in it is whatever the harness wrote: every field is looked at where it is read.
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
 const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * @typedef {object} Limit
- * @property {'hours'|'week'|'model'|'other'} kind `hours`: the allowance of five hours; `week`: of a week;
- *           `model`: the allowance of the model the session runs on (another model still answers);
- *           `other`: a limit of the account of a sort not known here
- * @property {number|null} resetsAt when it will be lifted, epoch milliseconds; null where the API did not say
- */
-
-/**
- * @param {object} entry a transcript entry the harness wrote for a request the API refused
+ * The limit a transcript entry tells of, as the town speaks of it: `Limit` of types/facts.d.ts, the
+ * shape that travels with the sheet of a session. What it says, as it is made here:
+ *   kind       `hours`: the allowance of five hours; `week`: of a week; `model`: the allowance of the
+ *              model the session runs on (another model still answers); `other`: a limit of the
+ *              account of a sort not known here
+ *   resetsAt   when it will be lifted, epoch milliseconds; null where the API did not say
+ * @param {unknown} entry a transcript entry the harness wrote for a request the API refused
  * @returns {Limit|null} null when the entry tells of no limit of the account (another error, or a
  *          refusal for asking too fast, which passes by itself)
  */
@@ -51,6 +60,11 @@ function limitOf(entry) {
   const ofModel = entry.apiError === 'model_requires_usage_credits' || Boolean(told && told.unifiedRateLimitFallbackAvailable === true);
   if (!told && !ofModel && entry.apiError !== 'usage_limit_reached') return null;
 
+  /**
+   * (Whatever the harness wrote there. That it is a number is seen to in the next line, by a check the
+   * compiler does not follow: so to the compiler it is of any type.)
+   * @type {any}
+   */
   const at = told ? told.resetsAt : null;
   const resetsAt = Number.isFinite(at) && at > 0 && at < SECONDS_MAX ? Math.round(at * 1000) : null;
   const type = told && typeof told.rateLimitType === 'string' ? told.rateLimitType : null;

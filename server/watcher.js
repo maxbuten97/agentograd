@@ -17,6 +17,13 @@ const { readTail, readAppended, readForward, offsetAtTime } = require('./jsonl')
 const { createState, applyEntry, toFact, toDayFact, isStateBearing } = require('./sessionState');
 const { localDate, startOfDay, noWork, addWork } = require('./day');
 
+/** @import { Sheet, DayReport } from '../types/facts' */
+
+/**
+ * What a transcript did on the day of the book, as far as it was read: see `book` of SessionWatcher.
+ * @typedef {{sessionId: string, role: 'main'|'sub', day: ReturnType<typeof toDayFact>, stamp: string}} Page
+ */
+
 /** How many sessions the day's report lists one by one (the busiest ones); the others are summed up as the rest. */
 const REPORT_ROWS = 24;
 /** How many transcripts that are read for the day's totals alone are read in one discovery pass. */
@@ -52,6 +59,7 @@ class SessionWatcher {
      *   file path -> { sessionId, role, day (the work, or null for none), stamp (the file as it was read) }.
      * It is written whenever a transcript is read, and holds the transcripts that are followed no
      * longer as well: the totals of a day are of the whole day, whoever is in town now.
+     * @type {{date: string|null, pages: Map<string, Page>}}
      */
     this.book = { date: null, pages: new Map() };
   }
@@ -234,7 +242,7 @@ class SessionWatcher {
     pages.set(entry.file, page);
   }
 
-  /** @returns {object[]} fact sheets of all current agents, most recently active first */
+  /** @returns {Sheet[]} fact sheets of all current agents, most recently active first */
   snapshot(now) {
     const { windowMs, subStaleMs, subLingerMs, maxAgents } = this.config;
     const mains = [];
@@ -286,13 +294,12 @@ class SessionWatcher {
    * What every session did today (this computer's calendar day): the busiest ones row by row, the
    * others summed up. The calls of helpers are counted into the row of their session, which has a
    * row for them even when it did nothing itself today.
-   * @returns {{date: string,
-   *            sessions: Array<import('./day').Work & {id: string, project: string|null}>,
-   *            rest: import('./day').Work & {sessions: number}}}
+   * @returns {DayReport}
    */
   dayReport(now) {
     this.turnTo(now);
     const { date, pages } = this.book;
+    /** @type {Map<string, DayReport['sessions'][number]>} the row of a session, by the name of the session */
     const rows = new Map();
     for (const { sessionId, role, day } of pages.values()) {
       if (!day || role !== 'main') continue;

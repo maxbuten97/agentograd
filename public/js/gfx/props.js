@@ -120,10 +120,24 @@ export const PIGEON = [
 // Generated shapes: a grid of palette keys built from discs, then outlined.
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * A grid of palette keys, one a pixel, every one of them clear ('.').
+ * @param {number} w
+ * @param {number} h
+ * @returns {string[][]} rows
+ */
 function grid(w, h) {
   return Array.from({ length: h }, () => Array(w).fill('.'));
 }
 
+/**
+ * @param {string[][]} cells
+ * @param {number} cx
+ * @param {number} cy
+ * @param {number} r
+ * @param {string} key the colour of the disc
+ * @param {string[]|null} [only] the colours it may be painted over; null: over anything
+ */
 function disc(cells, cx, cy, r, key, only = null) {
   for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) {
     for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
@@ -135,6 +149,7 @@ function disc(cells, cx, cy, r, key, only = null) {
   }
 }
 
+/** Every clear cell that touches a painted one gets the colour `key`. @param {string[][]} cells @param {string} key */
 function outline(cells, key) {
   const h = cells.length;
   const w = cells[0].length;
@@ -150,9 +165,18 @@ function outline(cells, key) {
   for (const [x, y] of edge) cells[y][x] = key;
 }
 
+/** @param {string} name @param {string[][]} cells @param {Record<string, string>} [legend] */
 const toSprite = (name, cells, legend) => art(name, cells.map(row => row.join('')), legend);
 
-/** A line of cells from one point to another: a limb of a bare tree. */
+/**
+ * A line of cells from one point to another: a limb of a bare tree.
+ * @param {string[][]} cells
+ * @param {number} x0
+ * @param {number} y0
+ * @param {number} x1
+ * @param {number} y1
+ * @param {string} key
+ */
 function bough(cells, x0, y0, x1, y1, key) {
   const steps = Math.max(Math.abs(Math.round(x1 - x0)), Math.abs(Math.round(y1 - y0)), 1);
   for (let i = 0; i <= steps; i++) {
@@ -162,7 +186,10 @@ function bough(cells, x0, y0, x1, y1, key) {
   }
 }
 
-/** The colours of leaves: the keys of the art (base G, lit h, shine H, shade g) in another season's colours. */
+/**
+ * The colours of leaves: the keys of the art (base G, lit h, shine H, shade g) in another season's colours.
+ * @param {string} base @param {string} lit @param {string} shine @param {string} shade colours of the grid (palette.js c3)
+ */
 const leaves = (base, lit, shine, shade) => ({ G: c3(base), h: c3(lit), H: c3(shine), g: c3(shade) });
 
 /**
@@ -181,6 +208,7 @@ const BUSH_LEAVES = { spring: FOLIAGE.spring[0], summer: {}, autumn: { ...leaves
 
 /**
  * A street tree, about 34x52; the trunk stands on the bottom row.
+ * @param {number} seed which tree it is: the same seed grows the same tree
  * @param {'winter'|'spring'|'summer'|'autumn'} [season] in leaf, in blossom, turning, or bare
  */
 export function makeTree(seed, season = 'summer') {
@@ -251,7 +279,11 @@ export function makeTree(seed, season = 'summer') {
   return toSprite('tree', cells, turns[seed % turns.length]);
 }
 
-/** A low round bush, 14x9: green, flowering, turning, or twigs. */
+/**
+ * A low round bush, 14x9: green, flowering, turning, or twigs.
+ * @param {number} seed
+ * @param {'winter'|'spring'|'summer'|'autumn'} [season]
+ */
 export function makeBush(seed, season = 'summer') {
   const random = seededRandom(seed);
   const cells = grid(16, 10);
@@ -270,7 +302,7 @@ export function makeBush(seed, season = 'summer') {
   return toSprite('bush', cells, BUSH_LEAVES[season]);
 }
 
-/** A cloud with a flat bottom. */
+/** A cloud with a flat bottom. @param {number} seed */
 export function makeCloud(seed) {
   const random = seededRandom(seed);
   const w = 30 + Math.floor(random() * 22);

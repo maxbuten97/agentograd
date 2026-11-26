@@ -9,8 +9,14 @@
  * context is created on demand (`wake`), from a click or a key.
  */
 
-/** MIDI note number -> frequency in hertz (69 is the A of 440 Hz). */
+/** MIDI note number -> frequency in hertz (69 is the A of 440 Hz). @param {number} note */
 const hertz = note => 440 * 2 ** ((note - 69) / 12);
+
+/**
+ * One sound of a chip: when it starts and how long it lasts (seconds, on the clock of the audio),
+ * its note (a MIDI number), how loud it is at its loudest (0..1), and by how many semitones it glides.
+ * @typedef {{at: number, dur: number, note: number, vol?: number, slide?: number}} Voice
+ */
 
 const QUIET = 0.0001;
 /** The loudness of everything together. */
@@ -22,11 +28,13 @@ export class Synth {
   constructor() {
     /** @type {AudioContext|null} */
     this.ctx = null;
+    /** the one volume everything goes through @type {GainNode|null} */
     this.master = null;
+    /** one second of noise @type {AudioBuffer|null} */
     this.noise = null;
-    /** the timer that puts the audio to sleep once the last sounds have played out */
+    /** the timer that puts the audio to sleep once the last sounds have played out @type {ReturnType<typeof setTimeout>|null} */
     this.dozing = null;
-    /** duty cycle -> the wave of a pulse with it */
+    /** duty cycle -> the wave of a pulse with it @type {Map<number, PeriodicWave>} */
     this.pulses = new Map();
   }
 
@@ -54,7 +62,10 @@ export class Synth {
     return true;
   }
 
-  /** Calls `then` at once when the audio runs, otherwise when its state next changes (whether it runs then is for the caller to see). */
+  /**
+   * Calls `then` at once when the audio runs, otherwise when its state next changes (whether it runs then is for the caller to see).
+   * @param {() => void} then
+   */
   atNextState(then) {
     if (!this.ctx) return;
     if (this.awake) then();
@@ -101,7 +112,7 @@ export class Synth {
     return gain;
   }
 
-  /** The wave of a pulse that is high for `duty` of its period (0.5 is a square). */
+  /** The wave of a pulse that is high for `duty` of its period (0.5 is a square). @param {number} duty */
   pulseWave(duty) {
     if (!this.pulses.has(duty)) {
       const size = 32;
@@ -113,7 +124,13 @@ export class Synth {
     return this.pulses.get(duty);
   }
 
-  /** An oscillator that plays `note` from `at` for `dur` seconds, gliding by `slide` semitones. */
+  /**
+   * An oscillator that plays `note` from `at` for `dur` seconds, gliding by `slide` semitones.
+   * @param {number} at
+   * @param {number} dur
+   * @param {number} note
+   * @param {number} [slide]
+   */
   oscillator(at, dur, note, slide = 0) {
     const osc = this.ctx.createOscillator();
     osc.frequency.setValueAtTime(hertz(note), at);
@@ -123,7 +140,13 @@ export class Synth {
     return osc;
   }
 
-  /** A loudness that starts at `vol` and falls away to nothing by the end. */
+  /**
+   * A loudness that starts at `vol` and falls away to nothing by the end.
+   * @param {number} at
+   * @param {number} dur
+   * @param {number} vol
+   * @param {AudioNode} out the node it goes to
+   */
   fading(at, dur, vol, out) {
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(vol, at);
@@ -134,19 +157,28 @@ export class Synth {
 
   // ---- the 8-bit console ------------------------------------------------------------------------
 
+  /**
+   * @param {AudioNode} out the node the sound goes to (see `place`)
+   * @param {Voice & {duty?: number}} voice `duty`: for how much of its period the pulse is high (0.5 is a square)
+   */
   pulse(out, { at, dur, note, vol = 0.3, duty = 0.5, slide = 0 }) {
     const osc = this.oscillator(at, dur, note, slide);
     osc.setPeriodicWave(this.pulseWave(duty));
     osc.connect(this.fading(at, dur, vol, out));
   }
 
+  /** @param {AudioNode} out @param {Voice} voice */
   triangle(out, { at, dur, note, vol = 0.4, slide = 0 }) {
     const osc = this.oscillator(at, dur, note, slide);
     osc.type = 'triangle';
     osc.connect(this.fading(at, dur, vol, out));
   }
 
-  /** @param {number} speed how fast the noise is replayed: below 1 it rumbles, above it hisses */
+  /**
+   * @param {AudioNode} out
+   * @param {Omit<Voice, 'note'|'slide'> & {speed?: number}} voice noise has no note; `speed`: how fast the noise
+   *        is replayed: below 1 it rumbles, above it hisses
+   */
   hiss(out, { at, dur, vol = 0.3, speed = 1 }) {
     const source = this.ctx.createBufferSource();
     source.buffer = this.noise;
@@ -161,8 +193,10 @@ export class Synth {
 
   /**
    * One FM voice: a sine carrier whose pitch is shaken by a modulator.
-   * @param {number} ratio modulator frequency / carrier frequency: whole numbers ring, others clang
-   * @param {number} index how hard the modulator shakes: more is brighter and harsher
+   * @param {AudioNode} out
+   * @param {Voice & {ratio?: number, index?: number}} voice
+   *        `ratio`: modulator frequency / carrier frequency: whole numbers ring, others clang;
+   *        `index`: how hard the modulator shakes: more is brighter and harsher
    */
   fm(out, { at, dur, note, vol = 0.3, ratio = 1, index = 2, slide = 0 }) {
     const carrier = this.oscillator(at, dur, note, slide);

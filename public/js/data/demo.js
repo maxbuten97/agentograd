@@ -6,6 +6,11 @@
 import { seededRandom } from '../gfx/pixels.js';
 import { seasonOf } from '../sim/weather.js';
 
+/**
+ * @import { Sheet, Activity, Kind, Weather, Sky } from '../../../types/facts.js'
+ * @import { StreamState } from './stream.js'
+ */
+
 const SESSIONS = [
   { title: 'Корзина: скидки и промокоды', project: 'shop-frontend', model: 'claude-fable-5-2', entrypoint: 'claude-desktop', branch: 'feature/promo' },
   { title: 'Миграция базы на Postgres 17', project: 'billing-api', model: 'claude-opus-5-5', entrypoint: 'claude-vscode', branch: 'pg17' },
@@ -22,8 +27,15 @@ const QUERIES = ['postgres 17 migration guide', 'react use hook', 'playwright fl
 const SITES = ['docs.python.org', 'developer.mozilla.org', 'github.com', 'postgresql.org'];
 const HELPER_TASKS = ['Найти все вызовы API', 'Проверить тесты корзины', 'Собрать список зависимостей', 'Изучить схему базы', 'Сравнить варианты миграции'];
 const QUESTIONS = ['Выкатывать сразу на прод?', 'Удалить старую таблицу?', 'Какой вариант дизайна оставить?'];
+/**
+ * A step of an invented turn: a pause to think (its `seconds` alone), or a call of a tool, with what it
+ * is about and how long it takes. `fails`: the call fails; `helpers`: it starts that many helpers.
+ * @typedef {{seconds: number, kind?: Kind, tool?: string, detail?: string|null, fails?: boolean, helpers?: number}} Step
+ */
+
 /** As in the real fact sheets, a detail says what it is: the name of a file, or free text. */
 const FILE_TOOLS = new Set(['Read', 'Edit', 'Write']);
+/** @param {Step} step @returns {Activity['detailType']} */
 const detailTypeOf = step => (step.detail == null ? null : FILE_TOOLS.has(step.tool) ? 'file' : 'text');
 
 /** seconds of rest after a turn: short ones end in the lounge, long ones in bed */
@@ -34,6 +46,12 @@ const RESTS = [14, 44, 8, 75, 24, 95];
  * What falls is rain or snow by the season the calendar says it is; so is how warm it is.
  */
 const WEATHER_SECONDS = 30;
+/**
+ * The skies of the show, in their order: a sky as a report names it, or 'wet' for whatever falls in the
+ * season; how hard it falls; how much of the sky is covered (0..100); and how many degrees warmer than
+ * an ordinary day of the month it is.
+ * @type {Array<{sky: Sky|'wet', force: number, cloud: number, warmer: number}>}
+ */
 const WEATHER_SHOW = [
   { sky: 'clear', force: 0, cloud: 20, warmer: 2 },
   { sky: 'cloudy', force: 0, cloud: 55, warmer: 1 },
@@ -47,8 +65,14 @@ const WEATHER_SHOW = [
 /** Degrees of an ordinary day, by month (January first): below zero in the winter months, above it in the others. */
 const USUAL_DEGREES = [-7, -5, 4, 10, 16, 21, 24, 22, 16, 9, 5, -4];
 
-/** One turn as a list of steps: thinking pauses and tool calls with their durations in seconds. */
+/**
+ * One turn as a list of steps: thinking pauses and tool calls with their durations in seconds.
+ * @param {() => number} random
+ * @param {DemoSession['traits']} traits
+ * @returns {Step[]}
+ */
 function writeTurn(random, traits) {
+  /** @type {Step[]} */
   const steps = [];
   const pick = list => list[Math.floor(random() * list.length)];
   const between = (a, b) => a + random() * (b - a);
@@ -93,8 +117,12 @@ function writeTurn(random, traits) {
   return steps;
 }
 
-/** What session number `i` had done today before the demo began; as in a real report, the calls are the calls of all kinds. */
+/**
+ * What session number `i` had done today before the demo began; as in a real report, the calls are the calls of all kinds.
+ * @param {number} i
+ */
 function dayBefore(i) {
+  /** @type {Partial<Record<Kind, number>>} */
   const kinds = { research: 18 + i * 6, code: 14 + i * 5, terminal: 9 + i * 4, plan: 3, ...(i % 3 === 1 ? { web: 6 } : {}) };
   return {
     turns: 2 + i,
@@ -110,18 +138,47 @@ function dayBefore(i) {
 /** The part of a real report that sums up the sessions it does not list: the demo lists all of its own. */
 const NO_REST = { sessions: 0, turns: 0, workMs: 0, calls: 0, failed: 0, files: 0, kinds: {}, helperCalls: 0 };
 
+/**
+ * An invented session: its sheet; what kind of work it does (`traits`); the turn it is in (`steps`: null
+ * between turns; `index`: the step it is at); when its next step comes; how many times it has rested;
+ * what it has done today; and, once it has begun a turn, the files that turn has changed and up to when
+ * the time of the turn has been counted into its day.
+ * @typedef {object} DemoSession
+ * @property {string} id
+ * @property {typeof SESSIONS[number]} profile
+ * @property {{web: boolean, helpers: boolean, asks: boolean}} traits
+ * @property {Step[]|null} steps
+ * @property {number} index
+ * @property {number} nextAt
+ * @property {number} rests
+ * @property {ReturnType<typeof dayBefore>} day
+ * @property {Sheet} fact
+ * @property {Set<string>} [turnFiles]
+ * @property {number} [workedUntil]
+ */
+
+/**
+ * An invented helper: its sheet, when its next step comes, when its work ends, and when its sheet is
+ * taken away (never, while it works).
+ * @typedef {{nextAt: number, endsAt: number, goneAt: number, fact: Sheet}} DemoHelper
+ */
+
 export class DemoSource {
+  /** @param {number} now the moment the demo begins at */
   constructor(now) {
     this.connected = true;
     this.denied = false;
+    /** what a server sends beside the sheets, invented: the day's report and the weather @type {Partial<StreamState>} */
     this.meta = {};
     this.startedAt = now;
     this.random = seededRandom(20261119);
+    /** @type {DemoHelper[]} */
     this.helpers = [];
     this.helperCount = 0;
     /** every tool call has an id of its own, as in the real fact sheets, and so has every end of a turn */
     this.callCount = 0;
     this.endCount = 0;
+    /** @type {DemoSession[]} */
     this.sessions = SESSIONS.map((profile, i) => ({
       id: `demo-${i + 1}`,
       profile,
@@ -132,11 +189,14 @@ export class DemoSource {
       rests: i,
       // the day so far, as the server's report would have it: everybody has done something before the demo begins
       day: dayBefore(i),
+      /** @type {Sheet} */
       fact: {
         id: `demo-${i + 1}`, role: 'main', parentId: null, title: profile.title, agentType: null, finished: false,
         project: profile.project, branch: profile.branch, model: profile.model, entrypoint: profile.entrypoint,
-        phase: 'done', ended: 'completed', endId: `demo-start-${i}`, error: null, activity: null, pending: [], apiRetry: null,
+        phase: 'done', ended: 'completed', endId: `demo-start-${i}`, error: null, limit: null, activity: null, pending: [], apiRetry: null,
         lastEventAt: now, turnStartedAt: null, recent: [], turn: { calls: 0, failed: 0, files: 0 },
+        // (nobody of the demo runs into a limit, writes a report for Telegram or gets a letter: a real sheet says so with nulls)
+        report: null, letter: null, answer: null,
       },
     }));
     // opening scene: some at work, the others at various stages of their time off
@@ -152,6 +212,7 @@ export class DemoSource {
     this.advance(now);
   }
 
+  /** @param {DemoSession} session @param {number} at */
   beginTurn(session, at) {
     session.steps = writeTurn(this.random, session.traits);
     session.index = -1;
@@ -161,7 +222,7 @@ export class DemoSource {
     session.workedUntil = at;
   }
 
-  /** Moves a session to its next step at time `at`. */
+  /** Moves a session to its next step at time `at`. @param {DemoSession} session @param {number} at */
   step(session, at) {
     const fact = session.fact;
     if (!session.steps) return this.beginTurn(session, at);
@@ -209,6 +270,7 @@ export class DemoSource {
     return undefined;
   }
 
+  /** @param {DemoSession} session the session the helper works for @param {number} at */
   spawnHelper(session, at) {
     const random = this.random;
     this.helpers.push({
@@ -219,12 +281,14 @@ export class DemoSource {
         id: `${session.id}/helper-${++this.helperCount}`, role: 'sub', parentId: session.id,
         title: HELPER_TASKS[Math.floor(random() * HELPER_TASKS.length)], agentType: random() < 0.5 ? 'Explore' : 'general-purpose',
         finished: false, project: session.profile.project, branch: session.profile.branch, model: session.profile.model,
-        entrypoint: session.profile.entrypoint, phase: 'thinking', ended: null, error: null, activity: null,
-        pending: [], apiRetry: null, lastEventAt: at, turnStartedAt: at, recent: [],
+        entrypoint: session.profile.entrypoint, phase: 'thinking', ended: null, endId: null, error: null, limit: null, activity: null,
+        pending: [], apiRetry: null, lastEventAt: at, turnStartedAt: at, recent: [], turn: { calls: 0, failed: 0, files: 0 },
+        report: null, letter: null, answer: null,
       },
     });
   }
 
+  /** @param {DemoHelper} helper @param {number} at */
   stepHelper(helper, at) {
     const random = this.random;
     const fact = helper.fact;
@@ -239,6 +303,7 @@ export class DemoSource {
       helper.nextAt = at + (600 + random() * 900);
     } else {
       const shell = random() < 0.35;
+      /** @type {Activity} */
       const activity = {
         id: `demo-${++this.callCount}`,
         kind: shell ? 'terminal' : 'research',
@@ -255,6 +320,7 @@ export class DemoSource {
     }
   }
 
+  /** Lets everything happen that was to happen by `now`. @param {number} now */
   advance(now) {
     for (const session of this.sessions) {
       while (now >= session.nextAt) this.step(session, session.nextAt);
@@ -268,6 +334,7 @@ export class DemoSource {
   /**
    * The weather report the server would send (server/forecast.js `Weather`), invented.
    * @param {number} now
+   * @returns {Weather}
    */
   weatherAt(now) {
     const date = new Date(now);
@@ -296,7 +363,7 @@ export class DemoSource {
     return Date.now();
   }
 
-  /** @returns {object[]} current fact sheets */
+  /** @param {number} now @returns {Sheet[]} current fact sheets */
   read(now) {
     this.advance(now);
     const date = new Date(now);

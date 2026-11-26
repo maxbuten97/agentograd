@@ -78,12 +78,22 @@ const SCRIPTS = {
 };
 
 /**
+ * What each of the scripts above answers: it writes it as JSON, and it is taken as it was written.
+ * @typedef {object} Answers
+ * @property {{link: string}} write where the shortcut is
+ * @property {{link: string, target: string, args: string, cwd: string, window: number, icon: string}|null} read
+ *           the shortcut as it is; null when there is none
+ * @property {{link: string}|null} remove the shortcut that was removed; null when there was none
+ */
+
+/**
  * Runs one of the scripts above for the shortcut `name` of a place.
- * @param {keyof typeof SCRIPTS} what
+ * @template {keyof typeof SCRIPTS} What
+ * @param {What} what
  * @param {keyof typeof PLACES} place
  * @param {string} name the file name of the shortcut
  * @param {Record<string, string>} [values] what else the script is handed
- * @returns {object|null} what the script answered
+ * @returns {Answers[What]} what the script answered
  */
 function powershell(what, place, name, values = {}) {
   if (process.platform !== 'win32') throw new Unsupported('Ярлыки и автозапуск устроены только для Windows. На других системах запускайте «node keeper.js start» своими средствами (launchd, systemd).');
@@ -124,10 +134,18 @@ function write(place, name, says) {
   });
 }
 
-/** @returns {{link: string, target: string, args: string, cwd: string, window: number, icon: string}|null} the shortcut as it is; null when there is none */
+/**
+ * @param {keyof typeof PLACES} place
+ * @param {string} name its file name
+ * @returns {{link: string, target: string, args: string, cwd: string, window: number, icon: string}|null} the shortcut as it is; null when there is none
+ */
 const read = (place, name) => powershell('read', place, name);
 
-/** @returns {{link: string}|null} the shortcut that was removed; null when there was none */
+/**
+ * @param {keyof typeof PLACES} place
+ * @param {string} name its file name
+ * @returns {{link: string}|null} the shortcut that was removed; null when there was none
+ */
 const remove = (place, name) => powershell('remove', place, name);
 
 module.exports = { PLACES, MINIMIZED, Unsupported, Failed, write, read, remove };

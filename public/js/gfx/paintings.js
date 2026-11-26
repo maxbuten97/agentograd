@@ -8,6 +8,8 @@
 
 import { art, seededRandom } from './pixels.js';
 
+/** @import { Sprite } from './pixels.js' */
+
 export const PAINTING = { w: 30, h: 33, easelW: 10, easelH: 11, steps: 16 };
 
 const W = PAINTING.w;
@@ -562,7 +564,10 @@ export function composePainting(seed) {
 // Sprites
 // ---------------------------------------------------------------------------------------------
 
-/** Primed canvas: white, with a few off-white flecks so that it does not look like a hole. */
+/**
+ * Primed canvas: white, with a few off-white flecks so that it does not look like a hole.
+ * @type {string[][]} rows of palette keys, one a pixel
+ */
 const BARE = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => ((x * 7 + y * 13) % 23 === 0 ? '6' : '7')));
 
 const sprites = new Map();
@@ -571,7 +576,7 @@ const sprites = new Map();
  * The picture of a seed at a moment of the work.
  * @param {number} seed
  * @param {number} progress 0 (bare canvas) .. 1 (finished)
- * @returns {{large: {canvas, w, h}, easel: {canvas, w, h}, title: string}} the picture at full size (30x33)
+ * @returns {{large: Sprite, easel: Sprite, title: string}} the picture at full size (30x33)
  *          and as it shows on the easel in the town (10x11)
  */
 export function paintingAt(seed, progress) {

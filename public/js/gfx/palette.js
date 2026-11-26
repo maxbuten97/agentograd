@@ -10,27 +10,40 @@ export const LEVELS = [0, 36, 73, 109, 146, 182, 219, 255];
 /** 8-bit channel value -> its level on the grid (0..7). */
 export const LEVEL_OF = Uint8Array.from({ length: 256 }, (_, value) => Math.round((value / 255) * 7));
 
+/** @param {number} v a channel, 0..255 */
 const hex2 = v => v.toString(16).padStart(2, '0');
 
-/** '247' -> '#4992ff' (one digit 0..7 per channel). */
+/** '247' -> '#4992ff' (one digit 0..7 per channel). @param {string} code */
 export function c3(code) {
   return '#' + hex2(LEVELS[+code[0]]) + hex2(LEVELS[+code[1]]) + hex2(LEVELS[+code[2]]);
 }
 
+/** '#4992ff' -> [73, 146, 255] @param {string} hex @returns {[number, number, number]} */
 export function hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+/** @param {number} r @param {number} g @param {number} b */
 function rgbToHex(r, g, b) {
   return '#' + hex2(Math.round(r)) + hex2(Math.round(g)) + hex2(Math.round(b));
 }
 
-/** A colour moved along the grid: every channel `steps` levels lighter, or darker when negative. */
+/**
+ * A colour moved along the grid: every channel `steps` levels lighter, or darker when negative.
+ * @param {string} hex
+ * @param {number} steps
+ */
 export function shade(hex, steps) {
   return '#' + hexToRgb(hex).map(value => hex2(LEVELS[Math.min(7, Math.max(0, LEVEL_OF[value] + steps))])).join('');
 }
 
+/**
+ * A colour between two: `t` of the way from the first to the second, 0..1.
+ * @param {string} hexA
+ * @param {string} hexB
+ * @param {number} t
+ */
 export function mix(hexA, hexB, t) {
   const a = hexToRgb(hexA);
   const b = hexToRgb(hexB);

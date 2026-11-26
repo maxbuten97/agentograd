@@ -10,7 +10,26 @@ import { c3, mix } from '../gfx/palette.js';
 import { rect } from '../gfx/pixels.js';
 import { drawText } from '../gfx/font.js';
 
-/** A rectangle without its four corner pixels. */
+/**
+ * How a machine draws the parts of the interface.
+ * @typedef {object} Skin
+ * @property {(ctx: CanvasRenderingContext2D, y: number, width: number, height: number) => void} panel the
+ *           status panel: from `y` down, across the whole screen
+ * @property {(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill?: string) => void} frame
+ *           a window, or the frame of a portrait
+ * @property {(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, label: string, state: 'idle'|'lit'|'alarm') => void} button
+ * @property {(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string) => void} tile
+ *           a light tile for an icon
+ * @property {(ctx: CanvasRenderingContext2D, text: string, x: number, y: number) => number} title the name of
+ *           the town in the machine's lettering; gives back how wide it came out
+ */
+
+/**
+ * A rectangle without its four corner pixels.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x @param {number} y @param {number} w @param {number} h
+ * @param {string} color
+ */
 function rounded(ctx, x, y, w, h, color) {
   rect(ctx, x + 1, y, w - 2, h, color);
   rect(ctx, x, y + 1, w, h - 2, color);
@@ -22,7 +41,10 @@ const SEGA_BUTTONS = {
   alarm: { top: c3('733'), bottom: c3('611'), shine: c3('755'), ink: c3('777'), inkShadow: c3('200') },
 };
 
-/** 16-bit: glossy two-tone buttons, bevelled frames, a panel that fades from blue to night. */
+/**
+ * 16-bit: glossy two-tone buttons, bevelled frames, a panel that fades from blue to night.
+ * @type {Skin}
+ */
 const sega = {
   panel(ctx, y, width, height) {
     const fill = ctx.createLinearGradient(0, y, 0, y + height);
@@ -82,7 +104,10 @@ const DENDY_BUTTONS = {
   alarm: { face: c3('722'), ink: c3('777') },
 };
 
-/** 8-bit: black boxes with a white line around them, nothing else. */
+/**
+ * 8-bit: black boxes with a white line around them, nothing else.
+ * @type {Skin}
+ */
 const dendy = {
   panel(ctx, y, width, height) {
     rect(ctx, 0, y, width, height, c3('000'));

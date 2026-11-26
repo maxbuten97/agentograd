@@ -32,13 +32,27 @@ const PACE = {
 /** The exit code by which a program of the project says that it will not run with its settings. */
 const REFUSED = 2;
 
+/**
+ * How a program stands, as the supervisor tells it to whoever asks (`status`): what each thing means
+ * is said in the constructor, where the programs are listed.
+ * @typedef {object} Standing
+ * @property {string} name
+ * @property {string} title
+ * @property {string} state 'running' | 'waiting' | 'refused' | 'stopped'
+ * @property {number|null} pid its process, while it runs
+ * @property {number|null} since when it was started last, while it runs
+ * @property {number} starts
+ * @property {number|null} exitCode
+ * @property {number|null} retryAt
+ */
+
 class Supervisor {
   /**
    * @param {object} options
    * @param {Array<{name: string, title: string, command: string, args: string[], without?: string[]}>} options.programs
    *        `without`: the variables of the environment a program is not handed (keeper/programs.js)
    * @param {string} options.cwd the folder they are started in
-   * @param {object} [options.env] their environment
+   * @param {Record<string, string|undefined>} [options.env] their environment
    * @param {(name: string, line: string) => void} options.heard a line a program has printed
    * @param {(text: string) => void} options.say what the supervisor itself has to tell
    * @param {Partial<typeof PACE>} [options.pace] other waits than the usual ones
@@ -63,7 +77,10 @@ class Supervisor {
      *   waiters  who is to be told when it has ended
      */
     this.entries = programs.map(spec => ({ spec, state: 'stopped', child: null, since: null, starts: 0, exitCode: null, retryAt: null, pause: this.pace.retryMs, timer: null, halting: false, waiters: [] }));
-    /** the restarts that were asked for, one after another: two of them never start the same program twice */
+    /**
+     * the restarts that were asked for, one after another: two of them never start the same program twice
+     * @type {Promise<unknown>}
+     */
     this.restarts = Promise.resolve();
   }
 
@@ -129,10 +146,7 @@ class Supervisor {
     entry.timer = setTimeout(() => this.run(entry), pause);
   }
 
-  /**
-   * @returns {Array<{name: string, title: string, state: string, pid: number|null, since: number|null,
-   *           starts: number, exitCode: number|null, retryAt: number|null}>}
-   */
+  /** @returns {Standing[]} how every program stands, in the order they were given */
   status() {
     return this.entries.map(entry => ({
       name: entry.spec.name,

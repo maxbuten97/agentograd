@@ -44,7 +44,11 @@ const asciiJson = value => JSON.stringify(value).replace(/[^\x20-\x7e]/g, charac
 
 /**
  * Asks Windows to start the program.
- * @returns {{pid: number}|{why: string}} its process; or why Windows did not start it
+ * @param {string} command the program
+ * @param {string[]} args what it is started with
+ * @param {{cwd: string, env: Record<string, string|undefined>}} where its folder, and its environment
+ * @returns {{pid: number, why?: undefined}|{why: string, pid?: undefined}} its process; or why Windows did not
+ *          start it (one of the two, and never both)
  */
 function startByWindows(command, args, { cwd, env }) {
   const asked = {

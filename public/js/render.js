@@ -25,6 +25,14 @@ import { LEVELS, ROOMS, FLOOR_H, isIndoors, roomBox } from './world/map.js';
 import { poseOf, botFrameOf, isBlinking } from './sim/actor.js';
 import { SKINS } from './ui/skins.js';
 
+/**
+ * @import { Air } from './sim/weather.js'
+ * @import { Machine } from './gfx/machines.js'
+ * @import { CastActor } from './sim/director.js'
+ * @import { EaselCanvas } from './sim/easel.js'
+ * @import { Box } from './world/map.js'
+ */
+
 const NIGHT = '#0a1238';
 const SHADOW = '4, 8, 40';
 /** How much of the night's darkness lies on the street at midnight, and how much a sky of full gloom takes off a day. */
@@ -32,6 +40,7 @@ const NIGHT_SHADE = 0.62;
 const GLOOM_SHADE = 0.3;
 /** How many painted towns (a machine at a time of the year) are kept: each is several megabytes of pixels. */
 const KEPT_SCENERIES = 4;
+/** The lights of a helper nobody is known to have sent: two tones, as of an agent's shirt. @type {[string, string]} */
 const ROBOT_ORANGE = [c3('750'), c3('774')];
 
 /** Every room with its rectangle, and every window with the room it lights: daylight falls from the window to that room's floor. */
@@ -55,11 +64,16 @@ const STREETS = {
 };
 
 /**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width of the view
+ * @param {number} y where the pavement begins
+ * @param {number} camX world x of the left edge
  * @param {boolean} smooth the machine can show a smooth ramp: the roadway darkens away from the kerb
- * @param {import('./sim/weather.js').Air} air
+ * @param {Air} air
  */
 function drawStreet(ctx, width, y, camX, smooth, air) {
   const street = STREETS[air.snow ? 'snow' : air.fall === 'rain' ? 'wet' : 'dry'];
+  /** @param {number} period */
   const phase = (period) => -(((camX % period) + period) % period);
   rect(ctx, 0, y, width, 4, street.pavement);
   for (let x = phase(12); x < width; x += 12) rect(ctx, x, y, 1, 4, street.seam);
@@ -91,6 +105,10 @@ const BOLLARD_PITCH = 64;
 /**
  * The plane in front of everything: bollards and a chain along the near kerb. It passes faster
  * than the town scrolls, which is what gives a street depth on a machine with several planes.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width of the view
+ * @param {number} bottom where the street ends
+ * @param {number} camX world x of the left edge
  */
 function drawFrontPlane(ctx, width, bottom, camX) {
   const shift = Math.round(camX * FRONT_SPEED);
@@ -107,7 +125,13 @@ function drawFrontPlane(ctx, width, bottom, camX) {
   }
 }
 
-/** A soft shadow on the floor under somebody standing at (x, y). */
+/**
+ * A soft shadow on the floor under somebody standing at (x, y).
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} half half the width of the shadow
+ */
 function castShadow(ctx, x, y, half) {
   ctx.fillStyle = `rgba(${SHADOW}, 0.26)`;
   ctx.fillRect(x - half + 2, y - 1, half * 2 - 4, 1);
@@ -120,8 +144,16 @@ function castShadow(ctx, x, y, half) {
 const UMBRELLA_RISE = 7;
 
 /**
- * @param {import('./sim/weather.js').Air} air
- * @returns {{x:number,y:number,w:number,h:number,bubbleX:number,bubbleY:number}} bounds in world coordinates
+ * Where somebody was drawn: their bounds in world coordinates, and the point their bubble hangs over.
+ * @typedef {Box & {bubbleX: number, bubbleY: number}} Drawn
+ */
+
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {CastActor} actor
+ * @param {Machine} machine
+ * @param {Air} air
+ * @returns {Drawn} bounds in world coordinates
  */
 function drawAgent(ctx, actor, machine, air) {
   const character = characterFor(actor.id, machine);
@@ -163,6 +195,12 @@ function drawAgent(ctx, actor, machine, air) {
   return { x: x - 7, y: y - height, w: 14, h: height, bubbleX: x, bubbleY: y - height - 1 - (umbrella ? UMBRELLA_RISE : 0) };
 }
 
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {CastActor} actor a helper robot
+ * @param {Machine} machine
+ * @returns {Drawn}
+ */
 function drawBot(ctx, actor, machine) {
   const accent = actor.parent ? characterFor(actor.parent.id, machine).look.shirt : ROBOT_ORANGE;
   const x = Math.round(actor.x);
@@ -172,7 +210,13 @@ function drawBot(ctx, actor, machine) {
   return { x: x - 6, y: y - BOT.h, w: 12, h: BOT.h, bubbleX: x, bubbleY: y - BOT.h - 1 };
 }
 
-/** The picture on the easel at full size, in a frame, hung above whoever is painting it. */
+/**
+ * The picture on the easel at full size, in a frame, hung above whoever is painting it.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {EaselCanvas} easel
+ * @param {number} centerX
+ * @param {number} bottom
+ */
 function drawPicture(ctx, easel, centerX, bottom) {
   const picture = paintingAt(easel.seed, easel.progress).large;
   const x = Math.round(centerX - picture.w / 2) - 3;
@@ -190,6 +234,8 @@ function drawPicture(ctx, easel, centerX, bottom) {
 /**
  * Daylight through the windows: a beam from every window to the floor of its room,
  * slanting away from where the sun stands.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {ReturnType<typeof skyFor>} sky the sky of the machine, prepared for this frame
  */
 function sunbeams(ctx, sky) {
   const sun = bodyAt(sky.hour);
@@ -217,17 +263,24 @@ function sunbeams(ctx, sky) {
 }
 
 export class Renderer {
-  /** @param {typeof import('./gfx/machines.js').MACHINES.sega} machine */
+  /**
+   * @param {HTMLCanvasElement} canvas the screen
+   * @param {Machine} machine
+   */
   constructor(canvas, machine) {
     this.canvas = canvas;
     this.ctx = ctxOf(canvas, { willReadFrequently: true });
     this.outdoor = makeCanvas(1, 1);
     this.outdoorCtx = ctxOf(this.outdoor);
-    /** "machine|season|snow" -> the town as that machine paints it at that time of the year; the latest few are kept */
+    /**
+     * "machine|season|snow" -> the town as that machine paints it at that time of the year; the latest few are kept
+     * @type {Map<string, ReturnType<typeof buildScenery>>}
+     */
     this.sceneries = new Map();
     this.setMachine(machine);
   }
 
+  /** @param {Machine} machine the machine the town is shown on from now on */
   setMachine(machine) {
     this.machine = machine;
     this.quantize = quantizerFor(machine.colors);
@@ -237,7 +290,7 @@ export class Renderer {
 
   /**
    * The painted town for the machine in use and for what the year has done to it.
-   * @param {import('./sim/weather.js').Air} air its season and whether snow lies
+   * @param {Air} air its season and whether snow lies
    */
   sceneryFor(air) {
     const key = `${this.machine.id}|${air.season}|${air.snow}`;
@@ -250,6 +303,7 @@ export class Renderer {
     return scenery;
   }
 
+  /** @param {number} width of the view, in game pixels @param {number} height */
   resize(width, height) {
     for (const canvas of [this.canvas, this.outdoor]) {
       canvas.width = width;
@@ -282,9 +336,12 @@ export class Renderer {
    * @param {{hour: number, minute: number}} view.clock what the clocks of the town show (sim/weather.js townClock)
    * @param {number} view.hour hour of day shown in the sky
    * @param {import('./sim/director.js').Director} view.director
-   * @param {import('./sim/weather.js').Air} view.air the weather and the season
+   * @param {Air} view.air the weather and the season
    * @param {string|null} view.selectedId
    * @param {string|null} view.hoverId
+   * @param {{area: Box, label: string}|null} view.highlight the place of the town under the pointer, when it is one that
+   *        answers to a click (main.js PLACES): its rectangle in world coordinates, and what a click on it opens
+   * @param {(actor: CastActor) => string} view.nameOf what an actor is called
    * @param {(ctx: CanvasRenderingContext2D, width: number, height: number) => void} view.drawHud
    * @returns {Array<{id:string,x:number,y:number,w:number,h:number}>} clickable bounds of the actors, in screen pixels
    */
@@ -320,7 +377,9 @@ export class Renderer {
       ...[...director.actors.values()].sort((a, b) => a.slot - b.slot).map(actor => ({ actor, paint: drawAgent })),
       ...[...director.bots.values()].map(actor => ({ actor, paint: drawBot })),
     ].filter(entry => !entry.actor.hidden);
+    /** @type {Map<CastActor, Drawn>} */
     const bounds = new Map();
+    /** @param {CanvasRenderingContext2D} target @param {boolean} indoors */
     const paintWhere = (target, indoors) => {
       for (const { actor, paint } of everyone) {
         if (isIndoors(actor.level, actor.x) === indoors) bounds.set(actor, paint(target, actor, machine, air));
@@ -400,6 +459,7 @@ export class Renderer {
     }
 
     // ---- bubbles and name tags, never dimmed -----------------------------------------------------
+    /** @type {Array<Box & {id: string}>} */
     const hits = [];
     for (const { actor } of everyone) {
       const box = bounds.get(actor);

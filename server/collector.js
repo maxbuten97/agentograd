@@ -20,6 +20,11 @@ const { placeOf, setLetters, setOwnWord, lettersNow, HooksError } = require('./l
 const { letterboxAt } = require('./letterbox');
 const { createMailroom } = require('./mailroom');
 
+/**
+ * @import { Sheet, Fact, Question } from '../types/facts'
+ * @import { Reported } from '../types/wire'
+ */
+
 /** Sent even when nothing changed, so the relay knows this computer is still there. */
 const HEARTBEAT_MS = 15000;
 const RETRY_MS = 5000;
@@ -76,6 +81,10 @@ class Rejected extends Error {}
 /** How this program ends when it will not run with its settings: whoever started it need not start it again. */
 const REFUSED = 2;
 
+/**
+ * What the collector accepts on its command line (see readFlags of server/args.js).
+ * @type {Record<string, 'value'|'switch'>}
+ */
 const FLAGS = {
   '--code': 'value', '--server': 'value', '--detail': 'value', ...CITY_FLAGS,
   '--show-city': 'switch', '--hide-city': 'switch', '--digest': 'switch', '--no-digest': 'switch',
@@ -142,11 +151,12 @@ function resolveSettings(args, saved, defaults) {
 /**
  * The fact sheets as they leave this computer: reduced to what the person lets be sent, and each
  * saying whether a letter to its agent would be taken here now.
- * @param {object[]} facts the sheets of the watcher
+ * @param {Sheet[]} facts the sheets of the watcher
  * @param {{detail: string, digest?: boolean|null}} settings what the person lets be sent
  * @param {((session: string) => boolean)|null} takes whether a session takes letters now; null where letters are off
- * @param {((session: string) => ({key: string, items: object[]}|null))|null} [asked] the question the agent of a session
+ * @param {((session: string) => (Question|null))|null} [asked] the question the agent of a session
  *        holds for its person now (server/asker.js); null where questions are not held for Telegram
+ * @returns {Fact[]}
  */
 function outgoing(facts, settings, takes, asked = null) {
   return redactFacts(facts, settings.detail, { digest: settings.digest === true, letters: takes !== null })
@@ -162,7 +172,11 @@ function outgoing(facts, settings, takes, asked = null) {
     });
 }
 
-/** @param {{agents: object[], day: object, weather: object|null, place: string|null, letters: boolean}} report what goes to the relay besides who sends it and when */
+/**
+ * @param {{server: string, code: string, machine: string}} settings where the relay is, and who reports to it
+ * @param {Reported} report what goes to the relay besides who sends it and when (posted as a
+ *        `CollectorReport` of types/wire.d.ts: with the name of this computer and the moment of the sending)
+ */
 async function push(settings, report) {
   let response;
   try {

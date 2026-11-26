@@ -38,10 +38,12 @@ function beginningsOf(ids) {
   return new Map(ids.map(id => [id, id.slice(0, length)]));
 }
 
+/** @import { Fact } from '../types/facts' */
+
 /**
- * @param {object[]} agents the fact sheets of one person: all of them, so that a name is the same
+ * @param {Fact[]} agents the fact sheets of one person: all of them, so that a name is the same
  *        wherever it is said
- * @returns {{of: (fact: {id?: string, project?: string|null}) => string, saysTitle: (fact: object) => boolean}}
+ * @returns {{of: (fact: {id?: string, project?: string|null}) => string, saysTitle: (fact: {id: string}) => boolean}}
  *          `of`: what a session is called (a row of the day's report will do: it is found by its id, and
  *          one that is not among the agents is called by its project); `saysTitle`: whether that name
  *          already says the whole title of the session

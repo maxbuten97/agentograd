@@ -21,6 +21,13 @@ const ADDRESS_SOURCE = 'ipwho.is';
 /** (only what is read below is asked for: the answer does not even repeat the address) */
 const ADDRESS_URL = `https://${ADDRESS_SOURCE}/?lang=ru&fields=success,message,city,region,country,country_code,latitude,longitude,timezone.id`;
 
+/**
+ * Whether something is a record of JSON (and no list of it). What is in one is whatever the service
+ * sent: every field is looked at where it is read — by checks the compiler does not follow
+ * (`Number.isFinite`), so to the compiler a field is of any type.
+ * @param {unknown} value
+ * @returns {value is Record<string, any>}
+ */
 const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 /** A part of a place's name as a service gives it: some text of a sensible length, or nothing. */
 const named = value => (typeof value === 'string' && value.trim() ? cutAt(value.trim(), 60) : null);

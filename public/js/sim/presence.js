@@ -18,6 +18,29 @@
 
 import { lookup } from '../lookup.js';
 
+/**
+ * @import { Sheet, Limit, Activity, Kind } from '../../../types/facts.js'
+ * @import { Tiers } from '../config.js'
+ */
+
+/**
+ * What a sheet comes to at a moment, in the one shape that every reading of this module has
+ * (`derivePresence` of a session, `deriveHelperPresence` of a helper): the mode, the icon and the time
+ * without a sign of activity are always there; which of the others are follows from the mode.
+ * @typedef {object} Intent
+ * @property {string} mode one of the modes above; for a helper 'work' or 'done'
+ * @property {string} icon the name of the icon that stands for it (gfx/bubble.js)
+ * @property {number} idleMs how long ago the sheet last showed activity
+ * @property {boolean} [thinking] at work: no call is running, the model writes
+ * @property {Kind|null} [running] at work: the kind of the call that runs
+ * @property {string|null} [station] at work, a session: the office station of what it does (null: none)
+ * @property {number} [streakMs] at work, a session: for how long its work has been of that station
+ * @property {string} [reason] waiting for the person: 'question' or 'approval'
+ * @property {Activity} [waitingFor] waiting for the person: the call that waits
+ * @property {number} [helpers] watching its helpers: how many of them are still at work
+ * @property {ReturnType<typeof limitAt>} [limit] resting: the limit of the account its last turn ran into (null: none)
+ */
+
 /** Which office station a kind of work belongs to. Kinds without one do not move the agent. */
 const STATION = lookup({ code: 'desk', research: 'archive', terminal: 'server', web: 'comms', plan: 'board', delegate: 'dispatch' });
 
@@ -33,9 +56,9 @@ const ICON = lookup({
  * The limit of the account a session's last turn ran into (`limit` of its fact sheet, server/limit.js),
  * as it stands at `now`. A limit holds until the moment it is lifted at; one the transcript gives no
  * such moment for holds for as long as that turn is the session's last.
- * @param {object} fact
+ * @param {Sheet} fact
  * @param {number} now ms epoch
- * @returns {{kind: string, model: string|null, resetsAt: number|null, leftMs: number|null, lifted: boolean}|null}
+ * @returns {{kind: Limit['kind'], model: string|null, resetsAt: number|null, leftMs: number|null, lifted: boolean}|null}
  *          null when the last turn ran into none. `model`: whose allowance it is, for a limit of one model;
  *          `leftMs`: how long until it is lifted, null when that is not known; `lifted`: that moment has
  *          passed, nothing stands in the way any more
@@ -47,7 +70,11 @@ export function limitAt(fact, now) {
   return { kind: limit.kind, model: limit.kind === 'model' ? fact.model || null : null, resetsAt: limit.resetsAt, leftMs, lifted: leftMs === 0 };
 }
 
-/** The current work mode of a running turn and how long it has lasted. */
+/**
+ * The current work mode of a running turn and how long it has lasted.
+ * @param {Sheet} fact
+ * @param {number} now ms epoch
+ */
 function focusOf(fact, now) {
   const recent = fact.recent;
   const since = fact.turnStartedAt || 0;
@@ -66,10 +93,10 @@ function focusOf(fact, now) {
 }
 
 /**
- * @param {object} fact fact sheet of a main agent
- * @param {object[]} helpers fact sheets of its subagents
+ * @param {Sheet} fact fact sheet of a main agent
+ * @param {Sheet[]} helpers fact sheets of its subagents
  * @param {number} now ms epoch
- * @param {object} tiers timing of the day (see config.js)
+ * @param {Tiers} tiers timing of the day (see config.js)
  */
 export function derivePresence(fact, helpers, now, tiers) {
   const idleMs = Math.max(0, now - fact.lastEventAt);
@@ -121,10 +148,12 @@ export function derivePresence(fact, helpers, now, tiers) {
  * ran into and that is not lifted yet, each once, the one to wait for first. Limits of the whole
  * account go before those of one model (while the account is held up, no model answers); among
  * equals, the one that is lifted last, and one whose moment is known before one whose is not.
- * @param {object[]} facts fact sheets of sessions and of their helpers
- * @returns {Array<{kind: string, model: string|null, resetsAt: number|null, leftMs: number|null}>}
+ * @param {Sheet[]} facts fact sheets of sessions and of their helpers
+ * @param {number} now ms epoch
+ * @returns {Array<{kind: Limit['kind'], model: string|null, resetsAt: number|null, leftMs: number|null}>}
  */
 export function limitsAt(facts, now) {
+  /** @type {Map<string, ReturnType<typeof limitsAt>[number]>} the limits that hold, each once: by `limitKey` */
   const holding = new Map();
   for (const fact of facts) {
     const limit = limitAt(fact, now);
@@ -149,16 +178,20 @@ export const limitKey = limit => `${limit.kind}|${limit.model || ''}|${limit.res
 /**
  * The main sessions that are at work now: a turn is running in them, or they wait for the person
  * or for their helpers. One answer for whoever needs to tell a busy session from an idle one.
- * @param {object[]} facts fact sheets of sessions and of their helpers
+ * @param {Sheet[]} facts fact sheets of sessions and of their helpers
+ * @param {number} now ms epoch
+ * @param {Tiers} tiers timing of the day (see config.js)
  * @returns {Set<string>} ids of those sessions
  */
 export function sessionsAtWork(facts, now, tiers) {
+  /** @type {Map<string, Sheet[]>} the sheets of the helpers of every session, by the id of the session */
   const helpersOf = new Map();
   for (const fact of facts) {
     if (fact.role !== 'sub') continue;
     if (!helpersOf.has(fact.parentId)) helpersOf.set(fact.parentId, []);
     helpersOf.get(fact.parentId).push(fact);
   }
+  /** @type {Set<string>} */
   const atWork = new Set();
   for (const fact of facts) {
     if (fact.role !== 'main') continue;
@@ -168,7 +201,11 @@ export function sessionsAtWork(facts, now, tiers) {
   return atWork;
 }
 
-/** Presence of a helper robot (subagent): it works until its meta file says it has finished. */
+/**
+ * Presence of a helper robot (subagent): it works until its meta file says it has finished.
+ * @param {Sheet} fact fact sheet of a subagent
+ * @param {number} now ms epoch
+ */
 export function deriveHelperPresence(fact, now) {
   if (fact.finished) return { mode: 'done', icon: 'check', idleMs: Math.max(0, now - fact.lastEventAt) };
   const running = fact.phase === 'tool' && fact.pending.length ? fact.pending[fact.pending.length - 1] : null;
@@ -185,6 +222,11 @@ export function deriveHelperPresence(fact, now) {
  * Where a working agent should be, given where it is now.
  * Any work can be done at the desk, so an agent leaves it only when a mode has lasted;
  * one that is already out in a special room goes straight to the room of the new mode.
+ * @param {string|null} currentZone the zone of the spot it is on (world/map.js), if it is on one
+ * @param {string|null} station the station of its work now (`station` of derivePresence); null when the work has none
+ * @param {number} streakMs for how long the work has been of that station
+ * @param {Record<string, number>} settleMs how long the work of a station must last before the agent goes there (config.js SETTLE_MS)
+ * @returns {string} the zone to be in
  */
 export function workZone(currentZone, station, streakMs, settleMs) {
   const workZones = ['desk', 'archive', 'server', 'comms', 'board', 'dispatch'];

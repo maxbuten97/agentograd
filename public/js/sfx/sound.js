@@ -22,9 +22,12 @@ export class Sound {
     this.chip = CHIPS.fm;
     /** the part of the world on the screen: sounds are placed against it */
     this.view = { left: 0, width: 1 };
-    /** start times of the latest cues, for the burst limit */
+    /** start times of the latest cues, for the burst limit @type {number[]} */
     this.started = [];
-    /** the latest cue asked for while the audio was starting: { name, worldX, askedAt } */
+    /**
+     * the latest cue asked for while the audio was starting: { name, worldX, askedAt }
+     * @type {{name: string, worldX: number|null, askedAt: number}|null}
+     */
     this.waiting = null;
   }
 
@@ -35,6 +38,7 @@ export class Sound {
 
   /**
    * Switches the sound on or off. Switching on works only from a click or a key press.
+   * @param {boolean} on
    * @returns {boolean} whether the sound is on now
    */
   turn(on) {

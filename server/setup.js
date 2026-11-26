@@ -36,6 +36,19 @@ const { stateDir, ask } = require('../keeper/control');
 const { readConfig, ConfigError, isBotToken } = require('../relay/config');
 const { localAuthorization } = require('../relay/local');
 
+/**
+ * @import { WeatherWatch } from './weather'
+ * @import { SetupState } from '../types/setup'
+ */
+
+/**
+ * The settings file as it is read here (server/settings.js): whatever is saved there, each field looked
+ * at where it is used. Two of them are looked at in ways the compiler does not follow, and so are of
+ * any type to it: `person` (whoever this computer reports for, { name, username }: each of the two is
+ * read through `shown`) and `detail` (looked up among the levels there are).
+ * @typedef {Record<string, unknown> & {person?: any, detail?: any}} Saved
+ */
+
 /** The variable of the file of secrets that holds the token of the bot. */
 const TOKEN = 'TELEGRAM_BOT_TOKEN';
 /** A name of a city longer than this is no name of a city. */
@@ -65,10 +78,10 @@ const shown = text => (typeof text === 'string' && text ? text : null);
 
 /**
  * @param {object} options
- * @param {{weather: () => import('./weather').WeatherWatch|null, reopenWeather: (asked: object) => void}} options.town
+ * @param {{weather: () => InstanceType<typeof WeatherWatch>|null, reopenWeather: (asked: ReturnType<typeof cityAsked>) => void}} options.town
  *        the town's own weather: the watch it has now, and a way to have it begin anew as asked
  * @param {string} [options.root] the folder of the project
- * @param {typeof fetch} [options.fetch]
+ * @param {typeof globalThis.fetch} [options.fetch]
  * @param {() => number} [options.clock]
  * @param {import('./letters').Place} [options.letters] where letters are turned on and off; the usual places when not said
  */
@@ -84,7 +97,10 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
 
   // ---- how things stand -----------------------------------------------------------------------
 
-  /** The settings file, as far as it can be read: one that cannot is said, and taken for an empty one. */
+  /**
+   * The settings file, as far as it can be read: one that cannot is said, and taken for an empty one.
+   * @returns {{settings: Saved, trouble: string|null}}
+   */
   function settingsNow() {
     try {
       return { settings: readSettings(), trouble: null };
@@ -113,7 +129,12 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
     }
   }
 
-  /** Asks the relay of this computer; null when it does not answer, or answers with a refusal. */
+  /**
+   * Asks the relay of this computer; null when it does not answer, or answers with a refusal.
+   * @returns {Promise<any>} its answer, as it was parsed: what the relay says of its bot ({ bot, address,
+   *          link, online }), or of whoever pressed Start ({ linked }) — see `thisComputer` of relay.js.
+   *          It is the answer of another program: of any shape to the compiler, and read here field by field
+   */
   async function askRelay(side, pathname, method) {
     try {
       const response = await fetch(`http://127.0.0.1:${side.port}${pathname}`, {
@@ -140,7 +161,11 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
     return status && Array.isArray(status.programs) ? Object.fromEntries(status.programs.map(program => [program.name, program.state])) : null;
   }
 
-  /** The weather of the town: whose it is, and whether it is known. */
+  /**
+   * The weather of the town: whose it is, and whether it is known.
+   * @param {Saved} settings
+   * @returns {SetupState['weather']}
+   */
   function weatherNow(settings) {
     const watch = town.weather();
     // (none: there is no weather, and the program cannot find the place by itself: a clock set to no place)
@@ -155,7 +180,10 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
     };
   }
 
-  /** What the page is told: how everything the window shows stands now. */
+  /**
+   * What the page is told: how everything the window shows stands now.
+   * @returns {Promise<SetupState>}
+   */
   async function state() {
     const { settings, trouble } = settingsNow();
     const side = telegramSide();

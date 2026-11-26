@@ -12,8 +12,10 @@ const { pathToFileURL } = require('url');
 const PAGE = path.join(__dirname, '..', 'public', 'js');
 const load = (...parts) => import(pathToFileURL(path.join(PAGE, ...parts)).href);
 
+/** @import { Town } from '../types/town' */
+
 /**
- * @returns {Promise<{presence: object, text: object, weather: object, daybook: object, tiers: object}>}
+ * @returns {Promise<Town>}
  *          the modules sim/presence.js, ui/text.js, sim/weather.js and sim/daybook.js of the page, and
  *          the timing of an agent's day as the page has it for real sessions (config.js TIERS.live)
  */

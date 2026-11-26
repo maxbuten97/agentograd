@@ -47,6 +47,25 @@ const { noReport, hear, conclude } = require('./turnReport');
 const { limitOf } = require('./limit');
 const { letterOf, withoutQuote } = require('./letterText');
 
+/** @import { Sheet, Identity, Activity, Phase, Ending, Limit, ApiRetry } from '../types/facts' */
+/** @import { Entry } from './jsonl' */
+/** @import { Notes } from './turnReport' */
+
+/**
+ * What is read of a session's transcript, as far as it was read: see createState.
+ * @typedef {ReturnType<typeof createState>} State
+ */
+
+/**
+ * How a turn ended: see `end` of createState.
+ * @typedef {{how: Ending, error: string|null, id: string|null, limit: Limit|null}} End
+ */
+
+/**
+ * A prompt the model has not taken up yet: see `prompt` of createState.
+ * @typedef {{at: number, letter: string|null}} Prompt
+ */
+
 const RECENT_MAX = 14;
 
 /**
@@ -67,13 +86,22 @@ const isStateBearing = entry => STATE_BEARING_TYPES.has(entry.type);
 
 function createState() {
   return {
+    /** @type {string|null} */
     customTitle: null,
+    /** @type {string|null} */
     aiTitle: null,
+    /** @type {string|null} */
     cwd: null,
+    /** @type {string|null} */
     branch: null,
+    /** @type {string|null} */
     model: null,
+    /** @type {string|null} */
     entrypoint: null,
-    /** 'unknown' | 'thinking' (model generating) | 'tool' (tool calls running) | 'done' (turn over) */
+    /**
+     * 'unknown' | 'thinking' (model generating) | 'tool' (tool calls running) | 'done' (turn over)
+     * @type {Phase}
+     */
     phase: 'unknown',
     /**
      * How the last turn ended, while the phase is 'done' (null while a turn runs, and before any was read):
@@ -81,28 +109,46 @@ function createState() {
      *   error  what the harness calls the error that broke the turn off
      *   id     a short name of the entry that ended the turn: tells one end of a turn from another
      *   limit  the limit of the account the turn ran into (server/limit.js), when that is what broke it off
+     * @type {End|null}
      */
     end: null,
     /**
      * What an idle session looked like when a model request started in it: restored if the request
      * turns out to be a compaction (see compact_boundary), dropped as soon as the model says anything.
+     * @type {{end: End|null, turnStartedAt: number|null, told: Notes, letter: string|null, book: ReturnType<typeof kept>, prompt: Prompt|null}|null}
      */
     idleBefore: null,
-    /** tool_use id -> activity, for calls that have no result yet */
+    /**
+     * tool_use id -> the call that has no result yet: its activity, and beside it the file it changes
+     * (the whole path; null when it changes none: see changedFile of server/toolCatalog.js)
+     * @type {Map<string, {activity: Activity, changes: string|null}>}
+     */
     pending: new Map(),
-    /** the latest tool activity, running or finished */
+    /**
+     * the latest tool activity, running or finished
+     * @type {Activity|null}
+     */
     activity: null,
+    /** @type {ApiRetry|null} */
     apiRetry: null,
     lastEventAt: 0,
-    /** when the prompt of the turn was given; null when the reading began inside the turn */
+    /**
+     * when the prompt of the turn was given; null when the reading began inside the turn
+     * @type {number|null}
+     */
     turnStartedAt: null,
+    /** @type {Activity[]} */
     recent: [],
     /**
      * a prompt the model has not taken up yet: { at, letter }. `letter`: the name of the letter the
      * prompt is, when it is what a person wrote from Telegram (server/letterText.js); null otherwise
+     * @type {Prompt|null}
      */
     prompt: null,
-    /** the letter the turn began with (the last turn, when none runs); null for a turn that began otherwise */
+    /**
+     * the letter the turn began with (the last turn, when none runs); null for a turn that began otherwise
+     * @type {string|null}
+     */
     letter: null,
     /** what the turn and the day have done (server/turnBook.js) */
     book: createBook(),
@@ -111,13 +157,20 @@ function createState() {
   };
 }
 
-/** A turn runs, or runs again: whatever end the session had is behind it. */
+/**
+ * A turn runs, or runs again: whatever end the session had is behind it.
+ * @param {State} state
+ * @param {Phase} phase
+ */
 function runs(state, phase) {
   state.phase = phase;
   state.end = null;
 }
 
-/** The model takes up the prompt that was waiting: a new turn begins where the prompt was given. */
+/**
+ * The model takes up the prompt that was waiting: a new turn begins where the prompt was given.
+ * @param {State} state
+ */
 function takeUp(state) {
   if (!state.prompt) return;
   const { at, letter } = state.prompt;
@@ -131,6 +184,8 @@ function takeUp(state) {
 /**
  * The model said something, or a tool finished: the request that was open, if any, belongs to a
  * turn and not to a compaction.
+ * @param {State} state
+ * @param {number} at the time of the entry that shows it
  * @param {boolean} goesOn a tool call, a result or a part of a longer answer: more than the last words of a turn
  */
 function atWork(state, at, goesOn) {
@@ -140,27 +195,36 @@ function atWork(state, at, goesOn) {
 
 const text = value => (typeof value === 'string' && value ? value : null);
 
+/**
+ * @param {State} state
+ * @param {Entry} entry
+ * @returns {number} the time of the entry; of the latest entry that had one, when it has none itself
+ */
 function stamp(state, entry) {
   const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : NaN;
   if (Number.isFinite(at) && at > state.lastEventAt) state.lastEventAt = at;
   return Number.isFinite(at) ? at : state.lastEventAt;
 }
 
+/** @param {State} state @param {Entry} entry */
 function noteContext(state, entry) {
   if (text(entry.cwd)) state.cwd = entry.cwd;
   if (typeof entry.gitBranch === 'string') state.branch = entry.gitBranch || null;
   if (text(entry.entrypoint)) state.entrypoint = entry.entrypoint;
 }
 
+/** @param {State} state @param {Activity} activity */
 function remember(state, activity) {
   state.recent.push(activity);
   if (state.recent.length > RECENT_MAX) state.recent.shift();
 }
 
 /**
- * @param {object} entry the transcript entry that ends the turn
+ * @param {State} state
+ * @param {Entry} entry the transcript entry that ends the turn
  * @param {number} at its time
- * @param {'completed'|'interrupted'|'error'} how
+ * @param {Ending} how
+ * @param {string|null} [error] what the harness calls the error that broke the turn off, when one did
  */
 function finishTurn(state, entry, at, how, error = null) {
   // (a message is written as several lines, each saying that the turn is over, and a turn can go on
@@ -175,6 +239,7 @@ function finishTurn(state, entry, at, how, error = null) {
   state.told = conclude(state.told, how === 'completed');
 }
 
+/** @param {State} state @param {Entry} entry */
 function applyAssistant(state, entry) {
   const at = stamp(state, entry);
   noteContext(state, entry);
@@ -212,6 +277,7 @@ function applyAssistant(state, entry) {
   else if (state.phase !== 'tool') runs(state, 'thinking');
 }
 
+/** @param {State} state @param {Entry} entry */
 function applyUser(state, entry) {
   const at = stamp(state, entry);
   noteContext(state, entry);
@@ -254,6 +320,7 @@ function applyUser(state, entry) {
   }
 }
 
+/** @param {State} state @param {Entry} entry */
 function applyRequest(state, entry) {
   const at = stamp(state, entry);
   // The model the session works on is the one it asks. (A request that is refused has no answer to
@@ -273,6 +340,7 @@ function applyRequest(state, entry) {
   if (state.phase !== 'tool') runs(state, 'thinking');
 }
 
+/** @param {State} state @param {Entry} entry */
 function applySystem(state, entry) {
   const at = stamp(state, entry);
   if (entry.subtype === 'compact_boundary') {
@@ -312,6 +380,11 @@ function applySystem(state, entry) {
   }
 }
 
+/**
+ * Takes an entry of the transcript into what is known of the session.
+ * @param {State} state changed in place
+ * @param {Entry} entry
+ */
 function applyEntry(state, entry) {
   switch (entry.type) {
     case 'api-request':
@@ -337,12 +410,19 @@ function applyEntry(state, entry) {
   }
 }
 
-/** `id` is null for the one activity that is not a tool call (a context compaction). */
+/**
+ * `id` is null for the one activity that is not a tool call (a context compaction).
+ * @param {Activity} a
+ * @returns {Activity}
+ */
 const publicActivity = a => ({ id: a.id, kind: a.kind, tool: a.tool, detail: a.detail, detailType: a.detailType, at: a.at, failed: a.failed });
 
 /**
  * The fact sheet sent to clients. Contains only what the transcript states; anything that depends
  * on the current time (idle tiers, "probably blocked", whether a limit still holds) is derived by the client.
+ * @param {State} state what was read of the session's transcript
+ * @param {Identity} identity whose sheet it is: an agent, or a helper an agent started
+ * @returns {Sheet}
  */
 function toFact(state, identity) {
   const pending = [...state.pending.values()].map(call => call.activity);
@@ -399,6 +479,7 @@ function toFact(state, identity) {
 }
 
 /**
+ * @param {State} state
  * @returns {{date: string, project: string|null, turns: number, workMs: number, calls: number, failed: number,
  *            files: number, kinds: Record<string, number>}|null} the work of the session's latest day,
  *          null when nothing was counted

@@ -7,14 +7,24 @@
  * in the transcript, so nothing is added here.
  */
 
+/** @import { DayReport, Work } from '../../../types/facts.js' */
+
 const COUNTS = ['turns', 'workMs', 'calls', 'failed', 'files', 'helperCalls'];
 
 /**
- * @param {{date: string, sessions: object[], rest: object}|null} day the server's report
+ * The totals of a day, put in order: see summarizeDay.
+ * @typedef {object} DaySummary
+ * @property {string} date
+ * @property {Array<DayReport['sessions'][number] & {running: boolean}>} rows the listed sessions, the busiest
+ *           first, each with `running`: its turn runs now
+ * @property {number} unlisted how many more sessions worked
+ * @property {Work} total the work of all of them
+ */
+
+/**
+ * @param {DayReport|null} day the server's report
  * @param {Set<string>} atWork the sessions whose turn runs now (sim/presence.js sessionsAtWork)
- * @returns {{date: string, rows: object[], unlisted: number, total: object}|null} `rows` are the listed
- *          sessions, the busiest first, each with `running`; `unlisted` is how many more sessions worked;
- *          `total` is the work of all of them. null when there is no report.
+ * @returns {DaySummary|null} null when there is no report
  */
 export function summarizeDay(day, atWork) {
   if (!day) return null;
@@ -27,5 +37,5 @@ export function summarizeDay(day, atWork) {
   return { date: day.date, rows, unlisted: day.rest.sessions, total };
 }
 
-/** "2026-11-22" -> "22.11" */
+/** "2026-11-22" -> "22.11" @param {string} date */
 export const shortDate = date => `${date.slice(8, 10)}.${date.slice(5, 7)}`;

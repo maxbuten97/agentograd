@@ -6,6 +6,11 @@
 import { lookup } from '../lookup.js';
 
 /**
+ * @import { Sheet, Activity } from '../../../types/facts.js'
+ * @import { Intent } from '../sim/presence.js'
+ */
+
+/**
  * What a call of a tool is called. Most wordings stand by themselves ("ПРАВИТ ФАЙЛ") and take their
  * subject after a colon. A pair is a short label that needs its subject ("КОМАНДА: npm test"),
  * followed by what to say when the subject is not known ("ВЫПОЛНЯЕТ КОМАНДУ"): a collector can be
@@ -72,13 +77,16 @@ const KIND_NAMES = lookup({
   other: 'ПРОЧЕЕ',
 });
 
+/** @param {string} kind a kind of work (`Kind` of types/facts.d.ts; any other name is "the rest") @returns {string} */
 export const kindName = kind => KIND_NAMES[kind] || 'ПРОЧЕЕ';
 
+/** @param {string} name */
 const readable = name => String(name).replace(/[_-]+/g, ' ').trim();
 
 /**
  * What an activity is called and what it is about.
  * The tool name and the detail may be absent: a collector can be told not to send them.
+ * @param {Activity} activity
  * @returns {{phrase: string, detail: string|null}}
  */
 function activityParts(activity) {
@@ -94,14 +102,17 @@ function activityParts(activity) {
   return { phrase, detail };
 }
 
-/** "ПРАВИТ ФАЙЛ: app.js" */
+/** "ПРАВИТ ФАЙЛ: app.js" @param {Activity|null} activity */
 function describeActivity(activity) {
   if (!activity) return '';
   const { phrase, detail } = activityParts(activity);
   return (detail ? `${phrase}: ${detail}` : phrase) + (activity.failed ? ' (ОШИБКА)' : '');
 }
 
-/** "правит файл: app.js" — the same for running text (a chat message): the wording in lower case, the subject as it is written. */
+/**
+ * "правит файл: app.js" — the same for running text (a chat message): the wording in lower case, the subject as it is written.
+ * @param {Activity} activity
+ */
 export function activityPhrase(activity) {
   const { phrase, detail } = activityParts(activity);
   return detail ? `${phrase.toLowerCase()}: ${detail}` : phrase.toLowerCase();
@@ -114,6 +125,7 @@ const ERRORS = lookup({
   authentication_failed: 'НЕТ АВТОРИЗАЦИИ',
 });
 
+/** @param {string|null} code what a turn ended with (`error` of a sheet) @returns {string} */
 export const errorName = code => ERRORS[code] || readable(code || '');
 
 // ---------------------------------------------------------------------------------------------
@@ -192,7 +204,12 @@ export const limitSign = until => ['ЛИМИТ', until === null ? 'ИСЧЕРП�
 /** What the roof sign says when a limit begins to hold the town up, and when its time is up. */
 export const LIMIT_NEWS = { reached: 'ЛИМИТ ВЫШЕЛ', lifted: 'ЛИМИТ СНЯТ' };
 
-/** What the agent itself is doing, according to its transcript. */
+/**
+ * What the agent itself is doing, according to its transcript.
+ * @param {Sheet} fact
+ * @param {Intent} intent what its sheet comes to now (sim/presence.js)
+ * @returns {string}
+ */
 export function statusLine(fact, intent) {
   switch (intent.mode) {
     case 'work':
@@ -265,7 +282,13 @@ const ON_THE_WAY = lookup({
   garage: 'ЕДЕТ В ГАРАЖ',
 });
 
-/** Where the body is and what it is busy with there. */
+/**
+ * Where the body is and what it is busy with there.
+ * @param {{arrived: boolean, spot: {zone: string, act?: string}, easelTitle?: string|null}} actor an actor
+ *        of the town (sim/actor.js), as far as this needs it: the spot it is on or goes to (world/map.js),
+ *        and the title of the picture it paints (sim/director.js)
+ * @returns {string}
+ */
 export function placeLine(actor) {
   const spot = actor.spot;
   if (!actor.arrived) return ON_THE_WAY[spot.zone] || 'В ПУТИ';
@@ -273,6 +296,7 @@ export function placeLine(actor) {
   return PASTIMES[spot.act] || PLACES[spot.zone] || '';
 }
 
+/** "45 С", "12 МИН", "2 Ч 14 МИН" @param {number} ms */
 export function duration(ms) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   if (seconds < 60) return `${seconds} С`;
@@ -287,6 +311,7 @@ export function duration(ms) {
  * shortest, for whoever shows it to take the first that fits. Empty when the sheet has no count.
  * A turn whose beginning was not read has no known length, and its counts are those of the part
  * that was read: they are given as "from".
+ * @param {Pick<Sheet, 'turn'|'turnStartedAt'>} fact
  * @param {number} until up to when the turn has run, on the clock the sheet is stamped with: now
  *        while it runs, the time of its last entry once it is over
  * @returns {string[]}
@@ -300,11 +325,12 @@ export function turnScore(fact, until) {
   const calls = `ДЕЙСТВИЙ: ${from}${turn.calls}`;
   const files = `ФАЙЛОВ: ${from}${turn.files}`;
   const failed = turn.failed ? `ОШИБОК: ${from}${turn.failed}` : null;
+  /** @param {Array<string|null>} parts */
   const worded = parts => parts.filter(Boolean).join(' · ');
   return [...new Set([worded([time && `ХОД: ${time}`, calls, files, failed]), worded([time, calls, files]), worded([calls, files]), calls])];
 }
 
-/** 'claude-fable-5-2' -> 'Fable 5.2': a model by its name, as running text has it */
+/** 'claude-fable-5-2' -> 'Fable 5.2': a model by its name, as running text has it @param {string|null} model */
 export function modelTitle(model) {
   if (!model) return '';
   const parts = model.replace(/^claude-/, '').split('-');
@@ -313,10 +339,11 @@ export function modelTitle(model) {
   return [words.join(' '), numbers.join('.')].filter(Boolean).join(' ');
 }
 
-/** 'claude-fable-5-2' -> 'FABLE 5.2': the same as the town writes it */
+/** 'claude-fable-5-2' -> 'FABLE 5.2': the same as the town writes it @param {string|null} model */
 export const modelName = model => modelTitle(model).toUpperCase();
 
 const ENTRYPOINTS = lookup({ 'claude-desktop': 'DESKTOP', 'claude-vscode': 'VS CODE', cli: 'CLI', 'sdk-cli': 'CLI' });
+/** @param {string|null} entrypoint what the session was started from (`entrypoint` of a sheet) @returns {string} '' for one the town has no word for */
 export const entrypointName = entrypoint => ENTRYPOINTS[entrypoint] || '';
 
 // ---------------------------------------------------------------------------------------------
@@ -327,10 +354,10 @@ const SKY_NAMES = lookup({ clear: 'ЯСНО', cloudy: 'ОБЛАЧНО', overcast
 /** What falls, by how hard it falls (1..3). */
 const FALL_NAMES = lookup({ rain: ['ДОЖДИК', 'ДОЖДЬ', 'ЛИВЕНЬ'], snow: ['СНЕЖОК', 'СНЕГ', 'СНЕГОПАД'] });
 
-/** A kind of sky by its name. */
+/** A kind of sky by its name. @param {string} sky @returns {string} */
 export const skyName = sky => SKY_NAMES[sky] || '';
 
-/** "+3°", "−12°", "0°" */
+/** "+3°", "−12°", "0°" @param {number} tempC */
 export const degrees = tempC => `${tempC > 0 ? '+' : tempC < 0 ? '−' : ''}${Math.abs(tempC)}°`;
 
 /**
@@ -373,8 +400,9 @@ export function clockText(clock) {
   return `${WEEKDAYS[clock.weekday]} ${timeText(clock)}`;
 }
 
-/** "09:05" */
+/** "09:05" @param {{hour: number, minute: number}} clock */
 export function timeText({ hour, minute }) {
+  /** @param {number} n */
   const two = n => String(n).padStart(2, '0');
   return `${two(hour)}:${two(minute)}`;
 }

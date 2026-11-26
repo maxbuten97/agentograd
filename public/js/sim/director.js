@@ -17,6 +17,51 @@ import { NAMES, makeLook } from '../gfx/characters.js';
 import { weatherNews, weatherLine, untilText, limitSign, LIMIT_NEWS } from '../ui/text.js';
 import { BOT_GARAGE, DOORS, MAX_AGENTS, MAX_BOTS, ROOMS, ownSpot, roomAt, spotsIn, isOpenAir } from '../world/map.js';
 
+/**
+ * @import { Sheet } from '../../../types/facts.js'
+ * @import { Tiers } from '../config.js'
+ * @import { Spot } from '../world/map.js'
+ * @import { Intent } from './presence.js'
+ * @import { SheetEvent } from './events.js'
+ * @import { EaselCanvas } from './easel.js'
+ * @import { Air } from './weather.js'
+ */
+
+/**
+ * An actor as the director keeps it. Besides what the actor itself knows, a helper has `parent`, the
+ * agent it works for, and an agent `easelTitle`, the title of the picture it is painting (null when it
+ * paints none): the director puts both on the actor from outside (see `cast` and `update`).
+ * @typedef {Actor & {parent?: Actor, easelTitle?: string|null}} CastActor
+ */
+
+/**
+ * The limit of the account that holds the town up: the one to wait for first (sim/presence.js limitsAt),
+ * with `until`, the moment it is lifted at as the town's clock will show it (ui/text.js untilText; null
+ * when that moment is not known).
+ * @typedef {ReturnType<typeof limitsAt>[number] & {until: string|null}} TownLimit
+ */
+
+/**
+ * What the scenery shows of what goes on in town (world/liveprops.js); put together anew on every update.
+ * @typedef {object} Scene
+ * @property {string[]} desks what the monitor of every desk shows: 'off', or what `screenOf` says
+ * @property {string[]} terminals what the terminal of every helper shows: 'off', 'think' or 'work'
+ * @property {boolean[]} arcade which of the arcade machines somebody plays
+ * @property {'off'|'game'|'show'} tv
+ * @property {boolean} stove somebody cooks
+ * @property {boolean} coffee somebody works the coffee machine
+ * @property {boolean} bench somebody sits on the bench in the park
+ * @property {boolean} homeAwake somebody is up at home
+ * @property {number} comms how many stand at the consoles on the roof
+ * @property {number} servers how many are in the server room
+ * @property {number} writers how many write on the board
+ * @property {EaselCanvas} easel what stands on the easel
+ * @property {string|null} headline the news the roof sign shows before anything else, or null
+ * @property {string|null} weatherSign the weather as the roof sign words it; null when the real weather is not known
+ * @property {string[]|null} limitSign the limit that holds the town up, as the lines the roof sign shows in turn; null when none does
+ */
+
+/** @type {Spot} */
 const GARAGE = { id: 'garage', zone: 'garage', level: BOT_GARAGE.level, x: BOT_GARAGE.x, pose: 'bot', face: -1 };
 
 /** How long a helper stands at the desk handing over its report. */
@@ -24,10 +69,16 @@ const HAND_OVER_MS = 1800;
 /** News of a limit of the account concerns the whole town: it stays on the roof sign longer than other news. */
 const LIMIT_NEWS_SECONDS = 6;
 
-/** What the clock of this device shows at a moment: the town's clock, where nobody says how its city's clock stands. */
+/**
+ * What the clock of this device shows at a moment: the town's clock, where nobody says how its city's clock stands.
+ * @param {number} moment epoch milliseconds
+ */
 const deviceClock = moment => townClock(null, moment, new Date(moment));
 
-/** What the monitor of a desk shows for the agent sitting at it. */
+/**
+ * What the monitor of a desk shows for the agent sitting at it.
+ * @param {Intent} intent
+ */
 function screenOf(intent) {
   if (intent.mode === 'attention') return 'alert';
   if (intent.mode === 'supervise') return 'bots';
@@ -41,7 +92,7 @@ function screenOf(intent) {
 
 export class Director {
   /**
-   * @param {object} tiers timing of an agent's day (config.js)
+   * @param {Tiers} tiers timing of an agent's day (config.js)
    * @param {object} [town]
    * @param {(moment: number) => {weekday: number, hour: number, minute: number}} [town.clockAt] what the
    *        town's clock shows at a moment (sim/weather.js townClock); the clock of this device by default
@@ -49,13 +100,19 @@ export class Director {
   constructor(tiers, { clockAt = deviceClock } = {}) {
     this.tiers = tiers;
     this.clockAt = clockAt;
-    /** the limits of the account that hold the town up, the one to wait for first (sim/presence.js limitsAt) */
+    /**
+     * the limits of the account that hold the town up, the one to wait for first (sim/presence.js limitsAt)
+     * @type {ReturnType<typeof limitsAt>}
+     */
     this.limits = [];
-    /** the first of them, with `until`: the moment it is lifted at, as the town's clock will show it (null: not known) */
+    /**
+     * the first of them, with `until`: the moment it is lifted at, as the town's clock will show it (null: not known)
+     * @type {TownLimit|null}
+     */
     this.limit = null;
-    /** fact id -> Actor, for agents */
+    /** fact id -> Actor, for agents @type {Map<string, CastActor>} */
     this.actors = new Map();
-    /** fact id -> Actor, for helper robots */
+    /** fact id -> Actor, for helper robots @type {Map<string, CastActor>} */
     this.bots = new Map();
     /** main agents that are active but do not fit into the town */
     this.overflow = 0;
@@ -73,15 +130,22 @@ export class Director {
     this.scene = this.emptyScene();
     /** sparks and rising words: the signs of what agents have just done */
     this.effects = new Effects();
-    /** what there is to hear since the last `takeCues`: { name, x } with x in world coordinates (sfx/cues.js) */
+    /**
+     * what there is to hear since the last `takeCues`: { name, x } with x in world coordinates (sfx/cues.js)
+     * @type {Array<{name: string, x: number|null}>}
+     */
     this.cues = [];
-    /** the weather and the season (sim/weather.js); null until the first `setAir` */
+    /** the weather and the season (sim/weather.js); null until the first `setAir` @type {Air|null} */
     this.air = null;
     /** how far the wind has carried what drifts in it, in seconds of the hardest wind (it grows with the wind, never jumps) */
     this.windRun = 0;
   }
 
-  /** Something that makes a sound happened at world x; null for what is heard all over the town. */
+  /**
+   * Something that makes a sound happened at world x; null for what is heard all over the town.
+   * @param {string} name a cue of sfx/cues.js
+   * @param {number|null} x
+   */
   cue(name, x) {
     this.cues.push({ name, x });
   }
@@ -89,7 +153,7 @@ export class Director {
   /**
    * Tells the director the weather. When it turns, the roof sign says so, and whoever sits in the
    * open is sent under a roof the next time the cast is directed.
-   * @param {import('./weather.js').Air} air
+   * @param {Air} air
    */
   setAir(air) {
     const before = this.air;
@@ -101,7 +165,7 @@ export class Director {
     if (air.thunder && !before.thunder) this.storm.begin();
   }
 
-  /** @returns {Array<{name: string, x: number}>} the sounds since the last call */
+  /** @returns {Array<{name: string, x: number|null}>} the sounds since the last call (`x`: null for what is heard all over the town) */
   takeCues() {
     return this.cues.splice(0);
   }
@@ -119,6 +183,7 @@ export class Director {
     this.limits = limits;
     this.limit = first && { ...first, until: first.resetsAt === null ? null : untilText(this.clockAt(first.resetsAt), this.clockAt(now), first.leftMs) };
     if (!this.settled) return;
+    /** @param {ReturnType<typeof limitsAt>} list */
     const among = list => new Set(list.map(limitKey));
     const [held, holding] = [among(before), among(limits)];
     if (limits.some(limit => !held.has(limitKey(limit)))) {
@@ -129,6 +194,7 @@ export class Director {
     }
   }
 
+  /** @returns {Scene} the scene with nobody in it */
   emptyScene() {
     return {
       desks: Array(MAX_AGENTS).fill('off'),
@@ -152,8 +218,13 @@ export class Director {
     };
   }
 
-  /** Casts the current facts: who gets a body, who leaves. */
+  /**
+   * Casts the current facts: who gets a body, who leaves.
+   * @param {Sheet[]} facts the sheets of the sessions and of their helpers
+   * @param {number} now ms epoch, on the clock the sheets are stamped with
+   */
   cast(facts, now) {
+    /** @type {Map<string, Sheet[]>} the sheets of the helpers of every session, by the id of the session */
     const helpersOf = new Map();
     for (const fact of facts) {
       if (fact.role !== 'sub') continue;
@@ -161,6 +232,7 @@ export class Director {
       helpersOf.get(fact.parentId).push(fact);
     }
     // a session whose helpers are busy counts as active even if its own transcript is quiet
+    /** @param {Sheet} fact */
     const activeAt = fact => Math.max(fact.lastEventAt, ...(helpersOf.get(fact.id) || []).map(helper => helper.lastEventAt));
     const mains = facts.filter(fact => fact.role === 'main').sort((a, b) => activeAt(b) - activeAt(a));
     const chosen = mains.slice(0, MAX_AGENTS);
@@ -214,7 +286,11 @@ export class Director {
     this.settled = true;
   }
 
-  /** What the town shows for the things an agent has just done. */
+  /**
+   * What the town shows for the things an agent has just done.
+   * @param {CastActor} actor
+   * @param {SheetEvent[]} events
+   */
   react(actor, events) {
     if (!events.length || actor.hidden) return;
     const { x } = actor;
@@ -225,7 +301,9 @@ export class Director {
 
     // Whatever the agent says, it says as itself; the word that ends its turn is its last for now
     // (world/effects.js): what it had not got to say before is dropped.
+    /** @param {string} text @param {'good'|'bad'|'cheer'|'calm'} tone */
     const say = (text, tone) => this.effects.word(x, head, text, tone, { from: actor.id });
+    /** @param {string} text @param {'good'|'bad'|'cheer'|'calm'} tone */
     const conclude = (text, tone) => this.effects.word(x, head, text, tone, { from: actor.id, final: true });
 
     for (const event of events) {
@@ -273,6 +351,7 @@ export class Director {
     }
   }
 
+  /** @param {Map<string, Actor>} cast the agents, or the helpers @returns {number} the first slot none of them has */
   freeSlot(cast) {
     const used = new Set([...cast.values()].map(actor => actor.slot));
     let slot = 0;
@@ -280,14 +359,18 @@ export class Director {
     return slot;
   }
 
-  /** The preferred name, or the first one nobody in town has yet. */
+  /** The preferred name, or the first one nobody in town has yet. @param {string} preferred */
   freeName(preferred) {
     const used = new Set([...this.actors.values()].map(actor => actor.name));
     if (!used.has(preferred)) return preferred;
     return NAMES.find(name => !used.has(name)) || preferred;
   }
 
-  /** Reads the agent's sheet for the present moment: what it is doing now. */
+  /**
+   * Reads the agent's sheet for the present moment: what it is doing now.
+   * @param {CastActor} actor
+   * @param {number} now
+   */
   attend(actor, now) {
     const before = actor.intent ? actor.intent.mode : null;
     actor.intent = derivePresence(actor.fact, actor.helpers, now, this.tiers);
@@ -295,7 +378,12 @@ export class Director {
     if (before !== null && before !== 'attention' && actor.intent.mode === 'attention') this.cue('ask', actor.x);
   }
 
-  /** Sends the agent where what it is doing now (see `attend`) takes it. */
+  /**
+   * Sends the agent where what it is doing now (see `attend`) takes it.
+   * @param {CastActor} actor
+   * @param {number} now
+   * @param {boolean} fresh it has only now got its body
+   */
   direct(actor, now, fresh) {
     const spot = this.spotFor(actor, now);
     const urgent = actor.intent.mode === 'work' || actor.intent.mode === 'attention';
@@ -311,6 +399,7 @@ export class Director {
     }
   }
 
+  /** @param {CastActor} actor @param {number} now @returns {Spot} where what the agent is doing now takes it */
   spotFor(actor, now) {
     const intent = actor.intent;
     switch (intent.mode) {
@@ -340,11 +429,16 @@ export class Director {
    * to another one from time to time, and at once when rain or snow catches them in the open:
    * whoever is free to choose sits under a roof while something falls from the sky.
    * Nobody is ever sent to a place somebody has: whoever finds nothing better stays where it is.
-   * @returns {object|null} null when the actor has no place in the zone and none is free
+   * @param {string} zone
+   * @param {CastActor} actor
+   * @param {number} now
+   * @param {boolean} wander
+   * @returns {Spot|null} null when the actor has no place in the zone and none is free
    */
   spotIn(zone, actor, now, wander) {
     const held = actor.spot && actor.spot.zone === zone ? actor.spot : null;
     const wet = Boolean(this.air && this.air.fall);
+    /** @param {Spot} spot */
     const dry = spot => !(wet && isOpenAir(spot));
     const driven = wander && held !== null && !dry(held);
     if (held && !driven && !(wander && now >= actor.wanderAt)) return held;
@@ -365,6 +459,12 @@ export class Director {
     return options[seed % options.length];
   }
 
+  /**
+   * Sends a helper where its work takes it: to a terminal, to the desk of its agent with its report, to the garage.
+   * @param {CastActor} bot
+   * @param {number} now
+   * @param {boolean} fresh it has only now got its body
+   */
   directBot(bot, now, fresh) {
     bot.intent = deriveHelperPresence(bot.fact, now);
     let spot = GARAGE;
@@ -397,17 +497,22 @@ export class Director {
     }
   }
 
+  /** @param {CastActor} bot @returns {Spot} a terminal of the robot bay nobody else is at, if there is one */
   botSpot(bot) {
     const taken = new Set([...this.bots.values()].filter(other => other !== bot && other.spot).map(other => other.spot.id));
     const all = spotsIn('botbay');
     return all.find(spot => !taken.has(spot.id)) || all[bot.slot % all.length];
   }
 
-  /** Moves everybody and refreshes what the scenery shows (screens, lights, doors). */
+  /**
+   * Moves everybody and refreshes what the scenery shows (screens, lights, doors).
+   * @param {number} dt seconds since the last call
+   */
   update(dt) {
     this.sign.update(dt);
     if (this.air) this.windRun += this.air.wind * dt;
     if (this.storm.update(dt, Boolean(this.air && this.air.thunder))) this.cue('thunder', null);
+    /** @param {number} value @param {number} rate */
     const cool = (value, rate) => Math.max(0, value - dt * rate);
     this.doors.home = cool(this.doors.home, 2.5);
     this.doors.office = cool(this.doors.office, 2.5);

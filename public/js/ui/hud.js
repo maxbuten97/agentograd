@@ -15,6 +15,51 @@ import { clockLine, PART_GAP } from './clockline.js';
 import { shortDate } from '../sim/daybook.js';
 import { SKINS } from './skins.js';
 
+/**
+ * @import { Machine } from '../gfx/machines.js'
+ * @import { Air } from '../sim/weather.js'
+ * @import { CastActor, TownLimit } from '../sim/director.js'
+ * @import { DaySummary } from '../sim/daybook.js'
+ * @import { Box } from '../world/map.js'
+ * @import { Skin } from './skins.js'
+ */
+
+/**
+ * What a click on a part of the interface asks for: main.js `perform` does it.
+ * @typedef {{type: 'style'|'sound'|'crt'|'time'|'camera'|'demo'|'help'|'stats'|'sheet'}
+ *   | {type: 'select', id: string} | {type: 'zoom', step: number}} Action
+ */
+
+/**
+ * What the interface shows: put together in main.js, in the frame loop.
+ * @typedef {object} HudModel
+ * @property {number} time seconds since start (animation clock)
+ * @property {{weekday: number, hour: number, minute: number}} clock what the clocks of the town show (sim/weather.js townClock)
+ * @property {string|null} place the name of the town's city, when it stands beside the clock
+ * @property {Machine} machine
+ * @property {boolean} sound the person wants sound
+ * @property {boolean} crt
+ * @property {boolean} demo
+ * @property {keyof typeof TIME_LABELS} timeMode which time of the day the sky is held at; 'auto': at none
+ * @property {Air} air
+ * @property {TownLimit|null} limit the limit of the account that holds the town up, if one does (Director.limit)
+ * @property {string[]} weatherHelp the lines of the help window about the weather (ui/notices.js weatherHelp)
+ * @property {boolean} touch fingers, not keys: the help says what a touch does
+ * @property {boolean} autoCamera
+ * @property {boolean|null} connected whether the facts are coming (null: the source has not answered yet)
+ * @property {boolean|null} computer in Telegram: whether the person's computer is reporting (null while unknown)
+ * @property {'computer'|'settings'|null} sheetButton the button of the page's sheet: in Telegram the person's
+ *           computer, for whoever is signed in; on the computer itself, its settings
+ * @property {string[]|null} notice the lines of the window in the middle of the town, the first one its
+ *           heading (ui/notices.js townNotice); null when there is nothing to say
+ * @property {CastActor[]} agents the agents of the town, in the order of their places
+ * @property {CastActor|null} selected whoever the camera watches: an agent or a helper
+ * @property {(actor: CastActor) => string} nameOf what an actor is called
+ * @property {number} now the clock the fact sheets are stamped with
+ * @property {DaySummary|null} day the totals of the day (sim/daybook.js), worked out only while their window is open
+ * @property {(id: string) => string} nameOfSession what the agent of a session is called; '' when it is not in town
+ */
+
 /** Where the texts at the top stand: the left edge, the row of the buttons, and how far apart the rows under it are. */
 const LEFT = 4;
 const FIRST_ROW = 5;
@@ -28,7 +73,7 @@ const ROAD_LINE = 8;
 
 /** The colours of the line that says where and when the town is (ui/clockline.js). */
 const LINE_COLORS = { clock: c3('777'), place: c3('667') };
-/** Degrees are shown in the colour of what they feel like: frost, a mild day, heat. */
+/** Degrees are shown in the colour of what they feel like: frost, a mild day, heat. @param {number} tempC */
 const warmthColor = tempC => (tempC < 0 ? c3('477') : tempC >= 25 ? c3('752') : c3('774'));
 
 /** Colours of the kinds of work in the day's totals. */
@@ -37,7 +82,10 @@ const KIND_COLORS = {
   plan: c3('735'), ask: c3('722'), integration: c3('667'), report: c3('574'), other: c3('445'),
 };
 
-/** Columns of the table of the day's totals, from the right edge leftwards; narrow windows drop the last ones. */
+/**
+ * Columns of the table of the day's totals, from the right edge leftwards; narrow windows drop the last ones.
+ * @type {Array<{head: string, w: number, value: (row: DaySummary['rows'][number]) => string}>}
+ */
 const DAY_COLUMNS = [
   { head: 'В РАБОТЕ', w: 66, value: row => duration(row.workMs) },
   { head: 'ДЕЙСТВ', w: 42, value: row => String(row.calls) },
@@ -65,7 +113,10 @@ const HELP_INTRO = [
 /** What the key of the page's sheet is said to open: by the kind of its button (see drawTop). */
 const SHEET_KEY = { settings: ' · P НАСТРОЙКИ', computer: ' · P ПК' };
 
-/** The last lines of the help window: what the keys do, or, where there are fingers and no keys, what a touch does. */
+/**
+ * The last lines of the help window: what the keys do, or, where there are fingers and no keys, what a touch does.
+ * @param {HudModel['sheetButton']} sheetButton
+ */
 const keyNotes = sheetButton => [
   '1/2 ПРИСТАВКА · S ЗВУК · C ЭКРАН · D ДЕМО',
   `T ВРЕМЯ СУТОК · A АВТОКАМЕРА${SHEET_KEY[sheetButton] || ''}`,
@@ -80,18 +131,21 @@ const TOUCH_NOTES = [
 
 export class Hud {
   constructor() {
+    /** what of the latest picture can be clicked, in screen pixels, and what a click on it asks for @type {Array<Box & {action: Action}>} */
     this.regions = [];
     this.helpOpen = false;
     /** the window with the totals of the day */
     this.statsOpen = false;
     this.typing = { key: '', since: 0 };
-    /** how the machine in use draws the parts of the interface; set on every draw */
+    /** how the machine in use draws the parts of the interface; set on every draw @type {Skin|null} */
     this.skin = null;
   }
 
   /**
+   * @param {number} x
+   * @param {number} y
    * @param {number} [slop] how far outside a region a tap still counts (fingers are less exact than a mouse)
-   * @returns {object|null} the action under the point, if any
+   * @returns {Action|null} the action under the point, if any
    */
   hit(x, y, slop = 0) {
     for (let i = this.regions.length - 1; i >= 0; i--) {
@@ -102,7 +156,10 @@ export class Hud {
   }
 
   /**
-   * @param {object} model what to show: put together in main.js, in the frame loop
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} width of the screen, in game pixels
+   * @param {number} height
+   * @param {HudModel} model what to show: put together in main.js, in the frame loop
    */
   draw(ctx, width, height, model) {
     this.regions = [];
@@ -116,9 +173,11 @@ export class Hud {
     if (this.helpOpen) this.drawHelp(ctx, width, height, model);
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {number} width @param {HudModel} model */
   drawTop(ctx, width, model) {
     // Laid out from the right edge; on a narrow screen the leftmost ones are left out (their keys
     // still work). So the order is the priority: what a phone, which has no keys, must keep goes right.
+    /** @type {Array<{label: string, action: Action, lit: boolean, alarm?: boolean}>} */
     const buttons = [
       { label: 'КАМЕРА', action: { type: 'camera' }, lit: model.autoCamera },
       { label: 'CRT', action: { type: 'crt' }, lit: model.crt },
@@ -172,7 +231,10 @@ export class Hud {
   /**
    * The limit of the account that holds the town up, in a row of its own under the clock: which one,
    * until when, and how long is left, in the fullest wording the row has room for.
-   * @param {object} limit Director.limit
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} width
+   * @param {number} top
+   * @param {TownLimit} limit Director.limit
    */
   drawLimit(ctx, width, top, limit) {
     const room = width - 2 * LEFT - LIMIT_ICON_W;
@@ -186,6 +248,9 @@ export class Hud {
   /**
    * What the sky does, in a word, at the roadside in the corner. It is told, not chosen: the town
    * has the weather of its city. Where that is not known there is nothing to tell.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} height
+   * @param {HudModel} model
    */
   drawWeather(ctx, height, model) {
     if (model.air.from !== 'report') return;
@@ -193,6 +258,7 @@ export class Hud {
     drawText(ctx, skyWord(model.air), LEFT, street + ROAD_LINE, c3('777'), { outline: c3('001') });
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {number} width @param {number} height @param {HudModel} model */
   drawPanel(ctx, width, height, model) {
     const y = height - LAYOUT.panelH;
     const { skin } = this;
@@ -279,6 +345,10 @@ export class Hud {
   /**
    * The totals of the day: all sessions together, what kinds of work it was, and the busiest sessions.
    * `model.day` is the summary of sim/daybook.js, or null when the server has sent no report.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} width
+   * @param {number} height
+   * @param {HudModel} model
    */
   drawStats(ctx, width, height, model) {
     const w = Math.min(width - 8, 300);
@@ -340,7 +410,13 @@ export class Hud {
     line('ЛЮБОЙ ЩЕЛЧОК ЗАКРЫВАЕТ ЭТО ОКНО', 14, c3('445'));
   }
 
-  /** A window in the middle of the sky. @param {string[]} lines the first one is the heading */
+  /**
+   * A window in the middle of the sky.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} width
+   * @param {number} height
+   * @param {string[]} lines the first one is the heading
+   */
   drawNotice(ctx, width, height, lines) {
     const w = Math.min(width - 12, Math.max(...lines.map(textWidth)) + 16);
     const h = lines.length * 10 + 12;
@@ -350,6 +426,7 @@ export class Hud {
     lines.forEach((text, i) => drawText(ctx, fitText(text, w - 12), x + w / 2, y + 7 + i * 10, i ? c3('667') : c3('774'), { align: 'center' }));
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {number} width @param {number} height @param {HudModel} model */
   drawHelp(ctx, width, height, model) {
     const w = Math.min(width - 8, 300);
     const inner = w - 14;

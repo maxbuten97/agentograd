@@ -283,7 +283,7 @@ async function main() {
     });
   });
 
-  server.on('error', err => {
+  server.on('error', /** @param {NodeJS.ErrnoException} err */ err => {
     console.error(err.code === 'EADDRINUSE' ? `Порт ${config.port} уже занят. Другой порт задаётся переменной окружения PORT.` : err);
     process.exit(1);
   });

@@ -47,7 +47,10 @@ const PAGE_HEADERS = {
   'Content-Security-Policy': "frame-ancestors 'none'",
 };
 
-/** @returns {{weather: {city: string|null, forget: boolean}, help: boolean}} */
+/**
+ * @param {string[]} argv
+ * @returns {{weather: ReturnType<typeof cityAsked>, help: boolean}} `weather`: what was said of the city
+ */
 function parseArgs(argv) {
   const given = readFlags(argv, { ...CITY_FLAGS, '--help': 'switch' }, { '-h': '--help' });
   return { weather: cityAsked(given), help: Boolean(given['--help']) };
@@ -189,7 +192,7 @@ function main(argv) {
     return serveStatic(res, pathname);
   });
 
-  server.on('error', err => {
+  server.on('error', /** @param {NodeJS.ErrnoException} err */ err => {
     if (err.code === 'EADDRINUSE') {
       console.error(`Порт ${config.port} уже занят: возможно, Агентоград уже запущен. Другой порт задаётся переменной окружения PORT.`);
     } else {

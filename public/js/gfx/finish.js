@@ -12,7 +12,11 @@ const CLEAR = 0;
 const LINE = 1;
 const FILL = 2;
 
-/** What every pixel is: nothing, a pure black outline, or a surface. */
+/**
+ * What every pixel is: nothing, a pure black outline, or a surface.
+ * @param {Uint8ClampedArray} data RGBA pixels
+ * @param {number} count how many pixels there are
+ */
 function classify(data, count) {
   const kind = new Uint8Array(count);
   for (let i = 0, p = 0; i < count; i++, p += 4) {
@@ -22,7 +26,12 @@ function classify(data, count) {
   return kind;
 }
 
-/** Moves a pixel `steps` levels along the colour grid, every channel alike. */
+/**
+ * Moves a pixel `steps` levels along the colour grid, every channel alike.
+ * @param {Uint8ClampedArray} data
+ * @param {number} p where the pixel begins in the data
+ * @param {number} steps
+ */
 function lift(data, p, steps) {
   for (let c = 0; c < 3; c++) data[p + c] = LEVELS[Math.min(7, Math.max(0, LEVEL_OF[data[p + c]] + steps))];
 }
@@ -30,6 +39,10 @@ function lift(data, p, steps) {
 /**
  * Light from above: under an outline the first row of a surface is a level lighter, above an
  * outline its last row is a level darker. Surfaces thinner than three rows are left alone.
+ * @param {Uint8ClampedArray} data
+ * @param {Uint8Array} kind what every pixel is (see classify)
+ * @param {number} w
+ * @param {number} h
  */
 function bevel(data, kind, w, h) {
   for (let y = 0; y < h; y++) {
@@ -50,6 +63,10 @@ const AROUND = [[0, -1, 2], [-1, 0, 2], [1, 0, 2], [0, 1, 2], [-1, -1, 1], [1, -
 /**
  * Black outlines become dark shades of the surfaces they touch. An outline on the silhouette
  * (next to nothing) stays darker than a line inside the shape.
+ * @param {Uint8ClampedArray} data
+ * @param {Uint8Array} kind what every pixel is (see classify)
+ * @param {number} w
+ * @param {number} h
  * @param {{outer: number, inner: number}} depth how much of the surface colour is left in the line (0..1)
  */
 function softenLines(data, kind, w, h, depth) {
@@ -96,6 +113,8 @@ function softenLines(data, kind, w, h, depth) {
 /**
  * Finishes flat art the way the machine does, in place.
  * @param {Uint8ClampedArray} data RGBA pixels, row after row
+ * @param {number} width of the picture, in pixels
+ * @param {number} height
  * @param {{softLines: {outer: number, inner: number}|null, bevel: boolean}} surfaces see machines.js
  */
 export function finishPixels(data, width, height, surfaces) {
@@ -104,7 +123,11 @@ export function finishPixels(data, width, height, surfaces) {
   if (surfaces.softLines) softenLines(data, kind, width, height, surfaces.softLines);
 }
 
-/** Finishes a canvas of flat art the way the machine does. */
+/**
+ * Finishes a canvas of flat art the way the machine does.
+ * @param {HTMLCanvasElement} canvas
+ * @param {{softLines: {outer: number, inner: number}|null, bevel: boolean}} surfaces see machines.js
+ */
 export function finishSurfaces(canvas, surfaces) {
   if (!surfaces.softLines && !surfaces.bevel) return;
   const ctx = canvas.getContext('2d');

@@ -16,6 +16,12 @@ const EDGE = 30;
 /** How fast it catches up with whom it follows: this share of the way a second. */
 const CATCH_UP = 3.5;
 
+/**
+ * Whoever the camera may watch: what it needs to know of an actor of the town (sim/actor.js) — which
+ * one it is, and what it is doing (the mode of sim/presence.js).
+ * @typedef {{id: string, intent: {mode: string}}} Watched
+ */
+
 export class Camera {
   constructor() {
     /** where the left edge of the view stands, in world pixels */
@@ -24,7 +30,7 @@ export class Camera {
     this.auto = true;
     /** it follows the selected actor */
     this.follow = true;
-    /** whom it watches: the id of an agent or of a helper, or null */
+    /** whom it watches: the id of an agent or of a helper, or null @type {string|null} */
     this.selectedId = null;
     /** when it began to watch them, on the clock of `pick`; -Infinity: its turn with them is over */
     this.pickedAt = -Infinity;
@@ -40,8 +46,8 @@ export class Camera {
   /**
    * Chooses whom to watch, when that is left to the camera; a camera in the person's hands only lets
    * go of somebody who has left town.
-   * @param {object[]} cast the agents of the town, in the order of their places (`id`, `intent.mode`)
-   * @param {object|null} current whoever is watched now (an agent or a helper), if still in town
+   * @param {Watched[]} cast the agents of the town, in the order of their places (`id`, `intent.mode`)
+   * @param {Watched|null} current whoever is watched now (an agent or a helper), if still in town
    * @param {number} now ms
    */
   pick(cast, current, now) {
@@ -63,7 +69,10 @@ export class Camera {
     }
   }
 
-  /** The person picks somebody: the camera follows them, and chooses nobody else by itself. */
+  /**
+   * The person picks somebody: the camera follows them, and chooses nobody else by itself.
+   * @param {string} id of an agent or of a helper
+   */
   select(id) {
     this.selectedId = id;
     this.auto = false;
@@ -87,7 +96,11 @@ export class Camera {
     if (anew) this.pickedAt = -Infinity;
   }
 
-  /** The position nearest to `x` that keeps the town in a view `viewW` wide. */
+  /**
+   * The position nearest to `x` that keeps the town in a view `viewW` wide.
+   * @param {number} x
+   * @param {number} viewW
+   */
   within(x, viewW) {
     const lo = -EDGE;
     const hi = WORLD.w + EDGE - viewW;
@@ -98,7 +111,8 @@ export class Camera {
   /**
    * Moves towards whoever it follows, a part of the way at a time.
    * @param {number} dt seconds
-   * @param {object|null} actor the selected actor (`x`), if any
+   * @param {{x: number}|null} actor the selected actor (`x`), if any
+   * @param {number} viewW how wide the view is
    */
   move(dt, actor, viewW) {
     if (this.follow && actor) {
@@ -108,7 +122,11 @@ export class Camera {
     this.x = this.within(this.x, viewW);
   }
 
-  /** The person moves the town about: the camera stays where it is put, and follows nobody. */
+  /**
+   * The person moves the town about: the camera stays where it is put, and follows nobody.
+   * @param {number} x
+   * @param {number} viewW
+   */
   panTo(x, viewW) {
     this.x = this.within(x, viewW);
     this.follow = false;

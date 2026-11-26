@@ -28,16 +28,16 @@ function shortcutFor({ node, script, cwd, icon }) {
  * @param {ReturnType<typeof shortcutFor>} says
  * @returns {Array<{place: string, link: string}>} where they are
  */
-const enable = says => Object.keys(PLACES).map(place => ({ place: PLACES[place], ...shortcut.write(place, LINK_NAME, says) }));
+const enable = says => Object.keys(PLACES).map(/** @param {keyof typeof PLACES} place */ place => ({ place: PLACES[place], ...shortcut.write(place, LINK_NAME, says) }));
 
 /** @returns {Array<{place: string, link: string}>} the shortcuts that were removed: none when there were none */
-const disable = () => Object.keys(PLACES).flatMap(place => {
+const disable = () => Object.keys(PLACES).flatMap(/** @param {keyof typeof PLACES} place */ place => {
   const removed = shortcut.remove(place, LINK_NAME);
   return removed ? [{ place: PLACES[place], ...removed }] : [];
 });
 
 /** @returns {Array<{place: string, link: string, target: string, args: string, cwd: string, window: number, icon: string}>} the shortcuts that are there */
-const read = () => Object.keys(PLACES).flatMap(place => {
+const read = () => Object.keys(PLACES).flatMap(/** @param {keyof typeof PLACES} place */ place => {
   const found = shortcut.read(place, LINK_NAME);
   return found ? [{ place: PLACES[place], ...found }] : [];
 });

@@ -54,6 +54,7 @@ function readSignIn(initData, botToken, { maxAgeSec, now = Date.now() }) {
  * token is a public test value; with a real token only its owner can do this.
  */
 function writeSignIn(user, botToken, issuedAtSec) {
+  /** @type {[string, string][]} */
   const fields = [['auth_date', String(issuedAtSec)], ['query_id', 'AAF-agentograd'], ['user', JSON.stringify(user)]];
   const params = new URLSearchParams(fields);
   params.set('hash', signatureOf(fields, botToken).toString('hex'));

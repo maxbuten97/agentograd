@@ -5,6 +5,8 @@
  * "node keeper.js status". Pure text.
  */
 
+/** @import { Standing } from './supervisor' */
+
 const two = n => String(n).padStart(2, '0');
 
 /** "15:08" when that was today, "24.11, 15:08" when it was another day */
@@ -40,7 +42,7 @@ function standing(program, now) {
 
 /**
  * How the programs stand, a line each, their names in a column.
- * @param {ReturnType<import('./supervisor').Supervisor['status']>} programs
+ * @param {Standing[]} programs
  * @param {number} now
  * @returns {string[]} lines
  */
@@ -54,7 +56,7 @@ function programLines(programs, now) {
  * @param {number} status.pid
  * @param {number} status.since when the keeper was started
  * @param {string} status.logs the folder of its journals
- * @param {ReturnType<import('./supervisor').Supervisor['status']>} status.programs
+ * @param {Standing[]} status.programs
  * @param {number} now
  * @returns {string[]} lines
  */

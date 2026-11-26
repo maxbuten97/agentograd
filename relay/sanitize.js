@@ -8,6 +8,8 @@
 
 const { cutAt } = require('../server/text');
 
+/** @import { Fact, Activity, Question, Limit, DayReport, Weather } from '../types/facts' */
+
 const KINDS = new Set(['code', 'research', 'terminal', 'web', 'delegate', 'plan', 'ask', 'integration', 'report', 'other', 'compact']);
 const PHASES = new Set(['unknown', 'thinking', 'tool', 'done']);
 const ENDINGS = new Set(['completed', 'interrupted', 'error']);
@@ -25,6 +27,11 @@ function cleanTally(raw) {
   return { calls: count(tally.calls) || 0, failed: count(tally.failed) || 0, files: count(tally.files) || 0 };
 }
 
+/**
+ * @param {any} raw one call of a tool as the collector sent it (not trusted, like the rest)
+ * @param {(value: unknown) => number|null} moment moves a moment of the sender's clock onto the relay's; null for what is no moment
+ * @returns {Activity|null}
+ */
 function cleanActivity(raw, moment) {
   if (!raw || typeof raw !== 'object' || !KINDS.has(raw.kind)) return null;
   const at = moment(raw.at);
@@ -102,8 +109,8 @@ const plain = (raw, max, lines) => {
  * A question an agent asks its person, with the variants to choose from, as a collector sends it
  * where the person wants such questions in Telegram (server/asker.js): rebuilt whole, or not at all
  * (a question that is not all there cannot be put to anybody).
- * @param {unknown} raw what the collector sent as `question`
- * @returns {{key: string, items: Array<{question: string, header: string|null, multiSelect: boolean, options: Array<{label: string, description: string|null}>}>}|null}
+ * @param {any} raw what the collector sent as `question` (nothing of it is trusted: every field is looked at before it is taken)
+ * @returns {Question|null}
  */
 function cleanQuestion(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.key !== 'string' || !ASK_KEY.test(raw.key)) return null;
@@ -136,8 +143,8 @@ const MOMENT_MAX = 8.64e15;
 /**
  * The limit of the account a turn ran into (server/limit.js `Limit`), rebuilt. The moment it is
  * lifted at is on the clock of the service that set the limit, not on the sender's: it is not moved.
- * @param {unknown} raw what the collector sent as `limit`
- * @returns {{kind: string, resetsAt: number|null}|null} null when there is no usable limit
+ * @param {any} raw what the collector sent as `limit` (not trusted, like the rest)
+ * @returns {Limit|null} null when there is no usable limit
  */
 function cleanLimit(raw) {
   if (!raw || typeof raw !== 'object' || !LIMIT_KINDS.has(raw.kind)) return null;
@@ -194,7 +201,7 @@ function cleanFact(raw, moment) {
 
 /**
  * What one session, or `sessions` of them together, did in a day (server/day.js `Work`), rebuilt.
- * @param {object} work the record as it was sent
+ * @param {Record<string, any>} work the record as it was sent (not trusted: every count is looked at)
  * @param {number} sessions how many sessions it is the work of: nobody works more than a day in a day
  */
 function cleanWork(work, sessions) {
@@ -215,8 +222,8 @@ function cleanWork(work, sessions) {
 
 /**
  * The day's report of a collector (SessionWatcher.dayReport), rebuilt like the fact sheets are.
- * @param {unknown} raw what the collector sent as `day`
- * @returns {{date: string, sessions: object[], rest: object}|null} null when there is no usable report;
+ * @param {any} raw what the collector sent as `day` (not trusted, like the rest)
+ * @returns {DayReport|null} null when there is no usable report;
  *          `rest` is the work of the sessions that are not listed (of none, when it was not sent)
  */
 function cleanDay(raw) {
@@ -235,7 +242,7 @@ function cleanDay(raw) {
 /**
  * @param {unknown} raw what the collector sent as `agents`
  * @param {number} shift milliseconds to add to the sender's timestamps (relay clock minus sender clock)
- * @returns {object[]|null} clean fact sheets, or null when the payload is not a list
+ * @returns {Fact[]|null} clean fact sheets, or null when the payload is not a list
  */
 function cleanFacts(raw, shift) {
   if (!Number.isFinite(shift)) throw new TypeError('cleanFacts: the clock shift must be a finite number of milliseconds');
@@ -268,7 +275,7 @@ function cleanSun(raw) {
  * The weather a collector reports for its city (server/forecast.js `Weather`), rebuilt like the fact sheets are.
  * The moment of the observation is on the weather service's clock, not on the sender's: it is not moved.
  * @param {unknown} raw what the collector sent as `weather`
- * @returns {object|null} null when there is no usable weather
+ * @returns {Weather|null} null when there is no usable weather
  */
 function cleanWeather(raw) {
   const given = record(raw);

@@ -11,6 +11,23 @@
  *          rain in plain dashes and lightning as a white screen.
  */
 
+/**
+ * A machine: what the picture may be made of on it. What each field says is told at `sega`, below.
+ * @typedef {object} Machine
+ * @property {'sega'|'dendy'} id its name in the preferences
+ * @property {string} label
+ * @property {'grid512'|'nes'} colors
+ * @property {boolean} dithers
+ * @property {{softLines: {outer: number, inner: number}|null, bevel: boolean, tones: number}} surfaces
+ * @property {{rooms: boolean, shadows: boolean, sunbeams: boolean, halos: boolean, emptyRoomShade: number}} light
+ * @property {'deep'|'flat'} sky
+ * @property {boolean} frontPlane
+ * @property {{planes: number, splashes: boolean, dims: boolean}} weather
+ * @property {'sega'|'dendy'} skin
+ * @property {'fm'|'pulse'} sound
+ */
+
+/** @type {{sega: Machine, dendy: Machine}} */
 export const MACHINES = {
   sega: {
     id: 'sega',
@@ -76,5 +93,5 @@ export const MACHINES = {
   },
 };
 
-/** @param {string} id as stored in the preferences @returns {typeof MACHINES.sega} */
+/** @param {string} id as stored in the preferences @returns {Machine} */
 export const machineOf = id => (Object.prototype.hasOwnProperty.call(MACHINES, id) ? MACHINES[id] : MACHINES.sega);

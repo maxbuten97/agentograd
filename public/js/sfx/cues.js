@@ -12,12 +12,28 @@
  * Notes are MIDI numbers: 60 is the middle C.
  */
 
-/** Plays `notes` one after another, `step` seconds apart; `play(note, at, last)` makes each sound. */
+/** @import { Synth } from './synth.js' */
+
+/**
+ * A cue: makes its sound on a chip. It gets the synth, the node its sound goes to, and the time it starts at.
+ * @typedef {(s: Synth, out: AudioNode, at: number) => void} Cue
+ */
+
+/**
+ * Plays `notes` one after another, `step` seconds apart; `play(note, at, last)` makes each sound.
+ * @param {number[]} notes
+ * @param {number} at
+ * @param {number} step
+ * @param {(note: number, at: number, last: boolean) => void} play
+ */
 function run(notes, at, step, play) {
   notes.forEach((note, i) => play(note, at + i * step, i === notes.length - 1));
 }
 
-/** 8-bit console: thin pulse melodies, a triangle underneath, noise for knocks. */
+/**
+ * 8-bit console: thin pulse melodies, a triangle underneath, noise for knocks.
+ * @type {Record<string, Cue>}
+ */
 const pulse = {
   click: (s, out, at) => s.pulse(out, { at, dur: 0.03, note: 84, vol: 0.2 }),
   keys: (s, out, at) => run([0, 1, 2], at, 0.045, (_, t) => s.hiss(out, { at: t, dur: 0.02, vol: 0.2, speed: 2.2 })),
@@ -45,7 +61,10 @@ const pulse = {
   },
 };
 
-/** 16-bit console: FM bells, an electric piano, brass that growls. */
+/**
+ * 16-bit console: FM bells, an electric piano, brass that growls.
+ * @type {Record<string, Cue>}
+ */
 const fm = {
   click: (s, out, at) => s.fm(out, { at, dur: 0.04, note: 96, ratio: 2, index: 1, vol: 0.2 }),
   keys: (s, out, at) => run([96, 91, 96], at, 0.045, (note, t) => s.fm(out, { at: t, dur: 0.03, note, ratio: 3.01, index: 4, vol: 0.18 })),

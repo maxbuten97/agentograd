@@ -13,6 +13,12 @@ const TITLE = 'АГЕНТОГРАД';
 /** A name of a city cut shorter than this says nothing: it is left out instead. */
 const SHORTEST_PLACE = textWidth('(АБВ…)');
 
+/**
+ * A part of the line: the clock, the name of the city (in brackets), or the degrees.
+ * @typedef {{kind: 'clock'|'place'|'temp', text: string}} LinePart
+ */
+
+/** @param {Array<{text: string}>} parts @returns {number} how wide the parts are together, with the gaps between them */
 export const lineWidth = parts => parts.reduce((sum, part) => sum + textWidth(part.text), 0) + PART_GAP * Math.max(0, parts.length - 1);
 
 /**
@@ -24,11 +30,12 @@ export const lineWidth = parts => parts.reduce((sum, part) => sum + textWidth(pa
  *        there is something to say: it comes before the name of the town, which is only an ornament
  * @param {number} beside how many pixels are free beside the buttons, in their row
  * @param {number} whole how many pixels a row of its own has
- * @returns {{own: boolean, title: string|null, parts: Array<{kind: 'clock'|'place'|'temp', text: string}>}}
+ * @returns {{own: boolean, title: string|null, parts: LinePart[]}}
  *          `own`: the line stands in a row of its own under the buttons (there was no room beside them);
  *          `title`: the name of the town to put before the line, where there is room for that too
  */
 export function clockLine({ clock, place, tempC, note = '' }, beside, whole) {
+  /** @type {LinePart[]} */
   const parts = [{ kind: 'clock', text: clockText(clock) }];
   if (place) parts.push({ kind: 'place', text: `(${place})` });
   if (tempC !== null) parts.push({ kind: 'temp', text: degrees(tempC) });

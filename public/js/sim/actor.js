@@ -8,6 +8,13 @@ import { LEVELS, LIFT, planRoute, routeLength } from '../world/map.js';
 import { SPEED } from '../config.js';
 import { hashString } from '../gfx/pixels.js';
 
+/**
+ * @import { Sheet } from '../../../types/facts.js'
+ * @import { Spot, Leg } from '../world/map.js'
+ * @import { Intent } from './presence.js'
+ * @import { Memo } from './events.js'
+ */
+
 const WALK_FRAMES = ['walk1', 'walk2', 'walk3', 'walk4'];
 /** seconds an actor takes to step into or out of the lift */
 const STEP_IN = 0.35;
@@ -24,15 +31,20 @@ export class Actor {
     this.slot = slot;
     /** shown above the head and in the panel; given by the director */
     this.name = '';
+    /** the sheet it is cast of; given by the director, like the two below @type {Sheet|null} */
     this.fact = null;
+    /** an agent's: the sheets of its helpers @type {Sheet[]} */
     this.helpers = [];
+    /** what it is doing now, as its sheet is read (sim/presence.js) @type {Intent|null} */
     this.intent = null;
 
     this.level = 'G';
     this.x = 0;
     this.y = 0;
     this.facing = 1;
+    /** the way to its spot that is still ahead of it @type {Leg[]} */
     this.route = [];
+    /** where it is, or is going @type {Spot|null} */
     this.spot = null;
     this.arrived = false;
     this.hurry = false;
@@ -44,25 +56,39 @@ export class Actor {
     this.offset = (hashString(id) % 1000) / 1000;
     this.wanders = 0;
     this.wanderAt = 0;
-    /** a short reaction that takes over the pose: { kind, until } on the actor's own clock */
+    /**
+     * a short reaction that takes over the pose: { kind, until } on the actor's own clock
+     * @type {{kind: 'cheer'|'flinch', until: number}|null}
+     */
     this.reaction = null;
-    /** what the director remembers of the fact sheet it saw last (sim/events.js) */
+    /** what the director remembers of the fact sheet it saw last (sim/events.js) @type {Memo|null} */
     this.memo = null;
-    /** a helper's report of finished work: null until it stands at the desk 'handing' it over, then 'made' */
+    /**
+     * a helper's report of finished work: null until it stands at the desk 'handing' it over, then 'made'
+     * @type {'handing'|'made'|null}
+     */
     this.delivery = null;
     this.handedAt = 0;
   }
 
-  /** Starts a short reaction: 'cheer' (a finished turn) or 'flinch' (a call that failed). */
+  /**
+   * Starts a short reaction: 'cheer' (a finished turn) or 'flinch' (a call that failed).
+   * @param {'cheer'|'flinch'} kind
+   * @param {number} seconds
+   */
   reactWith(kind, seconds) {
     this.reaction = { kind, until: this.clock + seconds };
   }
 
+  /** @param {'cheer'|'flinch'} kind */
   reacting(kind) {
     return this.reaction !== null && this.reaction.kind === kind && this.clock < this.reaction.until;
   }
 
-  /** Puts the actor on a spot at once (used when the scene is first set up). */
+  /**
+   * Puts the actor on a spot at once (used when the scene is first set up).
+   * @param {Spot} spot
+   */
   placeAt(spot) {
     this.spot = spot;
     this.level = spot.level;
@@ -74,7 +100,11 @@ export class Actor {
     this.hidden = false;
   }
 
-  /** Sends the actor to a spot. Work that is waiting makes it run when the way is long. */
+  /**
+   * Sends the actor to a spot. Work that is waiting makes it run when the way is long.
+   * @param {Spot} spot
+   * @param {boolean} urgent
+   */
   goTo(spot, urgent) {
     if (spot === this.spot) return;
     this.spot = spot;
@@ -162,12 +192,32 @@ export class Actor {
   }
 }
 
-/** Alternates between frames: `rate` changes per second. */
+/**
+ * Alternates between frames: `rate` changes per second.
+ * @template T
+ * @param {Actor} actor
+ * @param {number} rate
+ * @param {T} a
+ * @param {T} b
+ * @returns {T}
+ */
 const flip = (actor, rate, a, b) => (Math.floor((actor.clock + actor.offset * 7) * rate) % 2 ? b : a);
 
-/** Every `period` seconds, for `length` seconds. */
+/**
+ * Every `period` seconds, for `length` seconds.
+ * @param {Actor} actor
+ * @param {number} period
+ * @param {number} length
+ */
 const nowAndThen = (actor, period, length) => (actor.clock + actor.offset * period) % period < length;
 
+/**
+ * What an agent strikes: the frame of its character (gfx/characters.js), what it holds (gfx/props.js
+ * HELD), or that it lies asleep. `dx, dy` shift the body by a pixel or two: a hop of joy, a start at a failure.
+ * @typedef {{frame?: string, held?: string, asleep?: boolean, dx?: number, dy?: number}} Pose
+ */
+
+/** @param {Actor} actor @returns {Pose} */
 function deskPose(actor) {
   const intent = actor.intent;
   if (intent.mode === 'attention') return { frame: flip(actor, 4, 'up1', 'up2') };
@@ -178,7 +228,11 @@ function deskPose(actor) {
   return { frame: flip(actor, 0.6, 'sit', 'sit2') };
 }
 
-/** The pose that belongs to the spot the agent has settled on. */
+/**
+ * The pose that belongs to the spot the agent has settled on.
+ * @param {Actor} actor
+ * @returns {Pose}
+ */
 function spotPose(actor) {
   switch (actor.spot.pose) {
     case 'desk': return deskPose(actor);
@@ -199,7 +253,8 @@ function spotPose(actor) {
 
 /**
  * The pose an agent strikes right now.
- * @returns {{frame?: string, held?: string, asleep?: boolean, dx?: number, dy?: number}}
+ * @param {Actor} actor
+ * @returns {Pose}
  *          `dx, dy` shift the body by a pixel or two: a hop of joy, a start at a failure
  */
 export function poseOf(actor) {
@@ -215,7 +270,11 @@ export function poseOf(actor) {
   return pose;
 }
 
-/** Frame name of a helper robot. */
+/**
+ * Frame name of a helper robot.
+ * @param {Actor} actor
+ * @returns {string} one of the frames of gfx/characters.js botFor
+ */
 export function botFrameOf(actor) {
   if (!actor.arrived) return flip(actor, 8, 'roll1', 'roll2');
   // its work done, a robot switches off in the garage; at a desk it is still handing over its report
@@ -224,4 +283,5 @@ export function botFrameOf(actor) {
   return flip(actor, 6, 'work1', 'work2');
 }
 
+/** @param {Actor} actor */
 export const isBlinking = actor => nowAndThen(actor, 3.7, 0.13);

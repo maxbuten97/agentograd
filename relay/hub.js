@@ -9,6 +9,20 @@
 
 const { noWork, addWork } = require('../server/day');
 
+/** @import { Fact, DayReport, Weather } from '../types/facts' */
+
+/**
+ * What is kept of one computer of a person: its latest report.
+ * @typedef {object} Machine
+ * @property {string} id
+ * @property {Fact[]} agents
+ * @property {DayReport|null} day its totals of the day
+ * @property {Weather|null} weather the weather of its city
+ * @property {string|null} place the name of that city, when the person lets it be told
+ * @property {boolean} letters whether letters to its agents are taken there
+ * @property {number} receivedAt when the report came, on the relay's clock
+ */
+
 class Hub {
   /**
    * @param {{offlineMs: number, keepMs: number, maxViewersPerUser: number, maxMachinesPerUser: number}} limits
@@ -31,8 +45,8 @@ class Hub {
   /**
    * Stores a report from one of a person's computers and shows it to whoever is watching.
    * @param {object} [also] what the computer reports besides its agents
-   * @param {{date: string, sessions: object[]}|null} [also.day] its totals of the day
-   * @param {object|null} [also.weather] the weather of its city
+   * @param {DayReport|null} [also.day] its totals of the day
+   * @param {Weather|null} [also.weather] the weather of its city
    * @param {string|null} [also.place] the name of that city, when the person lets it be told
    * @param {boolean} [also.letters] whether letters to its agents are taken there
    */
@@ -46,7 +60,7 @@ class Hub {
   }
 
   /**
-   * @returns {{agents: object[], day: {date: string, sessions: object[]}|null, weather: object|null,
+   * @returns {{agents: Fact[], day: DayReport|null, weather: Weather|null,
    *            place: string|null, collector: {online: boolean, seenAt: number|null}}} what a person's town shows
    */
   view(userId, now) {
@@ -87,7 +101,7 @@ class Hub {
   /**
    * The computer an agent of a person is on: the one whose report shows it (the newest of them, as
    * in `view`: a computer can come back under a new id while its old report is still kept).
-   * @returns {{machine: string, online: boolean, letters: boolean, fact: object}|null} `online`: that computer
+   * @returns {{machine: string, online: boolean, letters: boolean, fact: Fact}|null} `online`: that computer
    *          reports now; `letters`: it takes letters; null when no report shows such an agent
    */
   computerOf(userId, agentId, now) {
@@ -111,7 +125,8 @@ class Hub {
    * The weather of a person's town: the one observed last. Computers in different cities report
    * observations of the same moment, so between those the choice must not depend on which of them
    * reported last, or the weather would flip with every report: the computer with the smaller id wins.
-   * @returns {object|null} the computer whose weather it is (its `weather`, and its `place` if it tells one)
+   * @param {Machine[]} machines
+   * @returns {Machine|null} the computer whose weather it is (its `weather`, and its `place` if it tells one)
    */
   weatherOf(machines) {
     let chosen = null;
@@ -131,7 +146,7 @@ class Hub {
    *   - one computer can come back under a new machine id (its settings were removed) while its old
    *     report is still kept: reports that share a session are of one computer, and the newest stands.
    * The rows of all of them, and the work they did not list, added together.
-   * @returns {{date: string, sessions: object[], rest: object}|null} `date` is the latest of their dates
+   * @returns {DayReport|null} `date` is the latest of their dates
    */
   dayOf(machines, now) {
     const dated = machines.filter(machine => machine.day);

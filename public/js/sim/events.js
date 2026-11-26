@@ -7,12 +7,30 @@
  * of the earlier look is copied into a memo.
  */
 
+/** @import { Sheet, Activity, Phase } from '../../../types/facts.js' */
+
+/**
+ * What `eventsSince` needs to remember of a sheet: see memoOf.
+ * @typedef {object} Memo
+ * @property {Phase} phase
+ * @property {boolean} finished
+ * @property {string|null} lastEnd the last end of a turn the sheet has named (it names none while a turn runs)
+ * @property {Set<string|null>} pending ids of the calls that had no result yet
+ * @property {Set<string|null>} listed ids of all calls the sheet listed
+ */
+
+/**
+ * Something that happened to an agent between two looks at its sheet: see eventsSince.
+ * @typedef {{type: 'started'|'finished', call: Activity} | {type: 'turnDone'|'turnStopped'|'reported'} | {type: 'turnBroken', limit: boolean}} SheetEvent
+ */
+
+/** @param {Phase} phase */
 const isRunning = phase => phase === 'thinking' || phase === 'tool';
 
 /**
- * @param {object} fact
- * @param {ReturnType<typeof memoOf>|null} [previous] the memo of the look before, if there was one
- * @returns what `eventsSince` needs to remember of this sheet
+ * @param {Sheet} fact
+ * @param {Memo|null} [previous] the memo of the look before, if there was one
+ * @returns {Memo} what `eventsSince` needs to remember of this sheet
  */
 export function memoOf(fact, previous = null) {
   return {
@@ -28,13 +46,14 @@ export function memoOf(fact, previous = null) {
 }
 
 /**
- * @param {ReturnType<typeof memoOf>} before
- * @param {object} fact the same agent's sheet now
- * @returns {Array<{type: 'started'|'finished', call: object} | {type: 'turnDone'|'turnStopped'|'reported'} | {type: 'turnBroken', limit: boolean}>}
+ * @param {Memo} before
+ * @param {Sheet} fact the same agent's sheet now
+ * @returns {SheetEvent[]}
  *          in the order they happened as far as a sheet can tell: calls first, then the end of the turn.
  *          A broken turn says what broke it: `limit` — a limit of the account, and not a failure.
  */
 export function eventsSince(before, fact) {
+  /** @type {SheetEvent[]} */
   const events = [];
   // the one entry that is not a call (a context compaction) has no id and is not an event here
   const calls = fact.recent.filter(call => call.id);

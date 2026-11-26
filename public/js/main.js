@@ -18,6 +18,11 @@ import { airOf, freshReport, skyHour, townClock } from './sim/weather.js';
 import { signInData, prepareWindow, buzz, PairingSheet } from './tg/miniapp.js';
 import { SetupSheet } from './ui/setup.js';
 
+/**
+ * @import { Action, HudModel } from './ui/hud.js'
+ * @import { Box } from './world/map.js'
+ */
+
 const canvas = document.getElementById('screen');
 const roster = document.getElementById('roster');
 const hud = new Hud();
@@ -61,24 +66,30 @@ const prefs = loadPrefs();
 const params = new URLSearchParams(location.search);
 
 const state = {
+  /** the name of the machine the town is shown on, as the preferences keep it (see `machine`) @type {string} */
   styleId: machineOf(prefs.styleId).id,
   crt: prefs.crt !== false,
   /** the person wants sound; whether it plays is up to the browser until they press something (see wakeSound) */
   sound: prefs.sound === true,
-  /** user's zoom steps on top of the automatic scale */
+  /** user's zoom steps on top of the automatic scale @type {number} */
   zoom: Number.isInteger(prefs.zoom) ? prefs.zoom : 0,
   demo: params.has('demo'),
+  /** the time of the day the sky is held at; 'auto': at none, it follows the clock (see TIME_MODES) @type {HudModel['timeMode']} */
   timeMode: 'auto',
-  /** where the pointer rests on the picture, in game pixels; null when it is elsewhere or is dragging the town */
+  /**
+   * where the pointer rests on the picture, in game pixels; null when it is elsewhere or is dragging the town
+   * @type {{x: number, y: number}|null}
+   */
   pointer: null,
-  /** what is under the pointer, worked out for every frame (the town moves under a pointer that does not) */
+  /** what is under the pointer, worked out for every frame (the town moves under a pointer that does not) @type {string|null} */
   hoverId: null,
-  /** the place of the town the pointer is over, if it is one that can be clicked (see PLACES) */
+  /** the place of the town the pointer is over, if it is one that can be clicked (see PLACES) @type {Place|null} */
   hoverPlace: null,
   /** physical screen pixels per game pixel */
   scale: 1,
   /** CSS pixels per game pixel */
   pixel: 1,
+  /** where the actors were drawn in the latest picture, in screen pixels (Renderer.draw) @type {ReturnType<Renderer['draw']>} */
   hits: [],
 };
 
@@ -101,6 +112,7 @@ function firstLoadOfVisit() {
  * (ui/boot.js). Not in Telegram, where the town is opened for a glance many times a day; and not
  * for whoever has asked their system for less motion.
  * `since`: when it was switched on, by the clock of the pictures (null until the first picture).
+ * @type {{since: number|null}|null}
  */
 let boot = !inTelegram && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && firstLoadOfVisit() ? { since: null } : null;
 
@@ -124,17 +136,27 @@ window.addEventListener('pointerup', wakeSound, true);
 window.addEventListener('keydown', wakeSound, true);
 
 /**
+ * A place of the town that answers to a click: its rectangle in world coordinates, what the picture
+ * says of it while the pointer is over it, and what a click on it asks for.
+ * @typedef {{area: Box, label: string, action: Action}} Place
+ */
+
+/**
  * Places of the town that answer to a click. The server room keeps the records of the day:
  * clicking it opens the day's totals.
+ * @type {Place[]}
  */
 const PLACES = [
   { area: roomBox(ROOMS.find(room => room.id === 'server')), label: 'ИТОГИ ДНЯ', action: { type: 'stats' } },
 ];
 
+/** @type {Array<HudModel['timeMode']>} */
 const TIME_MODES = ['auto', 'day', 'dusk', 'night', 'dawn'];
 const TIME_HOURS = { day: 13, dusk: 19, night: 23.5, dawn: 6.2 };
 
+/** Where the facts of the town come from: a server (this computer's, or the relay), or the demo. @type {StreamSource|DemoSource} */
 let source;
+/** @type {Director} */
 let director;
 
 /** A director for the source in use: it is told how the town's clock stands (the clock of its city, where that is known). */
@@ -154,7 +176,9 @@ function openSource() {
 }
 
 const everyone = () => [...director.actors.values(), ...director.bots.values()];
+/** @param {string|null} id of an agent or of a helper */
 const findActor = id => director.actors.get(id) || director.bots.get(id) || null;
+/** @param {{name: string}} actor */
 const nameOf = actor => actor.name;
 
 // ---------------------------------------------------------------------------------------------
@@ -171,6 +195,7 @@ function fit() {
   const w = Math.max(1, Math.round(window.innerWidth * density));
   const h = Math.max(1, Math.round(window.innerHeight * density));
   // on a phone everything must be big enough to read and to tap, so a narrower view is accepted
+  /** @param {number} scale */
   const widthFor = scale => (scale > 2 && !touch ? LAYOUT.comfortViewW : LAYOUT.minViewW);
   let auto = Math.max(1, Math.floor(h / LAYOUT.minViewH));
   while (auto > 1 && w / auto < widthFor(auto)) auto--;
@@ -202,9 +227,13 @@ function applyStyle() {
 
 /** The agents of the town in the order of their places. */
 const cast = () => [...director.actors.values()].sort((a, b) => a.slot - b.slot);
+/** @param {number} dx how far, in game pixels */
 const pan = dx => camera.panTo(camera.x + dx, canvas.width);
 
-/** Switches to another machine: its picture, its interface and its sound chip, which says hello. */
+/**
+ * Switches to another machine: its picture, its interface and its sound chip, which says hello.
+ * @param {string} id the name of the machine (gfx/machines.js)
+ */
 function useMachine(id) {
   state.styleId = id;
   applyStyle();
@@ -212,6 +241,7 @@ function useMachine(id) {
   sound.play('boot');
 }
 
+/** @param {Action} action what a click or a key asks for */
 function perform(action) {
   sound.play('click');
   switch (action.type) {
@@ -264,6 +294,7 @@ function perform(action) {
   }
 }
 
+/** @param {{clientX: number, clientY: number}} event where the pointer is, in the window @returns {{x: number, y: number}} the same in game pixels */
 const toGame = event => {
   const box = canvas.getBoundingClientRect();
   return { x: (event.clientX - box.left) / state.pixel, y: (event.clientY - box.top) / state.pixel };
@@ -272,6 +303,7 @@ const toGame = event => {
 /** How far outside a target a tap still counts, in game pixels. */
 const slop = touch ? 4 : 1;
 
+/** @param {{x: number, y: number}} point of the screen, in game pixels @returns {string|null} the id of the actor drawn there */
 function actorAt(point) {
   for (let i = state.hits.length - 1; i >= 0; i--) {
     const hit = state.hits[i];
@@ -280,13 +312,18 @@ function actorAt(point) {
   return null;
 }
 
-/** The clickable place of the town under a point of the screen, if any. */
+/** The clickable place of the town under a point of the screen, if any. @param {{x: number, y: number}} point */
 function placeAt(point) {
   const x = point.x + Math.round(camera.x);
   const y = point.y - (canvas.height - LAYOUT.panelH - LAYOUT.streetH);
   return PLACES.find(({ area }) => x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h) || null;
 }
 
+/**
+ * The press that is on the picture now: where it began, where the camera stood then, and whether it
+ * has moved far enough to be a drag of the town and not a click.
+ * @type {{startX: number, camX: number, moved: boolean}|null}
+ */
 let drag = null;
 
 canvas.addEventListener('pointerdown', event => {
@@ -354,7 +391,10 @@ canvas.addEventListener('wheel', event => {
   pan((Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) / state.pixel);
 }, { passive: false });
 
-/** Keys are matched by position on the keyboard, so they work in any layout (Russian included). */
+/**
+ * Keys are matched by position on the keyboard, so they work in any layout (Russian included).
+ * @type {Record<string, (event: KeyboardEvent) => void>}
+ */
 const KEYS = {
   Digit1: () => useMachine('sega'),
   Digit2: () => useMachine('dendy'),
@@ -492,6 +532,7 @@ function think() {
   playCues();
 }
 
+/** @param {number} nowPerf when this picture begins, by the clock of the pictures (milliseconds) */
 function frame(nowPerf) {
   requestAnimationFrame(frame);
   if (nowPerf - lastFrame < FRAME_MS - 1) return;
@@ -535,6 +576,7 @@ function frame(nowPerf) {
   const hour = state.timeMode === 'auto' ? skyHour(weatherReport(), now, date.getHours() + date.getMinutes() / 60) : TIME_HOURS[state.timeMode];
   // the clocks of the town (the one in the corner, the one on the wall) show the time of its city
   const clock = townClock(weatherReport(), now, date);
+  /** @type {HudModel} */
   const model = {
     time,
     clock,

@@ -34,7 +34,10 @@ function readFlags(argv, flags, aliases = {}) {
   return given;
 }
 
-/** What `--city` and `--no-city` say together: both programs take them (see server/weather.js openWeather). */
+/**
+ * What `--city` and `--no-city` say together: both programs take them (see server/weather.js openWeather).
+ * @type {Record<string, 'value'|'switch'>}
+ */
 const CITY_FLAGS = { '--city': 'value', '--no-city': 'switch' };
 
 /** `--city auto`: no city of one's own: the program finds the place out by itself, anew. */

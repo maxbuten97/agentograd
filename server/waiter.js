@@ -50,7 +50,8 @@ const HOSTS = new Set(['cli', 'claude-vscode', 'claude-desktop']);
 /**
  * What Claude Code tells a hook about the session it is started in.
  * @param {NodeJS.ReadableStream} stdin
- * @returns {Promise<object|null>} null when it was not told, or not in JSON
+ * @returns {Promise<Record<string, unknown>|null>} what it was told, as it was parsed: whatever another program
+ *          wrote there, each field to be looked at before it is used; null when it was not told, or not in JSON
  */
 function readInput(stdin) {
   return new Promise(resolve => {

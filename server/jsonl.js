@@ -7,6 +7,14 @@
 
 const fs = require('fs');
 
+/**
+ * An entry of a transcript: one line of it, parsed. Another program writes it (Claude Code), and what
+ * is in it is whatever that program wrote: nobody vouches for the shape of a field, and whoever reads
+ * an entry looks at each field before using it (server/sessionState.js does, in ways of its own that
+ * the compiler does not follow: so to the compiler a field is of any type).
+ * @typedef {Record<string, any>} Entry
+ */
+
 const NEWLINE = 0x0a;
 const CARRIAGE_RETURN = 0x0d;
 
@@ -30,7 +38,7 @@ function isSkipped(buf, start, end) {
 /**
  * Parses the line that occupies buf[start, newline).
  * @param {{badLines: number}} out lines that are not JSON are counted there
- * @returns {object|null} the entry; null for an empty line, a skipped type, or a line that is not an object
+ * @returns {Entry|null} the entry; null for an empty line, a skipped type, or a line that is not an object
  */
 function parseLine(buf, start, newline, out) {
   let end = newline;
@@ -73,7 +81,7 @@ function readRange(fd, start, length) {
 
 /**
  * Reads the end of a transcript, widening the window until it holds enough state-bearing entries.
- * @returns {{entries: object[], badLines: number, start: number, offset: number}}
+ * @returns {{entries: Entry[], badLines: number, start: number, offset: number}}
  *          start = where the first parsed line begins, offset = end of the last complete line
  */
 function readTail(file, size, { initialBytes, maxBytes, wantEntries }, isStateBearing) {

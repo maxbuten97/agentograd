@@ -7,6 +7,14 @@
  * in a header, where it does not end up in addresses and logs.
  */
 
+/** @import { Sheet } from '../../../types/facts.js' */
+
+/**
+ * What a server tells its page with every message of the stream. Said once, for the servers and the
+ * page, in types/stream.d.ts.
+ * @typedef {import('../../../types/stream.js').StreamState} StreamState
+ */
+
 /** A server that has not answered for this long is not just being started again: it is gone. */
 const LOST_AFTER_MS = 4000;
 
@@ -18,13 +26,19 @@ export class StreamSource {
   constructor(url, { authorization = null } = {}) {
     this.url = url;
     this.headers = authorization ? { authorization } : {};
-    /** null until the server has answered: "nothing known yet" is not "nobody is there" */
+    /** null until the server has answered: "nothing known yet" is not "nobody is there" @type {Sheet[]|null} */
     this.facts = null;
-    /** the whole last message: besides the agents, whatever else the server tells (collector state, settings) */
+    /**
+     * the whole last message: besides the agents, whatever else the server tells (collector state, settings)
+     * @type {Partial<StreamState>}
+     */
     this.meta = {};
-    /** null until the first answer, then whether the stream is up */
+    /** null until the first answer, then whether the stream is up @type {boolean|null} */
     this.connected = null;
-    /** since when the stream has been down, by this device's clock; null while it is up, or has never been tried */
+    /**
+     * since when the stream has been down, by this device's clock; null while it is up, or has never been tried
+     * @type {number|null}
+     */
     this.downSince = null;
     /** the server refused the sign-in: retrying cannot help */
     this.denied = false;
@@ -58,6 +72,7 @@ export class StreamSource {
     }
   }
 
+  /** @param {ReadableStream<Uint8Array>} body the body of the answer: the stream itself */
   async consume(body) {
     const reader = body.getReader();
     const decoder = new TextDecoder();
@@ -105,7 +120,7 @@ export class StreamSource {
     return Date.now() + this.clockOffset;
   }
 
-  /** @returns {object[]|null} current fact sheets, or null while nothing has been received yet */
+  /** @returns {Sheet[]|null} current fact sheets, or null while nothing has been received yet */
   read() {
     return this.facts;
   }

@@ -656,8 +656,9 @@ const KIOSK_AWNING = { x: 456, w: 38 };
 /**
  * What stands on the front layer under a roof that is on the back one: spans of world x. The snow
  * pass looks at a layer at a time, and has to be told what another layer keeps the snow off.
+ * @type {Array<[number, number]>}
  */
-const ROOFED_IN_FRONT = [...CAFE_TABLES.map(x => [x - 11, x + 11]), [KIOSK_AWNING.x, KIOSK_AWNING.x + KIOSK_AWNING.w - 1]];
+const ROOFED_IN_FRONT = [...CAFE_TABLES.map(/** @returns {[number, number]} */ x => [x - 11, x + 11]), [KIOSK_AWNING.x, KIOSK_AWNING.x + KIOSK_AWNING.w - 1]];
 
 /** @param {{season: 'winter'|'spring'|'summer'|'autumn'}} look */
 function town(back, front, look) {
@@ -874,7 +875,7 @@ function settle(layer, quantize) {
 }
 
 /**
- * @param {typeof import('../gfx/machines.js').MACHINES.sega} machine
+ * @param {import('../gfx/machines.js').Machine} machine
  * @param {{season: 'winter'|'spring'|'summer'|'autumn', snow: boolean}} look what the year has done to the town:
  *        the season its trees and beds are in, and whether snow lies on it
  * @returns {{outBack: HTMLCanvasElement, inBack: HTMLCanvasElement, inLit: HTMLCanvasElement|null,

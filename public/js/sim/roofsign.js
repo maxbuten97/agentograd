@@ -15,33 +15,51 @@ export class RoofSign {
   constructor() {
     /** seconds this sign has been running */
     this.clock = 0;
-    /** the piece of news on it: { text, until } on that clock; null before the first */
+    /**
+     * the piece of news on it: { text, until } on that clock; null before the first
+     * @type {{text: string, until: number}|null}
+     */
     this.headline = null;
   }
 
-  /** Puts a line of news on the sign for a few seconds. */
+  /**
+   * Puts a line of news on the sign for a few seconds.
+   * @param {string} text
+   * @param {number} [seconds]
+   */
   announce(text, seconds = HEADLINE_SECONDS) {
     this.headline = { text, until: this.clock + seconds };
   }
 
+  /** @param {number} dt seconds since the last call */
   update(dt) {
     this.clock += dt;
   }
 
-  /** The news that is on the sign now; null when it has none, or none that is still news. */
+  /**
+   * The news that is on the sign now; null when it has none, or none that is still news.
+   * @returns {string|null}
+   */
   get news() {
     return this.headline && this.clock < this.headline.until ? this.headline.text : null;
   }
 }
 
 /**
+ * One of the things the sign shows in turn: the name of the town (`text` is null for it), the weather, a
+ * line about the limit that holds the town up.
+ * @typedef {{kind: 'name'|'weather'|'limit', text: string|null}} SignTurn
+ */
+
+/**
  * What the sign shows at the moment `t`, when it has no news.
  * @param {number} t seconds
  * @param {{weatherSign: string|null, limitSign: string[]|null}} scene the weather as the sign words it,
  *        and the lines about the limit that holds the town up
- * @returns {{kind: 'name'|'weather'|'limit', text: string|null}} `text` is null for the name of the town
+ * @returns {SignTurn} `text` is null for the name of the town
  */
 export function signAt(t, { weatherSign, limitSign }) {
+  /** @type {SignTurn[]} */
   const turns = [{ kind: 'name', text: null }];
   if (weatherSign) turns.push({ kind: 'weather', text: weatherSign });
   for (const text of limitSign || []) turns.push({ kind: 'limit', text });

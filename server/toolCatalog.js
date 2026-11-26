@@ -23,6 +23,19 @@
 
 const { cutAt } = require('./text');
 
+/** @import { Kind } from '../types/facts' */
+
+/**
+ * The input of a tool call as the transcript has it: what the model called the tool with. A record
+ * of whatever fields: every one of them is looked at before it is used.
+ * @typedef {Record<string, unknown>} Input
+ */
+
+/**
+ * What a call is about, read out of its input; null when the input does not say.
+ * @typedef {(input: Input) => string|null} Detail
+ */
+
 const FILE = 'file';
 const TEXT = 'text';
 
@@ -57,7 +70,10 @@ const file = input => baseName(input.file_path);
 const shell = input => clip(input.description) || clip(input.command);
 const agentTask = input => clip(input.description, 60) || clip(input.subagent_type, 40);
 
-/** tool name -> [kind, detail(input), what the detail is] */
+/**
+ * tool name -> [kind, detail(input), what the detail is]
+ * @type {Record<string, [Kind, Detail, 'file'|'text']>}
+ */
 const EXACT = {
   Edit: ['code', file, FILE],
   MultiEdit: ['code', file, FILE],
@@ -99,6 +115,11 @@ const EXACT = {
   ToolSearch: ['other', input => clip(input.query, 40), TEXT],
 };
 
+/**
+ * What a tool is by the way its name is made, where its name is not in the table above:
+ * [pattern of the name, kind, detail(input)]. The first pattern that fits is the one; such a detail is a text.
+ * @type {Array<[RegExp, Kind, Detail]>}
+ */
 const PATTERNS = [
   [/^Task(Create|Update|List|Get)$/, 'plan', none],
   [/^mcp__ccd_turn__update_plan$/, 'plan', input => activeStep(input.items)],
@@ -110,8 +131,8 @@ const PATTERNS = [
 
 /**
  * @param {string} name tool name as written in the transcript
- * @param {object} input tool input
- * @returns {{kind: string, detail: string|null, detailType: 'file'|'text'|null}}
+ * @param {Input} input tool input (what is no record says nothing of the call)
+ * @returns {{kind: Kind, detail: string|null, detailType: 'file'|'text'|null}}
  */
 function classifyTool(name, input) {
   const args = input && typeof input === 'object' ? input : {};
@@ -132,6 +153,8 @@ function classifyTool(name, input) {
 const CHANGES = { Edit: 'file_path', MultiEdit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
 
 /**
+ * @param {string} name tool name as written in the transcript
+ * @param {Input} input tool input
  * @returns {string|null} the file a call changes, by its whole path. It is never shown or sent
  *          anywhere: it only tells one changed file from another when they are counted.
  */
@@ -147,7 +170,7 @@ const RECAP_TOOL = 'mcp__ccd_turn__wrap_up';
 /**
  * What an agent wrote to sum its turn up, when the call is the one made for that.
  * @param {string} name tool name as written in the transcript
- * @param {object} input tool input
+ * @param {Input} input tool input
  * @returns {string|null} null for any other call, and for a summing-up that says nothing
  */
 function recapOf(name, input) {

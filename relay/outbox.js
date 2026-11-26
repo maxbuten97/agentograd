@@ -38,8 +38,10 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const refusedForGood = err => err.code !== undefined && err.code !== 429 && err.code < 500;
 
 /**
+ * @template {{direct?: boolean}} Message what is queued: whatever its sender makes of a message (`direct`:
+ *           it answers what the person did themself, and is sent whether or not they want notifications)
  * @param {object} deps
- * @param {(userId: string, message: {direct?: boolean}) => Promise<any>} deps.deliver sends one message; rejects the way
+ * @param {(userId: string, message: Message) => Promise<any>} deps.deliver sends one message; rejects the way
  *        relay/bot.js telegramApi does (an Error with `code` and `retryAfter` when Telegram says no)
  * @param {(userId: string) => boolean} deps.wanted whether the person wants notifications now: they may have
  *        left, or switched them off, while one was waiting
@@ -99,7 +101,11 @@ function createOutbox({ deliver, wanted, blocked, pace }) {
   }
 
   return {
-    /** Queues a message: a notification for a person who wants them, an answer for whoever it answers. */
+    /**
+     * Queues a message: a notification for a person who wants them, an answer for whoever it answers.
+     * @param {string} userId
+     * @param {Message} message
+     */
     push(userId, message) {
       if (!message.direct && !wanted(userId)) return;
       let box = boxes.get(userId);

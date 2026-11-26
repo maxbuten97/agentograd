@@ -35,6 +35,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { whileBusy, replaceFile } = require('./files');
 
+/** @import { Question, QuestionItem } from '../types/facts' */
+
 /** What a session is called: the name of its transcript, which is the name of a folder here. */
 const SESSION = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 /** What a letter is called: the relay names it. */
@@ -277,7 +279,7 @@ function letterboxAt(root, { clock = Date.now, isAlive = alive } = {}) {
      * more (it finds the key of another in its place, and leaves); an answer to that one is no answer
      * to this one (it names the key of the question it answers).
      * @param {string} session
-     * @param {{pid: number, claude: number|null, items: object[]}} asked the asker's process, the process of its
+     * @param {{pid: number, claude: number|null, items: QuestionItem[]}} asked the asker's process, the process of its
      *        session where that is known, and what is asked (server/asker.js `itemsOf`)
      * @returns {string} the key the question is known by to whoever answers it
      */
@@ -293,8 +295,10 @@ function letterboxAt(root, { clock = Date.now, isAlive = alive } = {}) {
       return Boolean(held && held.key === key);
     },
     /**
-     * The question that waits for its answer in a session now.
-     * @returns {{key: string, items: object[]}|null} null when none is held there (or the box is closed)
+     * The question that waits for its answer in a session now: as its asker put it down (what is asked
+     * is read from the file of the box as it is: the asker has seen to its shape, `itemsOf`).
+     * @param {string} session
+     * @returns {Question|null} null when none is held there (or the box is closed)
      */
     asked(session) {
       if (!this.names(session) || !this.isOpen()) return null;

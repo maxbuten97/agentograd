@@ -17,6 +17,11 @@ import { c3, shade, PAL } from './palette.js';
 import { art, makeCanvas, ctxOf, hashString } from './pixels.js';
 import { finishSurfaces } from './finish.js';
 
+/**
+ * @import { Sprite } from './pixels.js'
+ * @import { Machine } from './machines.js'
+ */
+
 // ---------------------------------------------------------------------------------------------
 // Heads: 14x15, the 10x9 head box sits at (2,3) so hair can spill above, behind and below it.
 // ---------------------------------------------------------------------------------------------
@@ -100,6 +105,7 @@ const EYE = { x: 7, y: 8, pupilX: 8 };
 // ---------------------------------------------------------------------------------------------
 
 const BLANK16 = '................';
+/** @param {number} startRow @param {string[]} rows @returns {string[]} the rows, with that many blank ones above them */
 const pad = (startRow, rows) => [...Array(startRow).fill(BLANK16), ...rows];
 
 const TORSO = {
@@ -144,7 +150,9 @@ const SEATED_LEGS = [
   '.........OllLO..', '.........OtbbbO.', '.........OOOOOO.',
 ];
 
+/** @param {keyof typeof TORSO} torso @param {keyof typeof LEGS} legs */
 const standing = (torso, legs) => pad(9, [...TORSO[torso], ...LEGS[legs]]);
+/** @param {string[]} arm the rows of the arm, over the head @param {keyof typeof TORSO} torso */
 const armRaised = (arm, torso) => pad(4, [...arm, ...TORSO[torso], ...LEGS.stand]);
 
 const BODIES = {
@@ -191,6 +199,11 @@ export const FRAME = { w: 22, h: 28, bodyX: 3, bodyY: 4, footX: 11 };
 // Looks
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * A material in two colours of the grid: its base and its second tone.
+ * @param {string} a @param {string} b
+ * @returns {[string, string]}
+ */
 const pair = (a, b) => [c3(a), c3(b)];
 const SKINS = [pair('764', '643'), pair('653', '532'), pair('542', '421'), pair('431', '310')];
 const HAIRS = [pair('112', '223'), pair('210', '321'), pair('310', '521'), pair('641', '763'), pair('520', '741'), pair('445', '667'), pair('124', '246'), pair('513', '735'), pair('032', '153')];
@@ -205,8 +218,25 @@ export const NAMES = [
 ];
 
 /**
+ * How an agent looks: the style of its hair and the colours it is made of. A material is a pair of
+ * colours: its base and its shade (see `legendOf` for what a machine makes of them).
+ * @typedef {object} Look
+ * @property {string} name the name it would like to have
+ * @property {keyof typeof HEADS} style
+ * @property {[string, string]} skin
+ * @property {[string, string]} hair
+ * @property {[string, string]} shirt
+ * @property {[string, string]} accent
+ * @property {[string, string]} trousers
+ * @property {string} shoes
+ * @property {boolean} glasses
+ */
+
+/**
  * A stable look for an agent id: the same session always gets the same character.
  * `name` is the name it would like to have; the director gives another one if it is taken.
+ * @param {string} id
+ * @returns {Look}
  */
 export function makeLook(id) {
   const h = hashString(id);
@@ -234,6 +264,8 @@ const EYE_WHITE = c3('677');
  * A look names two colours per material; the third tone is one step lighter (or darker) on the
  * colour grid. With fewer tones the extra roles fall back on the base, and details that are only
  * a change of tone (the white of the eye, the belt) are not there at all.
+ * @param {Look} look
+ * @param {number} tones
  */
 function legendOf(look, tones) {
   const two = tones >= 2;
@@ -268,9 +300,30 @@ const UMBRELLA = [
   '........3........',
 ];
 
-/** machine id -> (agent id -> character): every machine draws its own cast */
+/**
+ * A frame of a character: the sprite of a pose, where its eye is (a blink closes `w` pixels of it, on
+ * two rows) and where its hand is (null in a pose that holds nothing out).
+ * @typedef {Sprite & {eye: {x: number, y: number, w: number}, hand: {x: number, y: number}|null}} Frame
+ */
+
+/**
+ * An agent as a machine draws it.
+ * @typedef {object} Character
+ * @property {Look} look
+ * @property {[string, string]} lids the two rows of a closed eye, in this machine's tones of the skin
+ * @property {Record<string, Frame>} frames by the name of the pose: the names of BODIES
+ * @property {Sprite} sleeping its head lying on its back
+ * @property {Sprite} portrait head and shoulders
+ * @property {Sprite} umbrella what it holds over its head in the rain
+ */
+
+/**
+ * machine id -> (agent id -> character): every machine draws its own cast
+ * @type {Map<string, {characters: Map<string, Character>, bots: Map<string, Record<string, Sprite>>}>}
+ */
 const casts = new Map();
 
+/** @param {Machine} machine */
 function castOf(machine) {
   if (!casts.has(machine.id)) casts.set(machine.id, { characters: new Map(), bots: new Map() });
   return casts.get(machine.id);
@@ -278,9 +331,8 @@ function castOf(machine) {
 
 /**
  * @param {string} id agent id
- * @param {typeof import('./machines.js').MACHINES.sega} machine
- * @returns {{frames: Record<string, {canvas, w, h, eye: {x,y}, hand: {x,y}|null}>, sleeping: {canvas,w,h},
- *            portrait: {canvas,w,h}, umbrella: {canvas,w,h}, look: object}}
+ * @param {Machine} machine
+ * @returns {Character}
  */
 export function characterFor(id, machine) {
   const { characters } = castOf(machine);
@@ -300,6 +352,7 @@ export function characterFor(id, machine) {
   // what a blink closes: the pupil, and the white of the eye where the machine shows one
   const eyeBox = legend.w === legend.s ? { x: EYE.pupilX, w: 1 } : { x: EYE.x, w: 2 };
 
+  /** @type {Record<string, Frame>} */
   const frames = {};
   for (const [name, def] of Object.entries(BODIES)) {
     const body = art(`body:${name}`, def.rows, legend);
@@ -369,6 +422,7 @@ const BOT_BASE = [
   '..020..020..',
 ];
 
+/** @param {Record<number, string>} changes the rows of the robot that differ, by their number */
 const withRows = (changes) => BOT_BASE.map((row, y) => changes[y] || row);
 
 const BOT_FRAMES = {
@@ -384,7 +438,8 @@ const BOT_FRAMES = {
 
 /**
  * @param {[string, string]} accent base and light accent colours (the parent agent's shirt)
- * @param {typeof import('./machines.js').MACHINES.sega} machine
+ * @param {Machine} machine
+ * @returns {Record<string, Sprite>} the frames of the robot, by their names: the names of BOT_FRAMES
  */
 export function botFor(accent, machine) {
   const { bots } = castOf(machine);

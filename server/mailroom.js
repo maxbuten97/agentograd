@@ -27,6 +27,11 @@
 
 const { failureReason } = require('./fetchFailure');
 
+/**
+ * @import { letterboxAt } from './letterbox'
+ * @import { LetterOutcome } from '../types/wire'
+ */
+
 /** The relay holds a request for letters this long at most (relay/post.js); a request that takes much longer has failed. */
 const ASK_TIMEOUT_MS = 45e3;
 const RETRY_MS = 5000;
@@ -52,23 +57,30 @@ const TEXT_MAX = 8000;
  * @param {string} options.server the address of the relay
  * @param {string} options.code the personal code the collector reports with
  * @param {string} options.machine the name of this computer among the person's computers
- * @param {ReturnType<import('./letterbox').letterboxAt>} options.box
- * @param {typeof fetch} [options.fetch]
+ * @param {ReturnType<typeof letterboxAt>} options.box
+ * @param {typeof globalThis.fetch} [options.fetch]
  * @param {() => number} [options.clock]
  * @param {{retryMs?: number, lookMs?: number, waitingAfterMs?: number, keepMs?: number, answerWaitMs?: number}} [options.pace] other waits than the usual ones
  * @param {(line: string) => void} [options.say] where it says that the relay cannot be reached, and that it can again
  */
 function createMailroom({ server, code, machine, box, fetch = globalThis.fetch, clock = Date.now, pace = {}, say = line => console.error(line) }) {
   const timing = { retryMs: RETRY_MS, lookMs: LOOK_MS, waitingAfterMs: WAITING_AFTER_MS, keepMs: KEEP_MS, answerWaitMs: ANSWER_WAIT_MS, ...pace };
-  /** the letters that are in the box and have no outcome yet: id -> { session, at, saidWaiting } */
+  /**
+   * the letters that are in the box and have no outcome yet: id -> { session, at, saidWaiting }
+   * @type {Map<string, {session: string, at: number, saidWaiting: boolean}>}
+   */
   const held = new Map();
-  /** the answers to questions that were put beside them and have no outcome yet: id -> { session, key, at } */
+  /**
+   * the answers to questions that were put beside them and have no outcome yet: id -> { session, key, at }
+   * @type {Map<string, {session: string, key: string, at: number}>}
+   */
   const answering = new Map();
   /**
    * What became of letters, and the relay has not been told yet: { id, outcome, session }. The mark
    * of a letter that was taken stays in the box until the relay has heard of it: if this program is
    * started anew before that, the relay names the letter again, and the mark says it is not to be
    * handed over a second time.
+   * @type {Array<{id: string, outcome: LetterOutcome, session: string|null}>}
    */
   let outcomes = [];
   let running = false;

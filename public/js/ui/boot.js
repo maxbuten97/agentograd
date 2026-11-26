@@ -18,18 +18,32 @@ import { drawText, textWidth, GLYPH_H } from '../gfx/font.js';
 const NAME = 'АГЕНТОГРАД';
 const WHAT = 'ГОРОДОК АГЕНТОВ';
 
+/**
+ * How a machine is switched on: how long that takes, and what its screen shows `t` seconds into it.
+ * @typedef {{seconds: number, paint: (ctx: CanvasRenderingContext2D, width: number, height: number, t: number) => void}} Boot
+ */
+
+/** @param {number} value */
 const clamp = value => Math.min(1, Math.max(0, value));
 
-/** How many times larger than the font the name is written: as large as the screen has room for, four times at most. */
+/**
+ * How many times larger than the font the name is written: as large as the screen has room for, four times at most.
+ * @param {number} width of the screen, in game pixels
+ */
 const nameScale = width => Math.max(1, Math.min(4, Math.floor((width - 16) / textWidth(NAME))));
 
-/** Where the name stands, a little above the middle: its left edge, its top, its width and how large it is written. */
+/**
+ * Where the name stands, a little above the middle: its left edge, its top, its width and how large it is written.
+ * @param {number} width of the screen, in game pixels
+ * @param {number} height
+ */
 function nameBox(width, height) {
   const scale = nameScale(width);
   const w = textWidth(NAME) * scale;
   return { scale, w, x: Math.round((width - w) / 2), y: Math.round(height * 0.42 - (GLYPH_H * scale) / 2) };
 }
 
+/** @type {Boot} */
 const sega = {
   seconds: 2.6,
   /** @param {number} t seconds since the machine was switched on */
@@ -77,6 +91,7 @@ const sega = {
   },
 };
 
+/** @type {Boot} */
 const dendy = {
   seconds: 2.4,
   paint(ctx, width, height, t) {
@@ -99,8 +114,7 @@ const BOOTS = { sega, dendy };
 
 /**
  * How a machine is switched on.
- * @param {typeof import('../gfx/machines.js').MACHINES.sega} machine
- * @returns {{seconds: number, paint: (ctx: CanvasRenderingContext2D, width: number, height: number, t: number) => void}}
- *          how long it takes, and its screen `t` seconds after it was switched on
+ * @param {import('../gfx/machines.js').Machine} machine
+ * @returns {Boot} how long it takes, and its screen `t` seconds after it was switched on
  */
 export const bootOf = machine => BOOTS[machine.id];

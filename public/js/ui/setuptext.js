@@ -3,6 +3,15 @@
  * shows: worked out of what the town tells its page (server/setup.js). Pure text.
  */
 
+/**
+ * What the town tells its page of how this computer is set up (server/setup.js `state`): the answer
+ * to GET /api/setup, and to every change. Said once, for the town and its page, in types/setup.d.ts.
+ * @typedef {import('../../../types/setup.js').SetupState} SetupState
+ * @typedef {import('../../../types/setup.js').SetupTelegram} SetupTelegram the Telegram side of the town
+ * @typedef {import('../../../types/setup.js').SetupSending} SetupSending what the collector of this computer sends, and takes
+ * @typedef {import('../../../types/setup.js').SetupComputer} SetupComputer whom the collector of this computer reports to
+ */
+
 /** How a place the program found by itself was found. */
 const FOUND_BY = { address: 'по интернет-адресу компьютера', zone: 'по часовому поясу' };
 
@@ -14,7 +23,7 @@ const FOUND_BY = { address: 'по интернет-адресу компьюте
  *           plain: it is not set up, or is on its way
  */
 
-/** @returns {Line} whose weather the town has */
+/** @param {SetupState['weather']} weather @returns {Line} whose weather the town has */
 export function weatherLine(weather) {
   if (weather.mode === 'off') return { text: 'Погода выключена: ничего и ни у кого не запрашивается.', tone: 'plain' };
   if (weather.mode === 'none') return { text: 'По часовому поясу этого компьютера город не определить: назовите его.', tone: 'bad' };
@@ -25,14 +34,17 @@ export function weatherLine(weather) {
     : { text: `${weather.place} — ${whose}. Погода пока не получена: open-meteo.com не отвечает.`, tone: 'plain' };
 }
 
-/** A person as the window names them: "Анна (@anna_k)", "@anna_k", "Анна"; nothing when neither is known. */
+/**
+ * A person as the window names them: "Анна (@anna_k)", "@anna_k", "Анна"; nothing when neither is known.
+ * @param {{name: string|null, username: string|null}|null} person
+ */
 function personName(person) {
   if (!person) return '';
   const nick = person.username ? `@${person.username}` : '';
   return person.name ? `${person.name}${nick ? ` (${nick})` : ''}` : nick;
 }
 
-/** What is said of the computer's tie, after what is said of the bot. */
+/** What is said of the computer's tie, after what is said of the bot. @param {SetupComputer|null} computer */
 function computerWords(computer) {
   if (!computer) return 'Компьютер пока не привязан.';
   if (computer.where === 'elsewhere') return `Сборщик этого компьютера отчитывается другому серверу${computer.server ? `: ${computer.server}` : ''}.`;
@@ -44,7 +56,11 @@ function computerWords(computer) {
 /** Where the Telegram side writes what is the matter with it: its journal, from the folder of the program. */
 const JOURNAL = 'в папке программы, data\\keeper\\logs\\tunnel.log';
 
-/** Why the Telegram side does not answer, as far as the keeper tells. */
+/**
+ * Why the Telegram side does not answer, as far as the keeper tells.
+ * @param {Record<string, string>|null} programs
+ * @returns {Line}
+ */
 function silentSide(programs) {
   if (!programs) return { text: 'Токен сохранён, но Telegram-часть не запущена: откройте Агентоград ярлыком или запустите node keeper.js start.', tone: 'bad' };
   switch (programs.tunnel) {
@@ -62,7 +78,7 @@ function silentSide(programs) {
 }
 
 /**
- * @param {object} telegram what the town tells of its Telegram side
+ * @param {SetupTelegram} telegram what the town tells of its Telegram side
  * @param {Record<string, string>|null} programs how the keeper's programs stand; null: no keeper runs them
  * @returns {Line} how the bot of this computer stands, and whose agents it shows
  */
@@ -107,7 +123,7 @@ export function lettersLine(letters) {
 
 /**
  * Which parts of the window are shown, and what its fields are called.
- * @param {object} state what the town tells its page
+ * @param {Pick<SetupState, 'telegram'>} state what the town tells its page
  * @returns {{botForm: boolean, botHow: boolean, tokenHint: string, tokenButton: string, link: string|null,
  *            sending: boolean, untie: boolean, telegramOff: boolean}}
  */
