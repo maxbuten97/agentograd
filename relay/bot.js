@@ -1,0 +1,781 @@
+'use strict';
+
+/**
+ * The Telegram bot of the relay: registers people, hands out the command that connects their
+ * computer, answers a few commands and delivers notifications. It receives updates by long polling,
+ * so the relay needs no address reachable from Telegram for the bot itself.
+ *
+ * It also takes letters: what a person writes to one of their agents. Which agent a letter is for
+ * is never guessed (a letter handed to the wrong agent is an instruction to the wrong project):
+ *   - an answer to a message of the bot goes to the agent that message was about (relay/threads.js);
+ *   - the button «Ответить» under such a message asks for the letter, as an answer to that question;
+ *   - anything else written to the bot is kept for a moment while the person says whom it is for.
+ * The letter goes to the computer the agent is on (relay/post.js), and the person is told what
+ * became of it there. The agent's answer comes as a piece of news of its own (relay/notifier.js).
+ *
+ * And it puts to a person what an agent asks them with variants to choose from, where the agent's
+ * computer holds such questions for Telegram: a message for each thing asked, a button for each
+ * variant. What they choose goes to that computer the way a letter does, as the answer to that very
+ * question (relay/asks.js keeps what is open; the window of the session shows the same question, and
+ * the first answer is the answer).
+ *
+ * Whatever the bot says to a person — news, or an answer to what they wrote or pressed — goes
+ * through one queue for each chat (relay/outbox.js): Telegram that cannot be reached for a while
+ * delays a message, and does not lose it.
+ */
+
+const { failureReason } = require('../server/fetchFailure');
+const { pairingCommands } = require('./pairing');
+const { createOutbox } = require('./outbox');
+const { namesOf } = require('./names');
+const { createAsks, choose, toggle, settle, own, complete, OWN_MAX } = require('./asks');
+const { logTime, span } = require('./log');
+
+const POLL_SECONDS = 30;
+/** As much of a text as goes into one message: Telegram takes 4096 characters, counted after its own reading of them. */
+const PART_MAX = 3800;
+/** The longest letter a person may write to an agent. */
+const LETTER_MAX = 3500;
+/** What a button carries may be this many bytes long. */
+const BUTTON_DATA_MAX = 64;
+/** A letter that was written without saying whom it is for waits this long for the person to say. */
+const DRAFT_MS = 10 * 60e3;
+/** So many agents are offered to choose from at once. */
+const CHOICE_MAX = 8;
+
+/** How the bot paces its asking for new messages. */
+const PACE = {
+  /** the wait after a failed request for new messages; it doubles with every further failure, up to… */
+  pollRetryMs: 1000,
+  pollRetryMaxMs: 30000,
+};
+
+const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * A text as the messages it takes to send it: cut between paragraphs where it can be, between lines
+ * or words where it cannot, and in the middle of a word only when there is no other place.
+ * @param {string} text
+ * @param {number} [max] the longest a part may be
+ * @returns {string[]} at least one part
+ */
+function partsOf(text, max = PART_MAX) {
+  const parts = [];
+  let rest = text;
+  while (rest.length > max) {
+    // The last gap of the best kind that leaves the part at least half full: a gap of a better kind
+    // is worth a shorter part, but not that short a one. Failing that, the last gap of any kind:
+    // a short part is better than a word cut in two.
+    let cut = -1;
+    for (const gap of ['\n\n', '\n', ' ']) {
+      cut = rest.lastIndexOf(gap, max);
+      if (cut >= max / 2) break;
+      cut = -1;
+    }
+    if (cut < 0) cut = Math.max(rest.lastIndexOf('\n', max), rest.lastIndexOf(' ', max));
+    if (cut <= 0) {
+      // (a word longer than a message: cut where it must be, but never between the two halves of one character)
+      cut = /[\uD800-\uDBFF]/.test(rest[max - 1]) ? max - 1 : max;
+    }
+    parts.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest || !parts.length) parts.push(rest);
+  return parts;
+}
+
+/** What the person is told of a letter, by what became of it (relay/post.js). */
+const OUTCOME = {
+  taken: name => `✉️ ${name}: сообщение получено.`,
+  waiting: name => `⏳ ${name} сейчас занят: получит сообщение, как только закончит ход.`,
+  nobody: name => `⚠️ ${name}: сообщение не передано — его сессия закрыта. Откройте её на компьютере и напишите ещё раз.`,
+  expired: name => `⚠️ ${name}: сообщение не передано — агент не освободился за час.`,
+  lost: name => `⚠️ ${name}: сообщение не передано — компьютер перестал отвечать.`,
+};
+
+/** What the person is told of an answer to an agent's question, by what became of it on the agent's computer. */
+const ANSWERED = {
+  taken: (name, said) => `✉️ ${name}: ответ передан — ${said}`,
+  nobody: name => `⚠️ ${name}: ответ не понадобился — на этот вопрос уже ответили в окне сессии, или сессия закрыта.`,
+  lost: name => `⚠️ ${name}: ответ не передан — компьютер перестал отвечать.`,
+};
+/** As much of a variant's name as a button says, and of its meaning as the message under which the buttons are. */
+const BUTTON_TEXT_MAX = 60;
+const MEANING_MAX = 240;
+
+/** Where letters are turned on, in words for the person. */
+const TURN_ON = 'Они включаются на компьютере, в настройках городка: шестерёнка → Telegram → «Сообщения агентам».';
+
+/**
+ * Calls the Bot API.
+ * @returns {(method: string, params?: object, timeoutMs?: number) => Promise<any>} resolves with `result`.
+ *          When Telegram says no, rejects with an Error carrying `code` (HTTP-like error code) and
+ *          `retryAfter` (seconds). When no answer came at all (the network failed, the time ran out),
+ *          rejects with an Error that has no `code`.
+ */
+function telegramApi(token) {
+  return async function call(method, params = {}, timeoutMs = 15000) {
+    let response;
+    let answer;
+    try {
+      response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(params),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      answer = await response.json();
+    } catch (err) {
+      throw new Error(`${method}: ${failureReason(err)}`);
+    }
+    if (answer.ok) return answer.result;
+    const error = new Error(`${method}: ${answer.description || response.status}`);
+    error.code = answer.error_code;
+    error.retryAfter = answer.parameters ? answer.parameters.retry_after : undefined;
+    throw error;
+  };
+}
+
+/**
+ * @param {object} deps
+ * @param {ReturnType<typeof telegramApi>} deps.api
+ * @param {object} deps.config relay configuration
+ * @param {import('./store').Store} deps.store
+ * @param {ReturnType<import('./codes').createCodes>} deps.codes
+ * @param {import('./hub').Hub} deps.hub
+ * @param {(userId: string) => 'ok'|'closed'|'full'} deps.admit whether this person may use the relay
+ * @param {(userId: string) => void} deps.forget removes everything known about a person
+ * @param {(fact: object, helpers: object[], now: number) => string} deps.statusOf one line about an agent
+ * @param {(day: object|null, agents: object[], now: number) => object|null} deps.dayLines the totals of a day in words (relay/status.js)
+ * @param {ReturnType<import('./local').createLocal>|null} [deps.local] the tie to the computer this relay runs
+ *        on (relay/local.js), where there is one: Start with its word makes the sender the person of that computer
+ * @param {ReturnType<import('./post').createPost>|null} [deps.post] where letters to agents go (relay/post.js);
+ *        without it the bot takes no letters
+ * @param {import('./threads').Threads|null} [deps.threads] which message of the bot was about which agent
+ * @param {object} [deps.pace] other waits than the usual ones: of the asking for messages (PACE), and of the
+ *        sending of notifications (relay/outbox.js)
+ */
+function createBot({ api, config, store, codes, hub, admit, forget, statusOf, dayLines, local = null, post = null, threads = null, pace }) {
+  const timing = { ...PACE, ...pace };
+  let stopped = false;
+  let state = 'starting';
+  let username = null;
+  /** userId -> { text, at }: a letter the person wrote without saying whom it is for */
+  const drafts = new Map();
+  /** whether this bot takes letters to agents: it needs a post to hand them to, and a memory of what its messages were about */
+  const mailing = Boolean(post && threads);
+  /** the questions of agents that are put to people and not answered yet */
+  const asks = createAsks();
+
+  const openButton = config.miniAppReady
+    ? { inline_keyboard: [[{ text: '🏙 Открыть городок', web_app: { url: config.publicUrl } }]] }
+    : undefined;
+
+  const pairing = userId => pairingCommands(config.publicUrl, codes.issue(userId, store.get(userId).generation));
+
+  function pairingText(userId) {
+    const commands = pairing(userId);
+    return [
+      '<b>Как подключить компьютер</b>',
+      '',
+      '1. На компьютере, где работает Claude Code, нужен Node.js 20 или новее.',
+      '2. Выполните там в терминале одну команду.',
+      '',
+      'Windows (PowerShell):',
+      `<pre>${escapeHtml(commands.windows)}</pre>`,
+      'macOS и Linux:',
+      `<pre>${escapeHtml(commands.unix)}</pre>`,
+      '3. Не закрывайте окно терминала: пока команда работает, городок видит ваших агентов.',
+      '',
+      '<b>Что уходит с компьютера:</b> чем занят агент и названия проектов, файлов и инструментов. Тексты команд и запросов не отправляются; заголовок сессии — только когда в одном проекте их открыто несколько: по нему я говорю, о какой из них речь.',
+      'Ещё сборщик присылает сюда погоду вашего города, без самого города. Город он определяет сам: по интернет-адресу компьютера (спрашивает ipwho.is), а за VPN — по часовому поясу; погоду спрашивает у open-meteo.com. Свой город: <code>--city Город</code>, без погоды: <code>--no-city</code>. Показывать название города в городке: <code>--show-city</code> (тогда присылается и оно).',
+      'Добавьте к команде <code>--detail none</code>, чтобы не отправлять никаких названий, или <code>--detail full</code>, чтобы видеть всё, как в локальном городке.',
+      'Чтобы я присылал не только «ход закончен», но и выжимку отчёта агента — что сделано, — добавьте <code>--digest</code> (тогда сюда приходит и этот текст).',
+      '',
+      'Код в команде личный: по нему данные попадают именно в ваш городок. /newcode — заменить код, /stop — удалить всё.',
+    ].join('\n');
+  }
+
+  /**
+   * One attempt to send a message. It is what the queue sends through (see `say`), and what
+   * `sendPairing` uses, which has to know at once whether Telegram took the message.
+   */
+  const send = (chatId, html, extra = {}) => api('sendMessage', {
+    chat_id: chatId,
+    text: html,
+    parse_mode: 'HTML',
+    link_preview_options: { is_disabled: true },
+    ...extra,
+  });
+
+  /** Whether the bot may write to a person, and they want it to. */
+  const wantsNews = userId => {
+    const user = store.get(userId);
+    return Boolean(user && user.notify && user.started);
+  };
+
+  const fits = data => Buffer.byteLength(data) <= BUTTON_DATA_MAX;
+
+  /** The buttons under a piece of news: to answer the agent it is about, where it takes letters, and to open the town. */
+  function buttonsOf(news) {
+    const rows = [];
+    if (mailing && news.reply && news.agent && fits(`re:${news.agent}`)) rows.push([{ text: '✍ Ответить', callback_data: `re:${news.agent}` }]);
+    if (openButton) rows.push(...openButton.inline_keyboard);
+    return rows.length ? { inline_keyboard: rows } : undefined;
+  }
+
+  /**
+   * Everything the bot says to people is queued here (relay/outbox.js). A message is
+   * { html, extra, agent, direct }: `extra` is what else it carries (its buttons), `agent` the agent
+   * it is about, and `direct` says that it answers what the person did themself.
+   */
+  const outbox = createOutbox({
+    async deliver(userId, message) {
+      // (a part of a question that was answered elsewhere while this waited to be sent is not shown any more)
+      if (message.ask && !asks.isOpen(message.ask.ask)) return;
+      const sent = await send(userId, message.html, message.extra);
+      // (whoever answers a message about an agent is answering that agent)
+      if (threads && message.agent && sent) threads.note(userId, sent.message_id, message.agent);
+      // (and whoever answers a message that shows a part of a question is answering that part —
+      // unless the question was closed while the message was on its way: then its buttons go at once)
+      if (message.ask && sent) {
+        if (asks.isOpen(message.ask.ask)) asks.shown(message.ask.ask, sent.message_id, message.ask.item);
+        else unbutton(userId, sent.message_id);
+      }
+    },
+    wanted: wantsNews,
+    // the person blocked the bot or never started it: nothing is written until they send /start again
+    blocked: userId => store.update(userId, { started: false }),
+    pace,
+  });
+
+  /**
+   * Says something to a person in answer to what they wrote or pressed. It is queued, not awaited:
+   * a chat Telegram cannot be reached for must not hold up the messages of everybody else.
+   * @param {string} userId
+   * @param {string} html
+   * @param {object} [extra] what else the message carries: its buttons
+   * @param {string|null} [agent] the agent the message is about
+   */
+  const say = (userId, html, extra = {}, agent = null) => outbox.push(userId, { html, extra, agent, direct: true });
+
+  function statusText(userId, now) {
+    const { agents, collector } = hub.view(userId, now);
+    if (!collector.seenAt) return 'Компьютер ещё не подключён. Команда для подключения: /code';
+    const mains = agents.filter(agent => agent.role === 'main');
+    const lines = [collector.online ? 'Компьютер на связи.' : 'Компьютер сейчас не на связи: показываю последнее, что известно.'];
+    if (!mains.length) lines.push('Недавних сессий Claude Code нет.');
+    const names = namesOf(agents);
+    for (const fact of mains) {
+      const helpers = agents.filter(agent => agent.role === 'sub' && agent.parentId === fact.id);
+      lines.push(`• <b>${escapeHtml(names.of(fact))}</b> — ${escapeHtml(statusOf(fact, helpers, now))}`);
+    }
+    return lines.join('\n');
+  }
+
+  function todayText(userId, now) {
+    const { agents, day, collector } = hub.view(userId, now);
+    if (!collector.seenAt) return 'Компьютер ещё не подключён. Команда для подключения: /code';
+    const lines = dayLines(day, agents, now);
+    if (!lines) return 'Сегодня агенты ещё не работали.';
+    // (a session of the day that is in the town still is called as everywhere else; one that has left it, by its project)
+    const names = namesOf(agents);
+    return [
+      `<b>Итоги дня, ${escapeHtml(lines.date)}</b>`,
+      `Всего — ${escapeHtml(lines.total)}.`,
+      '',
+      ...lines.rows.map(row => `• <b>${escapeHtml(names.of(row))}</b>${row.running ? ' (ход идёт)' : ''} — ${escapeHtml(row.line)}`),
+      ...(lines.unlisted ? [`…и ещё сессий: ${lines.unlisted} (они вошли в «всего»).`] : []),
+    ].join('\n');
+  }
+
+  const HELP = [
+    '/code — команда для подключения компьютера',
+    '/status — чем сейчас заняты агенты',
+    '/today — итоги дня: ходы, действия, файлы, ошибки',
+    ...(mailing ? ['/agents — написать агенту'] : []),
+    '/notify — включить или выключить уведомления',
+    '/newcode — заменить личный код',
+    '/stop — удалить мои данные и отключиться',
+    ...(mailing ? ['', 'Агенту можно написать и проще: ответьте на моё сообщение о нём или нажмите под ним «Ответить».'] : []),
+  ].join('\n');
+
+  // ---- letters to agents ------------------------------------------------------------------------
+
+  /** What an agent of a person is called now: by all of their agents, as in every message about it (relay/names.js). */
+  const nameOf = (userId, fact, now) => namesOf(hub.view(userId, now).agents).of(fact);
+
+  /** The agents of a person that a letter would reach now. */
+  function reachable(userId, now) {
+    return hub.view(userId, now).agents.filter(fact => {
+      if (fact.role !== 'main' || !fact.takesLetters || !fits(`re:${fact.id}`)) return false;
+      const where = hub.computerOf(userId, fact.id, now);
+      return Boolean(where && where.online && where.letters);
+    }).slice(0, CHOICE_MAX);
+  }
+
+  /** Why there is nobody to write to, in words for the person. */
+  function whyNobody(userId, now) {
+    const { collector } = hub.view(userId, now);
+    if (!collector.seenAt) return 'Компьютер ещё не подключён. Команда для подключения: /code';
+    if (!collector.online) return 'Компьютер сейчас не на связи: написать агентам нельзя.';
+    if (!hub.takesLetters(userId, now)) return `Сообщения агентам не включены. ${TURN_ON}`;
+    return 'Сейчас написать некому: нет открытых сессий, которые принимают сообщения. Сессия, открытая до того, как сообщения были включены, начинает принимать их, когда закончит очередной ход.';
+  }
+
+  /**
+   * The agents to choose from, a button each: `kind` says what choosing one means (see `pressed`).
+   * A button says the name the messages about that agent say: sessions of one project are told apart there.
+   */
+  function choiceOf(userId, facts, kind, now) {
+    const names = namesOf(hub.view(userId, now).agents);
+    return { inline_keyboard: facts.map(fact => [{ text: names.of(fact), callback_data: `${kind}:${fact.id}` }]) };
+  }
+
+  // ---- questions of agents -----------------------------------------------------------------------
+
+  const cut = (words, max) => (words.length > max ? `${words.slice(0, max - 1).trimEnd()}…` : words);
+
+  /**
+   * A part of a question as a message: who asks, what, and what each variant means. Where it would
+   * not go into one message, the meanings are left out: the buttons name the variants all the same.
+   * @param {import('./asks').Ask} ask
+   * @param {number} item which of the things asked
+   */
+  function askHtml(ask, item) {
+    const part = ask.items[item];
+    const which = ask.items.length > 1 ? ` (${item + 1} из ${ask.items.length})` : '';
+    const lines = meanings => [
+      `❓ <b>${escapeHtml(ask.name)}</b> спрашивает${which}${part.header ? `: <b>${escapeHtml(part.header)}</b>` : ''}`,
+      escapeHtml(part.question),
+      '',
+      ...part.options.map(option => `• <b>${escapeHtml(option.label)}</b>${meanings && option.description ? ` — ${escapeHtml(cut(option.description, MEANING_MAX))}` : ''}`),
+      ...(part.multiSelect ? ['', 'Можно выбрать несколько: отметьте нужные и нажмите «Готово».'] : []),
+    ].join('\n');
+    const whole = lines(true);
+    return whole.length <= PART_MAX ? whole : lines(false);
+  }
+
+  /** The buttons under it: one for each variant, and one for an answer in the person's own words. */
+  function askButtons(ask, item) {
+    const part = ask.items[item];
+    const rows = part.options.map((option, index) => [part.multiSelect
+      ? { text: `${ask.picked[item].has(index) ? '☑' : '☐'} ${cut(option.label, BUTTON_TEXT_MAX)}`, callback_data: `qm:${ask.short}:${item}:${index}` }
+      : { text: cut(option.label, BUTTON_TEXT_MAX), callback_data: `qa:${ask.short}:${item}:${index}` }]);
+    if (part.multiSelect) rows.push([{ text: '✅ Готово', callback_data: `qd:${ask.short}:${item}` }]);
+    rows.push([{ text: '✍ Свой ответ', callback_data: `qo:${ask.short}:${item}` }]);
+    return { inline_keyboard: rows };
+  }
+
+  /** The buttons under a message are taken away. (One that never had any is refused by Telegram: no matter.) */
+  const unbutton = (userId, messageId) => api('editMessageReplyMarkup', { chat_id: userId, message_id: messageId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+
+  /** The buttons of a part that has its answer are taken away: it is not to be answered twice. */
+  function withoutButtons(userId, ask, item) {
+    for (const [messageId, shown] of ask.messages) if (shown === item) unbutton(userId, messageId);
+  }
+
+  /** A question is not to be answered here any more: nothing of it is open, and none of its buttons stays. */
+  function closeAsk(userId, ask) {
+    for (let part = 0; part < ask.items.length; part++) withoutButtons(userId, ask, part);
+    asks.close(ask);
+  }
+
+  /**
+   * A part of a question has got its answer. When all of them have, the answers go to the computer
+   * the agent is on, the way a letter does; the person is told what became of them there (see `settled`).
+   */
+  function answered(userId, ask, item) {
+    if (!complete(ask)) {
+      withoutButtons(userId, ask, item);
+      const left = ask.answers.filter(answer => answer === null).length;
+      say(userId, `Принято: «${escapeHtml(cut(ask.answers[item], 200))}». Осталось ответить на ${left === 1 ? 'один вопрос' : `вопросов: ${left}`}.`, {}, ask.agent);
+      return;
+    }
+    const now = Date.now();
+    const where = hub.computerOf(userId, ask.agent, now);
+    const held = where ? where.fact.question : null;
+    let refusal = null;
+    if (!where) refusal = 'Этой сессии уже нет в городке: ответ не передан.';
+    else if (!where.online) refusal = `Компьютер, на котором работает ${ask.name}, не на связи: ответ не передан.`;
+    else if (!held || held.key !== ask.key) refusal = ANSWERED.nobody(ask.name);
+    else if (!post.send(userId, where.machine, { agent: ask.agent, name: ask.name, text: ask.answers.map(answer => `«${cut(answer, 300)}»`).join(', '), question: { key: ask.key, answers: ask.answers } })) {
+      // (nothing is closed: the same button can be pressed again in a moment)
+      say(userId, 'Подождите: предыдущие сообщения ещё не переданы. Нажмите ещё раз чуть позже.', {}, ask.agent);
+      return;
+    }
+    closeAsk(userId, ask);
+    if (refusal) say(userId, escapeHtml(refusal), {}, ask.agent);
+  }
+
+  /** A button of a question was pressed: a variant is chosen, marked, the marking is done, or the person will answer in words. */
+  function pressedAsk(userId, query, [, what, short, itemText, optionText]) {
+    const ask = asks.of(userId, short);
+    if (!ask) {
+      // (buttons of a question this bot does not remember: it was started anew since, or the question is long over)
+      if (query.message) unbutton(userId, query.message.message_id);
+      say(userId, 'Этот вопрос уже не ждёт ответа.');
+      return;
+    }
+    const item = Number(itemText);
+    const option = Number(optionText);
+    const part = ask.items[item];
+    if (!part) return;
+    if (what === 'a') {
+      if (choose(ask, item, option)) answered(userId, ask, item);
+    } else if (what === 'm') {
+      // (the marks are shown on the buttons themselves: the message is given its buttons anew)
+      if (toggle(ask, item, option) && query.message) api('editMessageReplyMarkup', { chat_id: userId, message_id: query.message.message_id, reply_markup: askButtons(ask, item) }).catch(() => {});
+    } else if (what === 'd') {
+      if (settle(ask, item)) answered(userId, ask, item);
+      else if (part.multiSelect) say(userId, 'Отметьте хотя бы один вариант или напишите свой ответ.', {}, ask.agent);
+    } else {
+      // the person will write the answer themself: what they answer to this message is it
+      outbox.push(userId, {
+        html: `Напишите свой ответ на вопрос «${escapeHtml(cut(part.question, 200))}» ответом на это сообщение.`,
+        extra: { reply_markup: { force_reply: true, input_field_placeholder: 'Ваш ответ' } },
+        agent: ask.agent, direct: true, ask: { ask, item },
+      });
+    }
+  }
+
+  // ---- letters to agents (what a person writes) --------------------------------------------------
+
+  /**
+   * Hands a letter of a person to the post, for an agent. When it cannot be handed over, the person
+   * is told why, at once; when it can, they are told what became of it (see `settled`).
+   */
+  function mail(userId, agentId, text) {
+    const now = Date.now();
+    const where = hub.computerOf(userId, agentId, now);
+    const name = where ? nameOf(userId, where.fact, now) : null;
+    let refusal = null;
+    if (!where) refusal = 'Этой сессии уже нет в городке: сообщение не передано.';
+    else if (!where.online) refusal = `Компьютер, на котором работает ${name}, не на связи: сообщение не передано.`;
+    else if (!where.letters) refusal = `На том компьютере сообщения агентам не включены. ${TURN_ON}`;
+    else if (!where.fact.takesLetters) refusal = `${name} сейчас не принимает сообщения: его сессия закрыта или ещё не закончила ни одного хода с тех пор, как сообщения включили. Напишите ей на компьютере или откройте её заново.`;
+    else if (text.length > LETTER_MAX) refusal = `Слишком длинно: агенту можно передать до ${LETTER_MAX} знаков за раз.`;
+    else if (!post.send(userId, where.machine, { agent: agentId, name, text })) refusal = 'Подождите: предыдущие сообщения ещё не переданы.';
+    if (refusal) say(userId, escapeHtml(refusal), {}, where ? agentId : null);
+  }
+
+  /** The person wrote something that is no command: a letter to one of their agents. */
+  function written(userId, message) {
+    const text = message.text.trim();
+    const replied = message.reply_to_message;
+    // An answer to a message that shows a part of an open question is the answer to that part, in
+    // the person's own words: the agent that asks is in the middle of its turn, and takes no letter.
+    const part = replied ? asks.byMessage(userId, replied.message_id) : null;
+    if (part) {
+      if (own(part.ask, part.item, text)) answered(userId, part.ask, part.item);
+      else say(userId, `Слишком длинно: ответ на вопрос может быть до ${OWN_MAX} знаков.`, {}, part.ask.agent);
+      return;
+    }
+    const agent = replied ? threads.agentOf(userId, replied.message_id) : null;
+    if (agent) return mail(userId, agent, text);
+    const now = Date.now();
+    const agents = reachable(userId, now);
+    if (!agents.length) return say(userId, escapeHtml(whyNobody(userId, now)));
+    drafts.set(userId, { text, at: now });
+    return say(userId, replied ? 'Не помню, о каком агенте было то сообщение. Кому передать ваше?' : 'Кому передать это сообщение?', { reply_markup: choiceOf(userId, agents, 'to', now) });
+  }
+
+  /**
+   * A button was pressed. `re:<agent>`: the person wants to write to that agent — they are asked for
+   * the letter, and their answer to the question is it. `to:<agent>`: the letter they have just
+   * written is for that agent.
+   */
+  function pressed(query) {
+    const userId = String(query.from.id);
+    const data = typeof query.data === 'string' ? query.data : '';
+    const [, kind, agentId] = /^(re|to):(.+)$/s.exec(data) || [];
+    // (a button of a question: `qa` a variant, `qm` a variant marked, `qd` the marking done, `qo` an answer in words)
+    const ofAsk = /^q([amdo]):([A-Za-z0-9_-]{4,16}):(\d)(?::(\d))?$/.exec(data);
+    if (mailing && ofAsk) {
+      pressedAsk(userId, query, ofAsk);
+    } else if (mailing && kind === 'to') {
+      const draft = drafts.get(userId);
+      drafts.delete(userId);
+      if (draft && Date.now() - draft.at <= DRAFT_MS) mail(userId, agentId, draft.text);
+      else say(userId, 'Этого сообщения я уже не помню: напишите его ещё раз.');
+    } else if (mailing && kind === 're') {
+      const now = Date.now();
+      const where = hub.computerOf(userId, agentId, now);
+      if (!where) say(userId, 'Этой сессии уже нет в городке.');
+      else {
+        say(userId, `Напишите сообщение для <b>${escapeHtml(nameOf(userId, where.fact, now))}</b> ответом на это.`, {
+          reply_markup: { force_reply: true, input_field_placeholder: 'Сообщение агенту' },
+        }, agentId);
+      }
+    }
+    // The button stops showing that it waits. Nothing is said through it: what Telegram shows in
+    // answer to a press cannot be said later, so a press made while Telegram cannot be reached
+    // would get no answer at all. What there is to say goes as a message, like everything else.
+    api('answerCallbackQuery', { callback_query_id: query.id }).catch(() => {});
+  }
+
+  const ABOUT = '<b>Агентоград</b> — пиксельный городок, в котором видно, чем заняты ваши агенты Claude Code: кто пишет код, кто ждёт ответа, а кто уже ушёл домой спать.';
+  const HOW_TO_OPEN = config.miniAppReady ? 'Городок открывается кнопкой под этим сообщением.' : 'Сейчас сервер запущен без публичного адреса: работают команды и уведомления, а кнопки городка пока нет.';
+
+  /**
+   * @param {string} userId in a private chat the chat id is the user id
+   * @param {{word: string, from: object}} said what else the message held: the word after the command, and who sent it
+   */
+  const commands = {
+    '/start'(userId, { word, from }) {
+      store.update(userId, { started: true });
+      // Start by the link the settings of the local town offer: the sender is the person of the computer this
+      // relay runs on. Its collector is given their code by the program that set the computer up.
+      if (local && word && local.claim(word, from)) {
+        say(userId, [
+          ABOUT,
+          '',
+          '<b>Этот компьютер теперь ваш:</b> его сборщик подключается сам, через несколько секунд это будет видно в настройках городка.',
+          HOW_TO_OPEN,
+          '',
+          '/help — что я умею. Другой компьютер подключается командой из /code.',
+        ].join('\n'), { reply_markup: openButton });
+        return;
+      }
+      say(userId, [ABOUT, HOW_TO_OPEN, '', pairingText(userId)].join('\n'), { reply_markup: openButton });
+    },
+    '/code'(userId) {
+      say(userId, pairingText(userId), { reply_markup: openButton });
+    },
+    '/newcode'(userId) {
+      store.update(userId, { generation: store.get(userId).generation + 1 });
+      say(userId, `Код заменён: запущенные со старым кодом сборщики остановятся.\n\n${pairingText(userId)}`);
+    },
+    '/status'(userId) {
+      say(userId, statusText(userId, Date.now()), { reply_markup: openButton });
+    },
+    '/today'(userId) {
+      say(userId, todayText(userId, Date.now()), { reply_markup: openButton });
+    },
+    '/agents'(userId) {
+      const now = Date.now();
+      const agents = mailing ? reachable(userId, now) : [];
+      if (!mailing) say(userId, HELP);
+      else if (!agents.length) say(userId, escapeHtml(whyNobody(userId, now)));
+      else say(userId, 'Кому написать?', { reply_markup: choiceOf(userId, agents, 're', now) });
+    },
+    '/notify'(userId) {
+      const notify = !store.get(userId).notify;
+      store.update(userId, { notify });
+      hub.publish(userId, Date.now());
+      say(userId, notify
+        ? 'Уведомления включены: напишу, когда агент ждёт вашего ответа, закончил ход или упёрся в лимит Claude.'
+        : 'Уведомления выключены.');
+    },
+    '/stop'(userId) {
+      forget(userId);
+      say(userId, 'Готово: ваши данные и код удалены, сборщики отключены. Чтобы вернуться, отправьте /start.');
+    },
+    '/help'(userId) {
+      say(userId, HELP);
+    },
+  };
+
+  /**
+   * Handles one update from Telegram: a message or a pressed button, in a private chat. What begins
+   * with a slash is a command; anything else is a letter to an agent, where the bot takes letters.
+   * @returns {Promise<void>} resolves when the update is dealt with; what the bot has to say in
+   *          answer is queued by then, and goes out in its own time (see `idle`)
+   */
+  async function handle(update) {
+    const query = update.callback_query;
+    const message = query ? query.message : update.message;
+    const from = query ? query.from : message && message.from;
+    if (!message || !from || !message.chat || message.chat.type !== 'private') return;
+    const userId = String(from.id);
+
+    const admission = admit(userId);
+    if (admission !== 'ok') {
+      say(userId, admission === 'closed'
+        ? 'Этот бот закрытый: его владелец пускает только своих.'
+        : 'Свободных мест пока нет: в городке слишком много жителей. Попробуйте позже.');
+      return;
+    }
+    store.ensure(userId, Date.now());
+    if (query) {
+      pressed(query);
+      return;
+    }
+    if (typeof message.text !== 'string') {
+      // (a picture or a voice in answer to a message about an agent: said, so that it is not thought delivered)
+      const meant = mailing && message.reply_to_message && threads.agentOf(userId, message.reply_to_message.message_id);
+      if (meant) say(userId, 'Агентам можно писать только текстом.');
+      return;
+    }
+    // ("/start word": what a link to the bot carries comes as the word after the command)
+    const [first, word = ''] = message.text.trim().split(/\s+/);
+    const command = first.replace(/@\w+$/, '').toLowerCase();
+    if (mailing && !command.startsWith('/')) {
+      written(userId, message);
+      return;
+    }
+    const action = Object.prototype.hasOwnProperty.call(commands, command) ? commands[command] : commands['/help'];
+    action(userId, { word, from: message.from });
+  }
+
+  async function poll() {
+    let offset = 0;
+    let pause = timing.pollRetryMs;
+    /** since when Telegram has not answered, or null while it does: the log tells when a break began and ended, not every retry */
+    let lostAt = null;
+    while (!stopped) {
+      try {
+        const updates = await api('getUpdates', { offset, timeout: POLL_SECONDS, allowed_updates: ['message', 'callback_query'] }, (POLL_SECONDS + 10) * 1000);
+        if (lostAt !== null) {
+          console.log(`[бот] ${logTime()} снова получаю сообщения из Telegram, перерыв ${span(Date.now() - lostAt)}.`);
+          lostAt = null;
+        }
+        state = 'polling';
+        pause = timing.pollRetryMs;
+        for (const update of updates) {
+          offset = update.update_id + 1;
+          // one message that cannot be answered must not stop the bot for everybody else
+          await handle(update).catch(err => console.error('[бот] не удалось обработать сообщение:', err.message));
+        }
+      } catch (err) {
+        if (stopped) return;
+        if (err.code === 401) {
+          state = 'bad-token';
+          console.error('[бот] Telegram не принял токен: проверьте TELEGRAM_BOT_TOKEN. Бот остановлен, остальное работает.');
+          return;
+        }
+        state = 'retrying';
+        if (lostAt === null) {
+          lostAt = Date.now();
+          console.error(err.code === 409
+            ? `[бот] ${logTime()} сообщения из Telegram уже забирает кто-то ещё: второй экземпляр сервера или вебхук у этого бота. Повторяю.`
+            : `[бот] ${logTime()} нет связи с Telegram (${err.message}). Повторяю, пока не вернётся.`);
+        }
+        await sleep(err.retryAfter ? err.retryAfter * 1000 : pause);
+        pause = Math.min(pause * 2, timing.pollRetryMaxMs);
+      }
+    }
+  }
+
+  /** Introduces the bot to Telegram: learns its name, and sets its commands and its menu button. */
+  async function introduce() {
+    const me = await api('getMe');
+    username = me.username;
+    await api('setMyCommands', {
+      commands: [
+        { command: 'start', description: 'Начать и подключить компьютер' },
+        { command: 'status', description: 'Чем сейчас заняты агенты' },
+        { command: 'today', description: 'Итоги дня' },
+        ...(mailing ? [{ command: 'agents', description: 'Написать агенту' }] : []),
+        { command: 'code', description: 'Команда для подключения компьютера' },
+        { command: 'notify', description: 'Включить или выключить уведомления' },
+        { command: 'newcode', description: 'Заменить личный код' },
+        { command: 'stop', description: 'Удалить мои данные' },
+      ],
+    });
+    // The button beside the message field: the town when it has a public address, the command list otherwise.
+    await api('setChatMenuButton', {
+      menu_button: config.miniAppReady ? { type: 'web_app', text: 'Городок', web_app: { url: config.publicUrl } } : { type: 'commands' },
+    });
+    return me;
+  }
+
+  return {
+    /**
+     * Introduces the bot to Telegram and starts receiving messages. A Telegram that cannot be reached
+     * (the network is not up yet, the service is slow) is tried again until it can: said once. A token
+     * Telegram does not know is not tried again.
+     * @returns {Promise<object>} the bot as Telegram names it; rejects when Telegram refuses the token
+     */
+    async start() {
+      let pause = timing.pollRetryMs;
+      for (;;) {
+        try {
+          const me = await introduce();
+          if (state === 'retrying') console.log(`[бот] ${logTime()} Telegram ответил.`);
+          state = 'polling'; // Telegram has just accepted the token three times
+          poll();
+          return me;
+        } catch (err) {
+          // (401: a token Telegram does not know; 404: one that is no token at all)
+          if (err.code === 401 || err.code === 404) {
+            state = 'bad-token';
+            throw err;
+          }
+          if (stopped) throw err;
+          if (state !== 'retrying') console.error(`[бот] ${logTime()} не удалось начать работу с Telegram (${err.message}). Повторяю, пока не получится.`);
+          state = 'retrying';
+          await sleep(err.retryAfter ? err.retryAfter * 1000 : pause);
+          pause = Math.min(pause * 2, timing.pollRetryMaxMs);
+        }
+      }
+    },
+
+    stop() {
+      stopped = true;
+      outbox.stop();
+    },
+
+    /**
+     * Queues a piece of news (relay/notifier.js) for a person: a notification for one who has
+     * notifications on and has started the bot, an answer to their own letter for whoever wrote it.
+     * A text too long for one message goes as several.
+     */
+    notify(userId, news) {
+      // A question that was put to the person is held no more on its computer (it was answered in the
+      // window of the session, or the turn was stopped): its buttons go, without a word.
+      if (news.askOver) {
+        const ask = news.agent ? asks.held(userId, news.agent, news.askOver) : null;
+        if (ask) closeAsk(userId, ask);
+        return;
+      }
+      // An agent asks, and its computer holds the question for Telegram: put to the person with a
+      // button for each variant, a message for each thing asked.
+      if (mailing && news.ask && news.agent) {
+        const ask = asks.put(userId, { agent: news.agent, key: news.ask.key, name: news.ask.name, items: news.ask.items });
+        ask.items.forEach((part, item) => outbox.push(userId, {
+          html: askHtml(ask, item), extra: { reply_markup: askButtons(ask, item) }, agent: news.agent, direct: news.direct === true, ask: { ask, item },
+        }));
+        return;
+      }
+      const parts = partsOf(news.text);
+      parts.forEach((text, index) => outbox.push(userId, {
+        html: escapeHtml(text),
+        // (of a text that takes several messages, the buttons go under the last)
+        extra: { reply_markup: index < parts.length - 1 ? undefined : buttonsOf(news) },
+        agent: news.agent || null,
+        direct: news.direct === true,
+      }));
+    },
+
+    /** A letter has come to its outcome on the computer it was for (relay/post.js): its writer is told. */
+    settled(userId, letter, outcome) {
+      // (an answer to a question is taken by the agent's asker, or not needed any more; anything else is that it was lost on the way)
+      const words = letter.question ? (ANSWERED[outcome] || ANSWERED.lost)(letter.name, letter.text) : OUTCOME[outcome](letter.name);
+      say(userId, escapeHtml(words), { reply_markup: openButton }, letter.agent);
+    },
+
+    /** @returns {Promise<void>} resolves when nothing the bot has said waits to be sent */
+    idle: () => outbox.idle(),
+
+    /** Sends the connection command to the person's chat. @returns {Promise<boolean>} whether Telegram accepted it */
+    async sendPairing(userId) {
+      try {
+        await send(userId, pairingText(userId), { reply_markup: openButton });
+        store.update(userId, { started: true });
+        return true;
+      } catch (err) {
+        if (err.code === 403) return false; // the bot may not write first: the person has to open the chat and press Start
+        throw err;
+      }
+    },
+
+    pairing,
+    handle,
+    get state() { return state; },
+    get username() { return username; },
+  };
+}
+
+module.exports = { createBot, telegramApi, partsOf };

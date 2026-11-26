@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Агентоград</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="forms.css">
+<script src="https://telegram.org/js/telegram-web-app.js?65"></script>
+</head>
+<body data-source="telegram">
+<canvas id="screen" role="img" aria-label="Пиксельный городок: чем сейчас заняты ИИ-агенты"></canvas>
+<div id="crt" aria-hidden="true"></div>
+<ul id="roster" class="sr-only" aria-live="polite" aria-label="Агенты и их занятия"></ul>
+
+<section id="pairing" class="sheet" hidden aria-labelledby="pairing-title">
+  <div class="sheet-card">
+    <h1 id="pairing-title">Подключить компьютер</h1>
+    <p class="status" data-part="status">Проверяю связь…</p>
+
+    <ol>
+      <li>На компьютере, где работает Claude Code, нужен Node.js 20 или новее.</li>
+      <li>
+        Выполните там в терминале одну команду.
+        <label>Windows (PowerShell)
+          <textarea data-part="windows" readonly rows="3" spellcheck="false"></textarea>
+        </label>
+        <button type="button" data-action="copy" data-field="windows">Скопировать</button>
+        <label>macOS и Linux
+          <textarea data-part="unix" readonly rows="3" spellcheck="false"></textarea>
+        </label>
+        <button type="button" data-action="copy" data-field="unix">Скопировать</button>
+      </li>
+      <li>Не закрывайте окно терминала: пока команда работает, жители видны в городке.</li>
+    </ol>
+
+    <button type="button" data-action="send">Прислать команду в чат с ботом</button>
+    <p class="hint">Так её удобно открыть на компьютере: в Telegram на нём будет тот же чат.</p>
+
+    <p class="hint">С компьютера уходит: чем занят агент и названия проектов, файлов и инструментов. Тексты команд и запросов не отправляются; заголовок сессии — только когда в одном проекте их открыто несколько (чтобы их различать). Параметр <code>--detail none</code> убирает и названия, <code>--detail full</code> показывает всё.</p>
+    <p class="hint">Ещё уходит погода вашего города, без самого города. Город программа определяет сама (по интернет-адресу компьютера, а за VPN — по часовому поясу), погоду берёт у open-meteo.com. Свой город: <code>--city Город</code>, без погоды: <code>--no-city</code>. Показать название города рядом с часами городка: <code>--show-city</code> (тогда уходит и оно).</p>
+    <p class="hint">Чтобы бот присылал выжимку отчёта агента, когда ход закончен, добавьте <code>--digest</code>: тогда уходит и этот текст, не длиннее 400 знаков.</p>
+
+    <label class="toggle"><input type="checkbox" data-part="notify"> Писать мне в Telegram, когда агент ждёт ответа или закончил ход</label>
+
+    <p class="message" data-part="message" role="status"></p>
+
+    <div class="row">
+      <button type="button" class="quiet" data-action="rotate">Заменить код</button>
+      <button type="button" data-action="close">Закрыть</button>
+    </div>
+  </div>
+</section>
+
+<noscript>Агентограду нужен JavaScript.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

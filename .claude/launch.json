@@ -1,0 +1,27 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "agentograd",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "server.js"
+      ],
+      "port": 4747
+    },
+    {
+      "name": "relay-dev",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "relay.js",
+        "--dev"
+      ],
+      "port": 4848
+    },
+    {
+      "name": "agentograd-running",
+      "url": "http://localhost:4747",
+      "port": 4747
+    }
+  ]
+}

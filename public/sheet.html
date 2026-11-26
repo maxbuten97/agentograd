@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Агентоград — лист спрайтов</title>
+<style>
+  body { margin: 0; background: #2a2a3a; color: #ddd; font: 12px monospace; }
+  canvas { image-rendering: pixelated; display: block; margin: 8px; background: #6a8fc0; }
+</style>
+</head>
+<body>
+<script type="module">
+// Developer page: every sprite, the font and the static scenery, magnified.
+import { makeCanvas, ctxOf, blit } from './js/gfx/pixels.js';
+import { drawText } from './js/gfx/font.js';
+import { characterFor, botFor } from './js/gfx/characters.js';
+import { ICONS, HELD, CHAIR, PLANT, TALL_PLANT, PIGEON, makeTree, makeBush, makeCloud, makeDish } from './js/gfx/props.js';
+import { buildScenery, MARGIN, LAYER_H } from './js/world/scenery.js';
+import { WORLD } from './js/world/map.js';
+import { machineOf } from './js/gfx/machines.js';
+import { quantizerFor } from './js/gfx/palette.js';
+import { airOf } from './js/sim/weather.js';
+
+const params = new URLSearchParams(location.search);
+const zoom = Number(params.get('zoom')) || 3;
+const view = params.get('view') || 'sprites';
+// ?style=dendy shows everything as the 8-bit machine draws it
+const machine = machineOf(params.get('style'));
+
+/** How much of the sky each kind of sky covers, in the weather report this page makes up. */
+const COVER = { clear: 10, cloudy: 50, overcast: 100, fog: 100, rain: 100, snow: 100, storm: 100 };
+
+/**
+ * The weather and the time of the year the page shows:
+ *   ?sky=rain (or clear, cloudy, overcast, fog, snow, storm)   ?force=1..3   ?wind=-1..1
+ *   ?month=1..12 (the season)   ?snow=1 or 0 (whether snow lies)
+ * The town has no weather but the one reported to it: a sky is asked for here as a report that
+ * says it, so the page shows exactly what the town would.
+ */
+function airOfPage() {
+  const date = new Date();
+  if (params.has('month')) date.setMonth(Number(params.get('month')) - 1, 15);
+  const sky = params.get('sky');
+  if (sky && !Object.hasOwn(COVER, sky)) throw new Error(`unknown sky "${sky}": one of ${Object.keys(COVER).join(', ')}`);
+  // (snow lies where the calendar says winter, and where it is snowing)
+  const lies = airOf(null, date).snow || sky === 'snow';
+  const report = sky
+    ? { sky, force: Number(params.get('force')) || 2, tempC: 0, windKmh: 0, windFrom: 270, cloud: COVER[sky], snowCm: lies ? 10 : 0, south: false, sun: null, at: Date.now() }
+    : null;
+  const air = airOf(report, date);
+  if (params.has('snow')) air.snow = params.get('snow') === '1';
+  // what falls is carried a little by the wind, unless the page is told how hard it blows
+  air.wind = params.has('wind') ? Number(params.get('wind')) : air.fall ? 0.3 : 0;
+  return air;
+}
+const air = airOfPage();
+
+/** Puts a finished sheet onto the machine's colours, as the last step of a frame does. */
+function onMachine(canvas) {
+  const ctx = canvas.getContext('2d');
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  quantizerFor(machine.colors)(image.data, canvas.width);
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
+function show(canvas, scale = zoom) {
+  canvas.style.width = canvas.width * scale + 'px';
+  canvas.style.height = canvas.height * scale + 'px';
+  document.body.appendChild(canvas);
+}
+
+if (view === 'sprites') {
+  const sheet = makeCanvas(420, 250);
+  const ctx = ctxOf(sheet);
+  ctx.fillStyle = '#b6b6db';
+  ctx.fillRect(0, 0, 420, 250);
+  drawText(ctx, 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ', 4, 4, '0');
+  drawText(ctx, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789', 4, 14, '0');
+  drawText(ctx, '.,:;!?-+=/\\()[]{}<>\'"`_*#%&@$~^| ·…►◄▲▼→✓♥●', 4, 24, '0');
+  drawText(ctx, 'Пишет код: server.js · Думает… · ждёт вас', 4, 34, '7', { shadow: '#000' });
+  drawText(ctx, 'АГЕНТОГРАД', 250, 4, 'Y', { outline: '#000', scale: 2 });
+  const ids = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet'];
+  const names = ['stand', 'stand2', 'walk1', 'walk2', 'walk3', 'walk4', 'reach1', 'reach2', 'up1', 'up2', 'sip', 'sit', 'type1', 'type2', 'sitsip'];
+  ids.slice(0, 5).forEach((id, row) => {
+    const character = characterFor(id, machine);
+    names.forEach((name, i) => blit(ctx, character.frames[name], 4 + i * 24, 46 + row * 30, row === 4));
+    blit(ctx, character.sleeping, 368, 52 + row * 30);
+    blit(ctx, character.portrait, 392, 50 + row * 30);
+  });
+  ids.forEach((id, i) => blit(ctx, characterFor(id, machine).frames.stand, 4 + i * 24, 196));
+  const bot = botFor(['#ff4949', '#ffffff'], machine);
+  Object.values(bot).forEach((frame, i) => blit(ctx, frame, 250 + i * 14, 200));
+  Object.values(ICONS).forEach((icon, i) => blit(ctx, icon, 4 + i * 10, 228));
+  Object.values(HELD).forEach((item, i) => blit(ctx, item.sprite, 200 + i * 9, 230));
+  blit(ctx, CHAIR, 270, 226);
+  blit(ctx, PLANT, 286, 232);
+  blit(ctx, TALL_PLANT, 300, 226);
+  blit(ctx, PIGEON[0], 316, 240);
+  blit(ctx, makeBush(3), 326, 236);
+  blit(ctx, makeDish(), 346, 228);
+  blit(ctx, makeCloud(2), 372, 232);
+  show(onMachine(sheet));
+  // the trees and a bush through the year: one row per season
+  const seasons = ['spring', 'summer', 'autumn', 'winter'];
+  const trees = makeCanvas(190, seasons.length * 56);
+  const tctx = ctxOf(trees);
+  seasons.forEach((season, row) => {
+    [1, 2, 3, 4].forEach((seed, i) => blit(tctx, makeTree(seed, season), 2 + i * 40, 2 + row * 56));
+    blit(tctx, makeBush(3, season), 168, 40 + row * 56);
+  });
+  show(onMachine(trees));
+} else if (view === 'paintings') {
+  // what the residents paint: finished pictures with their easel thumbnails, and one picture stroke by stroke
+  const { paintingAt, PAINTING } = await import('./js/gfx/paintings.js');
+  const { hashString } = await import('./js/gfx/pixels.js');
+  const from = Number(params.get('from') || 0);
+  const columns = 8;
+  const rows = 3;
+  const cellW = PAINTING.w + 6;
+  const cellH = PAINTING.h + PAINTING.easelH + 8;
+  const gallery = makeCanvas(columns * cellW + 6, rows * cellH + 6);
+  const gctx = ctxOf(gallery);
+  gctx.fillStyle = '#6d6d92';
+  gctx.fillRect(0, 0, gallery.width, gallery.height);
+  const titles = [];
+  for (let i = 0; i < columns * rows; i++) {
+    const picture = paintingAt(hashString(`sheet:${from + i}`), 1);
+    const x = 6 + (i % columns) * cellW;
+    const y = 6 + Math.floor(i / columns) * cellH;
+    blit(gctx, picture.large, x, y);
+    blit(gctx, picture.easel, x + 10, y + PAINTING.h + 3);
+    titles.push(picture.title);
+  }
+  show(gallery);
+  const strokes = makeCanvas(11 * cellW + 6, PAINTING.h + 12);
+  const sctx = ctxOf(strokes);
+  sctx.fillStyle = '#6d6d92';
+  sctx.fillRect(0, 0, strokes.width, strokes.height);
+  const seed = hashString(`sheet:${from + Number(params.get('pick') || 0)}`);
+  for (let step = 0; step <= 10; step++) blit(sctx, paintingAt(seed, step / 10).large, 6 + step * cellW, 6);
+  show(strokes);
+  document.body.append(titles.join(' · '));
+} else if (view === 'stage') {
+  // every spot of the town occupied at once: checks poses, seats and things in hand
+  const { Renderer } = await import('./js/render.js');
+  const { Director } = await import('./js/sim/director.js');
+  const { Actor } = await import('./js/sim/actor.js');
+  const { TIERS } = await import('./js/config.js');
+  const { SPOTS } = await import('./js/world/map.js');
+  const from = Number(params.get('x') || 0);
+  const canvas = makeCanvas(1, 1);
+  const renderer = new Renderer(canvas, machine);
+  renderer.resize(Number(params.get('w') || 300), Number(params.get('h') || 250));
+  const director = new Director(TIERS.demo);
+  const icons = { desk: 'code', bed: 'zzz', archive: 'search', server: 'term', board: 'plan', comms: 'web', dispatch: 'bot', lounge: 'cup', town: 'note', home: 'home', botbay: 'gear' };
+  // (a helper's stop at a desk is skipped: it would stand on the chair of whoever sits there)
+  SPOTS.filter(spot => spot.zone !== 'report').forEach((spot, i) => {
+    const bot = spot.zone === 'botbay';
+    const actor = new Actor(`stage-${i}`, bot ? 'bot' : 'agent', spot.owner ?? i % 8);
+    actor.fact = { pending: [], recent: [] };
+    actor.intent = { mode: 'work', thinking: i % 3 === 0, running: ['code', 'terminal', 'research'][i % 3], icon: icons[spot.zone], idleMs: 0 };
+    actor.placeAt(spot);
+    (bot ? director.bots : director.actors).set(actor.id, actor);
+  });
+  show(canvas);
+  director.setAir(air);
+  // for poking at the stage from the browser's console
+  window.stage = { director, renderer, air };
+  // ?select=paint (or any pastime) looks at the resident busy with it, as a click in the town would
+  const looked = [...director.actors.values()].find(actor => actor.spot.act === params.get('select'));
+  const started = performance.now();
+  // ?hour=18.5: the hour of the sky, and what the clock on the wall shows
+  const hour = Number(params.get('hour') || 13);
+  const clock = { hour: Math.floor(hour), minute: Math.round((hour % 1) * 60) % 60 };
+  const step = now => {
+    director.update(1 / 60);
+    renderer.draw({
+      camX: from, time: Math.max(0, (now - started) / 1000), clock, hour, director, air,
+      selectedId: looked ? looked.id : null, hoverId: null, nameOf: () => 'ХУДОЖНИК', drawHud: () => {},
+    });
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+} else {
+  // the static layers; with &lit=0 the rooms are shown with their lamps off
+  const scenery = buildScenery(machine, { season: air.season, snow: air.snow });
+  const from = Number(params.get('x') || 0);
+  const width = Number(params.get('w') || 420);
+  const canvas = makeCanvas(width, LAYER_H);
+  const ctx = ctxOf(canvas);
+  const rooms = scenery.inLit && params.get('lit') !== '0' ? scenery.inLit : scenery.inBack;
+  for (const layer of [scenery.outBack, rooms, scenery.inFront, scenery.outFront]) ctx.drawImage(layer, -(MARGIN + from), 0);
+  show(onMachine(canvas));
+  document.body.append(`world x ${from}..${from + width} of ${WORLD.w}`);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Агентоград</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+<link rel="icon" type="image/png" sizes="256x256" href="icon-256.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="forms.css">
+</head>
+<body>
+<canvas id="screen" role="img" aria-label="Пиксельный городок: чем сейчас заняты ИИ-агенты"></canvas>
+<div id="crt" aria-hidden="true"></div>
+<ul id="roster" class="sr-only" aria-live="polite" aria-label="Агенты и их занятия"></ul>
+
+<section id="setup" class="sheet" hidden aria-labelledby="setup-title">
+  <div class="sheet-card">
+    <h1 id="setup-title">Настройки</h1>
+    <p class="hint">Городок работает и без этих настроек: они для погоды и для Telegram. Всё, что здесь задано, хранится на этом компьютере.</p>
+
+    <h2>Погода</h2>
+    <p class="status plain" data-part="weather" role="status">Проверяю…</p>
+    <div class="field">
+      <label>Город
+        <input type="text" data-part="city" maxlength="80" autocomplete="off" spellcheck="false" placeholder="например: Казань или «Берлин, США»">
+      </label>
+      <button type="button" data-action="city">Запомнить город</button>
+    </div>
+    <div class="row choice">
+      <button type="button" class="quiet" data-action="city-auto">Определять самому</button>
+      <button type="button" class="quiet" data-action="city-off">Без погоды</button>
+    </div>
+    <p class="message" data-part="said-weather" role="status"></p>
+    <p class="hint">Погоду сообщает open-meteo.com: туда уходят название города и его координаты, больше ничего. «Определять самому» — по интернет-адресу компьютера (его называет ipwho.is), а за VPN — по часовому поясу.</p>
+
+    <h2>Telegram</h2>
+    <p class="status plain" data-part="telegram" role="status">Проверяю…</p>
+
+    <div data-part="bot">
+      <ol data-part="bot-how">
+        <li>В Telegram откройте <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>, отправьте ему <code>/newbot</code> и придумайте своему боту имя.</li>
+        <li>Он пришлёт токен: длинную строку вида <code>123456789:AAE…</code>. Вставьте её сюда.</li>
+      </ol>
+      <div class="field">
+        <label>Токен бота
+          <input type="password" data-part="token" autocomplete="off" spellcheck="false" placeholder="123456789:AAE…">
+        </label>
+        <button type="button" data-action="token">Подключить бота</button>
+      </div>
+      <p class="message" data-part="said-telegram" role="status"></p>
+      <p class="hint">Токен сохраняется в файле .env в папке программы и передаётся только Telegram. Чтобы городок открывался в Telegram, программа открывает временный адрес через localhost.run: всё, что городок показывает в Telegram, идёт через их серверы, а этот компьютер должен быть включён.</p>
+    </div>
+
+    <div data-part="link-step" hidden>
+      <p>Осталось привязать этот компьютер к вам: откройте своего бота по ссылке и нажмите «Старт».</p>
+      <a class="button" data-part="link" target="_blank" rel="noopener noreferrer">Открыть бота в Telegram</a>
+      <p class="hint">Кто нажмёт «Старт» по этой ссылке, тому и будут видны агенты этого компьютера: не пересылайте её. Ссылка годится один раз.</p>
+    </div>
+
+    <div class="row choice" data-part="telegram-actions" hidden>
+      <button type="button" class="quiet" data-action="untie" data-part="untie" hidden>Отвязать компьютер</button>
+      <button type="button" class="quiet" data-action="telegram-off" data-part="telegram-off" hidden>Отключить Telegram</button>
+    </div>
+    <p class="message" data-part="said-computer" role="status"></p>
+
+    <div data-part="sending" hidden>
+      <h2>Что уходит в Telegram</h2>
+      <label>Подробности
+        <select data-part="detail">
+          <option value="none">только вид занятия</option>
+          <option value="names">занятие и названия</option>
+          <option value="full">всё, с текстами команд</option>
+        </select>
+      </label>
+      <p class="hint">«Занятие и названия» — проекты, ветки, файлы и инструменты, без текстов команд и запросов. Заголовок сессии уходит, только когда в одном проекте их открыто несколько: по нему бот говорит, о какой из них речь. «Всё» — как в этом городке: и тексты, и заголовки всех сессий.</p>
+      <label class="toggle"><input type="checkbox" data-part="digest"> Присылать выжимку отчёта агента, когда он закончил ход (уходит и её текст, не длиннее 400 знаков)</label>
+      <label class="toggle"><input type="checkbox" data-part="showCity"> Показывать название города в городке Telegram (тогда уходит и оно)</label>
+      <p class="message" data-part="said-sending" role="status"></p>
+
+      <h2>Сообщения агентам</h2>
+      <label class="toggle"><input type="checkbox" data-part="letters"> Принимать сообщения, которые вы пишете агентам из Telegram</label>
+      <p class="status" data-part="letters-status" hidden></p>
+      <p class="hint">Ответьте в Telegram на сообщение бота об агенте — ваш ответ уйдёт этому агенту. Он получит его, как только закончит ход, и его ответ придёт вам в Telegram целиком. В окне сессии ваше сообщение видно цитатой «Из Telegram», с которой агент начинает ход. Для этого в настройки Claude Code добавляются два хука (SessionStart и Stop); сессия, открытая раньше, начнёт принимать сообщения, когда закончит очередной ход. Кто может писать боту с вашего аккаунта Telegram, тот сможет давать указания вашим агентам.</p>
+      <p class="message" data-part="said-letters" role="status"></p>
+
+      <label class="toggle"><input type="checkbox" data-part="questions"> Вопросы агента с вариантами ответа — и в Telegram, кнопками</label>
+      <p class="hint">Когда агент спрашивает вас и предлагает варианты, вопрос появляется в окне сессии как обычно и одновременно приходит в Telegram с кнопкой на каждый вариант. Ответить можно в любом из двух мест: кто первый. Для этого в настройки Claude Code добавляется ещё один хук (PermissionRequest для AskUserQuestion), а текст вопроса и вариантов уходит в Telegram при любом уровне подробностей.</p>
+      <p class="message" data-part="said-questions" role="status"></p>
+
+      <label class="toggle"><input type="checkbox" data-part="ownWord"> Сообщение из Telegram — моё слово: агент примет в нём и «да» на свой вопрос, и «коммить», как от меня в окне сессии</label>
+      <p class="hint">Без этой отметки сообщение из Telegram — вопрос или поручение, но не ваше согласие: так его помечает Claude Code, и на «да» или «коммить» агент ответит, что это подтверждается за компьютером. С отметкой в ваши правила Claude Code (папка rules рядом с его настройками) добавляется правило от вашего имени: сообщение из Telegram — ваше, как набранное в окне. Сессия читает правила, когда её открывают: открытые раньше откройте заново. Тот, кто получит доступ к вашему Telegram, сможет тогда распоряжаться агентами, как вы за компьютером. Чего отметка не меняет: окно Claude Code с вопросом «разрешить?» из Telegram не нажать, а проверка режима auto писем не видит и может отклонить то, на что ей нужно ваше слово в окне (например, коммит). Что с этим делать, написано в README: «Режим auto и письма».</p>
+      <p class="message" data-part="said-word" role="status"></p>
+    </div>
+
+    <div class="row end">
+      <button type="button" data-action="close">Закрыть</button>
+    </div>
+  </div>
+</section>
+
+<noscript>Агентограду нужен JavaScript.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

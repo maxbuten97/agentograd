@@ -1,0 +1,16 @@
+# Every rule names a place from the root of the project (the leading slash): a folder called "data"
+# deeper in the tree (public/js/data, a part of the page) is the program's own, and is recorded.
+
+# secrets and runtime data of the relay
+/.env
+/.env.*
+/data/
+/node_modules/
+
+# the installer that is built (dist/Как установить.txt is kept: it is written by hand)
+/dist/*.exe
+
+# what tools make and keep for themselves
+/graphify-out/
+*.log
+/.claude/settings.local.json

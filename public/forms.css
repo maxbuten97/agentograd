@@ -1,0 +1,358 @@
+/*
+ * The forms of the town: plain HTML over the game, in the game's colours. What a person types or
+ * copies cannot be a picture: the "connect a computer" sheet of the Mini App (tg.html) and the
+ * «Подключение» window of the local town (index.html).
+ */
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12px;
+  overflow-y: auto;
+  background: rgba(0, 0, 36, 0.82);
+  font: 15px/1.45 ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+  color: #dbdbff;
+}
+
+.sheet[hidden] {
+  display: none;
+}
+
+.sheet-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 16px;
+  background: #002449;
+  border: 2px solid #000;
+  outline: 2px solid #dbdbff;
+  outline-offset: -6px;
+  box-sizing: border-box;
+}
+
+.sheet h1 {
+  margin: 4px 0 8px;
+  font-size: 18px;
+  color: #ffff92;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.sheet h2 {
+  margin: 20px 0 6px;
+  padding-top: 12px;
+  border-top: 2px solid #244992;
+  font-size: 15px;
+  color: #ffb600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.sheet p {
+  margin: 8px 0;
+}
+
+.sheet [hidden] {
+  display: none;
+}
+
+.sheet ol {
+  margin: 12px 0;
+  padding-left: 22px;
+}
+
+.sheet li {
+  margin-bottom: 10px;
+}
+
+.sheet label {
+  display: block;
+  margin-top: 10px;
+  color: #92dbff;
+}
+
+.sheet textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  box-sizing: border-box;
+  resize: none;
+  font: inherit;
+  font-size: 13px;
+  color: #6ddb49;
+  background: #000;
+  border: 2px solid #4992ff;
+  border-radius: 0;
+  word-break: break-all;
+}
+
+.sheet input[type="text"],
+.sheet input[type="password"],
+.sheet select {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 8px;
+  box-sizing: border-box;
+  font: inherit;
+  color: #dbdbff;
+  background: #000;
+  border: 2px solid #4992ff;
+  border-radius: 0;
+}
+
+.sheet input::placeholder {
+  color: #6d6d92;
+}
+
+/* (a link that is pressed like a button: it opens Telegram) */
+.sheet button,
+.sheet a.button {
+  display: inline-block;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 8px 14px;
+  box-sizing: border-box;
+  font: inherit;
+  line-height: 24px;
+  color: #000;
+  text-decoration: none;
+  background: #ffb600;
+  border: 2px solid #000;
+  border-radius: 0;
+  box-shadow: inset -2px -2px 0 #db6d00, inset 2px 2px 0 #ffff92;
+  cursor: pointer;
+}
+
+.sheet button:active,
+.sheet a.button:active {
+  box-shadow: inset 2px 2px 0 #db6d00;
+}
+
+.sheet button.quiet {
+  color: #dbdbff;
+  background: #244992;
+  box-shadow: inset -2px -2px 0 #002449, inset 2px 2px 0 #4992ff;
+}
+
+.sheet button:disabled {
+  color: #6d6d92;
+  background: #242449;
+  box-shadow: none;
+  cursor: default;
+}
+
+.sheet a {
+  color: #92dbff;
+}
+
+.sheet button:focus-visible,
+.sheet a:focus-visible,
+.sheet textarea:focus-visible,
+.sheet select:focus-visible,
+.sheet input:focus-visible {
+  outline: 2px solid #ffff92;
+  outline-offset: 2px;
+}
+
+.sheet .status {
+  margin: 0;
+  color: #ff4949;
+}
+
+.sheet .status.online {
+  color: #6ddb49;
+}
+
+/* (neither good nor bad: something is not set up, or is on its way) */
+.sheet .status.plain {
+  color: #dbdbff;
+}
+
+.sheet .hint {
+  margin: 6px 0 12px;
+  font-size: 13px;
+  color: #9292b6;
+}
+
+.sheet code {
+  color: #92dbff;
+}
+
+.sheet .toggle {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: #dbdbff;
+}
+
+.sheet .toggle input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  flex: none;
+  accent-color: #ffb600;
+}
+
+/* (a switch that is not the person's to press now: the words beside it are as dim as it is) */
+.sheet .toggle:has(input:disabled) {
+  color: #6d6d92;
+}
+
+.sheet .message {
+  min-height: 1.45em;
+  margin: 12px 0 4px;
+  color: #6ddb49;
+}
+
+.sheet .message.failed {
+  color: #ff4949;
+}
+
+/* (the window that sets a computer up says things in several places: one that has nothing to say takes no room) */
+#setup .message:empty {
+  display: none;
+}
+
+#setup .message {
+  margin: 8px 0;
+}
+
+.sheet .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* (a row of several things to choose from: they go on to the next line where they do not fit) */
+.sheet .row.choice {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+/* (the button that shuts the sheet stands by itself, at the end of its last row) */
+.sheet .row.end {
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+/*
+ * A field with the button that acts on it: side by side, the field taking the room that is left,
+ * their lower edges in one line. Where the sheet is too narrow for the two, the button goes under
+ * the field.
+ */
+.sheet .field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.sheet .field label {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.sheet .field input {
+  min-height: 44px;
+}
+
+.sheet .field button {
+  flex: none;
+  margin-top: 0;
+}
+
+/*
+ * On the 8-bit machine the forms are as flat as its picture: black, with a white frame, the few
+ * colours that machine has, and no bevels. (The page says which machine it is shown on: main.js.)
+ */
+body[data-machine="dendy"] .sheet {
+  background: rgba(0, 0, 0, 0.88);
+  color: #fcfcfc;
+}
+
+body[data-machine="dendy"] .sheet-card {
+  background: #000;
+  border: 4px solid #fcfcfc;
+  outline: none;
+}
+
+body[data-machine="dendy"] .sheet h1 {
+  color: #fcfcfc;
+}
+
+body[data-machine="dendy"] .sheet h2 {
+  color: #f8b800;
+  border-top-color: #7c7c7c;
+}
+
+body[data-machine="dendy"] .sheet label,
+body[data-machine="dendy"] .sheet a,
+body[data-machine="dendy"] .sheet code {
+  color: #3cbcfc;
+}
+
+body[data-machine="dendy"] .sheet .toggle {
+  color: #fcfcfc;
+}
+
+body[data-machine="dendy"] .sheet .hint {
+  color: #bcbcbc;
+}
+
+body[data-machine="dendy"] .sheet textarea,
+body[data-machine="dendy"] .sheet input[type="text"],
+body[data-machine="dendy"] .sheet input[type="password"],
+body[data-machine="dendy"] .sheet select {
+  color: #fcfcfc;
+  border-color: #fcfcfc;
+}
+
+body[data-machine="dendy"] .sheet textarea {
+  color: #58d854;
+}
+
+body[data-machine="dendy"] .sheet button,
+body[data-machine="dendy"] .sheet a.button {
+  color: #fcfcfc;
+  background: #d82800;
+  border-color: #fcfcfc;
+  box-shadow: none;
+}
+
+body[data-machine="dendy"] .sheet button.quiet {
+  background: #000;
+}
+
+body[data-machine="dendy"] .sheet button:disabled {
+  color: #7c7c7c;
+  background: #000;
+  border-color: #7c7c7c;
+}
+
+body[data-machine="dendy"] .sheet .toggle input {
+  accent-color: #d82800;
+}
+
+body[data-machine="dendy"] .sheet .toggle:has(input:disabled) {
+  color: #7c7c7c;
+}
+
+body[data-machine="dendy"] .sheet .status,
+body[data-machine="dendy"] .sheet .message.failed {
+  color: #f83800;
+}
+
+body[data-machine="dendy"] .sheet .status.online,
+body[data-machine="dendy"] .sheet .message {
+  color: #58d854;
+}
+
+body[data-machine="dendy"] .sheet .status.plain {
+  color: #fcfcfc;
+}

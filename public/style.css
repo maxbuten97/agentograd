@@ -1,0 +1,50 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+}
+
+/* The game canvas is drawn at console resolution and magnified by a whole factor. */
+#screen {
+  display: block;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+/* Picture-tube look: one dark line per game pixel row and darker corners. --px is the magnification. */
+#crt {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  background:
+    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 62%, rgba(0, 0, 0, 0.34) 100%),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0,
+      rgba(0, 0, 0, 0) calc(var(--px, 3px) - 1px),
+      rgba(0, 0, 0, 0.2) calc(var(--px, 3px) - 1px),
+      rgba(0, 0, 0, 0.2) var(--px, 3px)
+    );
+}
+
+body.crt #crt {
+  display: block;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  list-style: none;
+}
