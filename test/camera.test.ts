@@ -4,14 +4,13 @@
 
 import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { pageModule } from '../testkit/modules.ts';
 
 describe('the camera of the town', () => {
   let Camera;
   let WORLD;
 
   before(async () => {
-    [{ Camera }, { WORLD }] = await Promise.all([pageModule('ui', 'camera.ts'), pageModule('world', 'map.ts')]);
+    [{ Camera }, { WORLD }] = await Promise.all([import('../public/js/ui/camera.ts'), import('../public/js/world/map.ts')]);
   });
 
   const actor = (id, mode, x = 100) => ({ id, x, intent: { mode } });
@@ -184,7 +183,7 @@ describe('what the page says in words', () => {
   let weather;
 
   before(async () => {
-    [notices, weather] = await Promise.all([pageModule('ui', 'notices.ts'), pageModule('sim', 'weather.ts')]);
+    [notices, weather] = await Promise.all([import('../public/js/ui/notices.ts'), import('../public/js/sim/weather.ts')]);
   });
 
   const NOON = new Date(2026, 10, 24, 12);

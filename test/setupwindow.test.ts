@@ -11,7 +11,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SWITCH } from '../server/letterText.ts';
-import { pageModule } from '../testkit/modules.ts';
 import { standInPage } from '../testkit/page.ts';
 
 /** How the letters to the agents stand where nobody has turned them on. */
@@ -40,7 +39,7 @@ const ANNA = { where: 'here', person: { name: 'Анна', username: 'anna_k' }, 
 describe('what the window says', () => {
   let text;
   before(async () => {
-    text = await pageModule('ui', 'setuptext.ts');
+    text = await import('../public/js/ui/setuptext.ts');
   });
 
   test('of the weather: whose city it is, how it was found, and whether the weather is known', () => {
@@ -161,7 +160,7 @@ function standInSheet() {
 describe('what the window says of the letters to the agents', () => {
   let text;
   before(async () => {
-    text = await pageModule('ui', 'setuptext.ts');
+    text = await import('../public/js/ui/setuptext.ts');
   });
 
   test('nothing while they are off, and nothing while they work: only what is the matter is said', () => {
@@ -202,7 +201,7 @@ describe('the sheet', () => {
       if (answer.wait) await answer.wait;
       return { ok: answer.status === 200, status: answer.status, json: async () => answer.body };
     });
-    ({ SetupSheet } = await pageModule('ui', 'setup.ts'));
+    ({ SetupSheet } = await import('../public/js/ui/setup.ts'));
   });
 
   after(() => {

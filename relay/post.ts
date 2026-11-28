@@ -10,7 +10,7 @@
  */
 
 import crypto from 'crypto';
-import type { LetterFate, QuestionAnswer, WireLetter } from '../types/wire.ts';
+import type { LetterFate, LetterOutcome, QuestionAnswer, WireLetter } from '../types/wire.ts';
 
 /** A request for letters is held this long when there are none: the collector then asks again. */
 const HOLD_MS = 25e3;
@@ -22,12 +22,12 @@ const KEEP_MS = 65 * 60e3;
 /** So many letters of one person may be on their way at once. */
 const PENDING_MAX = 12;
 /** What a computer says of a letter when it is done with it. */
-const FINAL = new Set(['taken', 'nobody', 'expired']);
+const FINAL: Set<LetterOutcome> = new Set(['taken', 'nobody', 'expired']);
 
-const listOf = (value, max) => (Array.isArray(value) ? value.slice(0, max) : []);
+const listOf = (value: unknown, max: number): unknown[] => (Array.isArray(value) ? value.slice(0, max) : []);
 
 /** A letter of a person, while it is on its way to the computer of its agent. */
-interface Letter {
+export interface Letter {
   id: string;
   /** the computer the agent is on */
   machine: string;
@@ -56,12 +56,12 @@ function createPost({ outcome, clock = Date.now, holdMs = HOLD_MS, keepMs = KEEP
   /** userId -> the letters of that person that are on their way, by their names */
   const letters: Map<string, Map<string, Letter>> = new Map();
   /** "userId/machine" -> the request of that computer that waits for letters: { answer, have } */
-  const held = new Map();
+  const held: Map<string, {have: Set<string>, answer: (list: WireLetter[]) => void}> = new Map();
 
-  const keyOf = (userId, machine) => `${userId}/${machine}`;
+  const keyOf = (userId: string, machine: string) => `${userId}/${machine}`;
 
   /** The letters of a person for one of their computers that the computer does not say it has. */
-  function forMachine(userId, machine, have) {
+  function forMachine(userId: string, machine: string, have: Set<string>): WireLetter[] {
     const mine = letters.get(userId);
     if (!mine) return [];
     return [...mine.values()]
@@ -69,8 +69,11 @@ function createPost({ outcome, clock = Date.now, holdMs = HOLD_MS, keepMs = KEEP
       .map(({ id, agent, text, question }) => ({ id, agent, text, ...(question ? { question } : {}) }));
   }
 
-  /** What a computer tells of the letters it was given. */
-  function settle(userId, done) {
+  /**
+   * What a computer tells of the letters it was given.
+   * @param done what it sent as `done`, as it came (nothing of it is trusted: every item is looked at before it is taken)
+   */
+  function settle(userId: string, done: any[]) {
     const mine = letters.get(userId);
     if (!mine) return;
     for (const item of done) {
@@ -130,7 +133,7 @@ function createPost({ outcome, clock = Date.now, holdMs = HOLD_MS, keepMs = KEEP
         if (earlier) earlier.answer([]);
         const waiting = {
           have: holds,
-          answer(list) {
+          answer(list: WireLetter[]) {
             clearTimeout(timer);
             if (held.get(key) === waiting) held.delete(key);
             resolve(list);
@@ -142,7 +145,7 @@ function createPost({ outcome, clock = Date.now, holdMs = HOLD_MS, keepMs = KEEP
     },
 
     /** The letters whose computers have said nothing of them for too long are lost: their writers are told. */
-    sweep(now) {
+    sweep(now: number) {
       for (const [userId, mine] of letters) {
         for (const letter of [...mine.values()]) {
           if (now - letter.at < keepMs) continue;
@@ -154,7 +157,7 @@ function createPost({ outcome, clock = Date.now, holdMs = HOLD_MS, keepMs = KEEP
     },
 
     /** The person is gone: so are their letters, and nobody is told of them. */
-    forget(userId) {
+    forget(userId: string) {
       letters.delete(userId);
     },
 

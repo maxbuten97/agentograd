@@ -33,9 +33,13 @@ import type { Hub } from './hub.ts';
 import type { Threads } from './threads.ts';
 import type { createCodes } from './codes.ts';
 import type { createLocal } from './local.ts';
-import type { createPost } from './post.ts';
+import type { createPost, Letter } from './post.ts';
 import type { createStatusLine, createDayLines } from './status.ts';
 import type { Ask } from './asks.ts';
+import type { Config } from './config.ts';
+import type { News } from './notifier.ts';
+import type { Fact } from '../types/facts.ts';
+import type { LetterFate } from '../types/wire.ts';
 
 const POLL_SECONDS = 30;
 /** As much of a text as goes into one message: Telegram takes 4096 characters, counted after its own reading of them. */
@@ -56,8 +60,8 @@ const PACE = {
   pollRetryMaxMs: 30000,
 };
 
-const escapeHtml = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const escapeHtml = (text: string) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
  * A text as the messages it takes to send it: cut between paragraphs where it can be, between lines
@@ -91,7 +95,7 @@ function partsOf(text: string, max: number = PART_MAX): string[] {
 }
 
 /** What the person is told of a letter, by what became of it (relay/post.ts). */
-const OUTCOME = {
+const OUTCOME: Record<LetterFate, (name: string) => string> = {
   taken: name => `✉️ ${name}: сообщение получено.`,
   waiting: name => `⏳ ${name} сейчас занят: получит сообщение, как только закончит ход.`,
   nobody: name => `⚠️ ${name}: сообщение не передано — его сессия закрыта. Откройте её на компьютере и напишите ещё раз.`,
@@ -100,7 +104,7 @@ const OUTCOME = {
 };
 
 /** What the person is told of an answer to an agent's question, by what became of it on the agent's computer. */
-const ANSWERED = {
+const ANSWERED: {taken: (name: string, said: string) => string, nobody: (name: string) => string, lost: (name: string) => string, waiting?: undefined, expired?: undefined} = {
   taken: (name, said) => `✉️ ${name}: ответ передан — ${said}`,
   nobody: name => `⚠️ ${name}: ответ не понадобился — на этот вопрос уже ответили в окне сессии, или сессия закрыта.`,
   lost: name => `⚠️ ${name}: ответ не передан — компьютер перестал отвечать.`,
@@ -112,6 +116,22 @@ const MEANING_MAX = 240;
 /** Where letters are turned on, in words for the person. */
 const TURN_ON = 'Они включаются на компьютере, в настройках городка: шестерёнка → Telegram → «Сообщения агентам».';
 
+/** What a call of the Bot API rejects with (see `telegramApi`): with `code` and `retryAfter` when Telegram says no, with neither when no answer came. */
+export type ApiFailure = Error & {code?: number, retryAfter?: number};
+
+/**
+ * What the Bot API answers a request with (https://core.telegram.org/bots/api#making-requests), as far
+ * as it is read here. `result` is what was asked for: of a shape of its method's own, and so of any
+ * type to the compiler.
+ */
+interface ApiAnswer {
+  ok: boolean;
+  result?: any;
+  description?: string;
+  error_code?: number;
+  parameters?: {retry_after?: number};
+}
+
 /**
  * Calls the Bot API.
  * @returns resolves with `result`.
@@ -119,10 +139,10 @@ const TURN_ON = 'Они включаются на компьютере, в на�
  *          `retryAfter` (seconds). When no answer came at all (the network failed, the time ran out),
  *          rejects with an Error that has no `code`.
  */
-function telegramApi(token): (method: string, params?: object, timeoutMs?: number) => Promise<any> {
+function telegramApi(token: string): (method: string, params?: object, timeoutMs?: number) => Promise<any> {
   return async function call(method, params = {}, timeoutMs = 15000) {
     let response;
-    let answer;
+    let answer: ApiAnswer;
     try {
       response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
         method: 'POST',
@@ -130,23 +150,60 @@ function telegramApi(token): (method: string, params?: object, timeoutMs?: numbe
         body: JSON.stringify(params),
         signal: AbortSignal.timeout(timeoutMs),
       });
-      answer = await response.json();
+      answer = await response.json() as ApiAnswer;
     } catch (err) {
-      throw new Error(`${method}: ${failureReason(err)}`);
+      // (fetch, and the reading of what it brought, reject with an Error)
+      throw new Error(`${method}: ${failureReason(err as Error)}`);
     }
     if (answer.ok) return answer.result;
-    const error: Error & {code?: number, retryAfter?: number} = new Error(`${method}: ${answer.description || response.status}`);
+    const error: ApiFailure = new Error(`${method}: ${answer.description || response.status}`);
     error.code = answer.error_code;
     error.retryAfter = answer.parameters ? answer.parameters.retry_after : undefined;
     throw error;
   };
 }
 
+// What Telegram brings the bot (https://core.telegram.org/bots/api#update), as far as the bot reads it.
+
+/** Who wrote a message or pressed a button, as Telegram names them. */
+interface TelegramUser {
+  id: number;
+  first_name?: string;
+  username?: string;
+}
+
+/** A message of a chat. */
+interface TelegramMessage {
+  from?: TelegramUser;
+  chat: {type: string};
+  /** what it says, when it is words */
+  text?: string;
+  /** the message it answers */
+  reply_to_message?: {message_id: number};
+}
+
+/** A press of a button under a message of the bot. */
+interface TelegramQuery {
+  id: string;
+  from: TelegramUser;
+  /** what the button carries */
+  data?: string;
+  /** the message the button is under */
+  message?: TelegramMessage & {message_id: number};
+}
+
+/** One piece of news from Telegram: a message, or a press of a button. */
+interface TelegramUpdate {
+  update_id: number;
+  message?: TelegramMessage;
+  callback_query?: TelegramQuery;
+}
+
 /** Whatever the bot says to a person, as it waits in the queue of their chat (relay/outbox.ts). */
 interface Saying {
   html: string;
   /** what else the message carries: its buttons */
-  extra?: Record<string, any>;
+  extra?: object;
   /** the agent it is about */
   agent?: string|null;
   /** it answers what the person did themself */
@@ -171,7 +228,7 @@ interface Saying {
  */
 function createBot({ api, config, store, codes, hub, admit, forget, statusOf, dayLines, local = null, post = null, threads = null, pace }: {
   api: ReturnType<typeof telegramApi>;
-  config: Record<string, any>;
+  config: Pick<Config, 'publicUrl'|'miniAppReady'>;
   store: InstanceType<typeof Store>;
   codes: ReturnType<typeof createCodes>;
   hub: InstanceType<typeof Hub>;
@@ -187,9 +244,9 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   const timing = { ...PACE, ...pace };
   let stopped = false;
   let state = 'starting';
-  let username = null;
+  let username: string|null = null;
   /** userId -> { text, at }: a letter the person wrote without saying whom it is for */
-  const drafts = new Map();
+  const drafts: Map<string, {text: string, at: number}> = new Map();
   /** whether this bot takes letters to agents: it needs a post to hand them to, and a memory of what its messages were about */
   const mailing = Boolean(post && threads);
   /** the questions of agents that are put to people and not answered yet */
@@ -199,9 +256,9 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
     ? { inline_keyboard: [[{ text: '🏙 Открыть городок', web_app: { url: config.publicUrl } }]] }
     : undefined;
 
-  const pairing = userId => pairingCommands(config.publicUrl, codes.issue(userId, store.get(userId).generation));
+  const pairing = (userId: string) => pairingCommands(config.publicUrl, codes.issue(userId, store.get(userId).generation));
 
-  function pairingText(userId) {
+  function pairingText(userId: string) {
     const commands = pairing(userId);
     return [
       '<b>Как подключить компьютер</b>',
@@ -228,7 +285,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
    * One attempt to send a message. It is what the queue sends through (see `say`), and what
    * `sendPairing` uses, which has to know at once whether Telegram took the message.
    */
-  const send = (chatId, html, extra = {}) => api('sendMessage', {
+  const send = (chatId: string, html: string, extra: object = {}) => api('sendMessage', {
     chat_id: chatId,
     text: html,
     parse_mode: 'HTML',
@@ -237,15 +294,15 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   });
 
   /** Whether the bot may write to a person, and they want it to. */
-  const wantsNews = userId => {
+  const wantsNews = (userId: string) => {
     const user = store.get(userId);
     return Boolean(user && user.notify && user.started);
   };
 
-  const fits = data => Buffer.byteLength(data) <= BUTTON_DATA_MAX;
+  const fits = (data: string) => Buffer.byteLength(data) <= BUTTON_DATA_MAX;
 
   /** The buttons under a piece of news: to answer the agent it is about, where it takes letters, and to open the town. */
-  function buttonsOf(news) {
+  function buttonsOf(news: News) {
     const rows = [];
     if (mailing && news.reply && news.agent && fits(`re:${news.agent}`)) rows.push([{ text: '✍ Ответить', callback_data: `re:${news.agent}` }]);
     if (openButton) rows.push(...openButton.inline_keyboard);
@@ -286,7 +343,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
    */
   const say = (userId: string, html: string, extra: object = {}, agent: string|null = null) => outbox.push(userId, { html, extra, agent, direct: true });
 
-  function statusText(userId, now) {
+  function statusText(userId: string, now: number) {
     const { agents, collector } = hub.view(userId, now);
     if (!collector.seenAt) return 'Компьютер ещё не подключён. Команда для подключения: /code';
     const mains = agents.filter(agent => agent.role === 'main');
@@ -300,7 +357,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
     return lines.join('\n');
   }
 
-  function todayText(userId, now) {
+  function todayText(userId: string, now: number) {
     const { agents, day, collector } = hub.view(userId, now);
     if (!collector.seenAt) return 'Компьютер ещё не подключён. Команда для подключения: /code';
     const lines = dayLines(day, agents, now);
@@ -330,10 +387,10 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   // ---- letters to agents ------------------------------------------------------------------------
 
   /** What an agent of a person is called now: by all of their agents, as in every message about it (relay/names.ts). */
-  const nameOf = (userId, fact, now) => namesOf(hub.view(userId, now).agents).of(fact);
+  const nameOf = (userId: string, fact: Fact, now: number) => namesOf(hub.view(userId, now).agents).of(fact);
 
   /** The agents of a person that a letter would reach now. */
-  function reachable(userId, now) {
+  function reachable(userId: string, now: number) {
     return hub.view(userId, now).agents.filter(fact => {
       if (fact.role !== 'main' || !fact.takesLetters || !fits(`re:${fact.id}`)) return false;
       const where = hub.computerOf(userId, fact.id, now);
@@ -342,7 +399,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   }
 
   /** Why there is nobody to write to, in words for the person. */
-  function whyNobody(userId, now) {
+  function whyNobody(userId: string, now: number) {
     const { collector } = hub.view(userId, now);
     if (!collector.seenAt) return 'Компьютер ещё не подключён. Команда для подключения: /code';
     if (!collector.online) return 'Компьютер сейчас не на связи: написать агентам нельзя.';
@@ -354,14 +411,14 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
    * The agents to choose from, a button each: `kind` says what choosing one means (see `pressed`).
    * A button says the name the messages about that agent say: sessions of one project are told apart there.
    */
-  function choiceOf(userId, facts, kind, now) {
+  function choiceOf(userId: string, facts: Fact[], kind: 're'|'to', now: number) {
     const names = namesOf(hub.view(userId, now).agents);
     return { inline_keyboard: facts.map(fact => [{ text: names.of(fact), callback_data: `${kind}:${fact.id}` }]) };
   }
 
   // ---- questions of agents -----------------------------------------------------------------------
 
-  const cut = (words, max) => (words.length > max ? `${words.slice(0, max - 1).trimEnd()}…` : words);
+  const cut = (words: string, max: number) => (words.length > max ? `${words.slice(0, max - 1).trimEnd()}…` : words);
 
   /**
    * A part of a question as a message: who asks, what, and what each variant means. Where it would
@@ -371,7 +428,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   function askHtml(ask: import('./asks.ts').Ask, item: number) {
     const part = ask.items[item];
     const which = ask.items.length > 1 ? ` (${item + 1} из ${ask.items.length})` : '';
-    const lines = meanings => [
+    const lines = (meanings: boolean) => [
       `❓ <b>${escapeHtml(ask.name)}</b> спрашивает${which}${part.header ? `: <b>${escapeHtml(part.header)}</b>` : ''}`,
       escapeHtml(part.question),
       '',
@@ -383,7 +440,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   }
 
   /** The buttons under it: one for each variant, and one for an answer in the person's own words. */
-  function askButtons(ask, item) {
+  function askButtons(ask: Ask, item: number) {
     const part = ask.items[item];
     const rows = part.options.map((option, index) => [part.multiSelect
       ? { text: `${ask.picked[item].has(index) ? '☑' : '☐'} ${cut(option.label, BUTTON_TEXT_MAX)}`, callback_data: `qm:${ask.short}:${item}:${index}` }
@@ -394,15 +451,15 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   }
 
   /** The buttons under a message are taken away. (One that never had any is refused by Telegram: no matter.) */
-  const unbutton = (userId, messageId) => api('editMessageReplyMarkup', { chat_id: userId, message_id: messageId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  const unbutton = (userId: string, messageId: number) => api('editMessageReplyMarkup', { chat_id: userId, message_id: messageId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
 
   /** The buttons of a part that has its answer are taken away: it is not to be answered twice. */
-  function withoutButtons(userId, ask, item) {
+  function withoutButtons(userId: string, ask: Ask, item: number) {
     for (const [messageId, shown] of ask.messages) if (shown === item) unbutton(userId, messageId);
   }
 
   /** A question is not to be answered here any more: nothing of it is open, and none of its buttons stays. */
-  function closeAsk(userId, ask) {
+  function closeAsk(userId: string, ask: Ask) {
     for (let part = 0; part < ask.items.length; part++) withoutButtons(userId, ask, part);
     asks.close(ask);
   }
@@ -779,7 +836,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
     },
 
     /** A letter has come to its outcome on the computer it was for (relay/post.ts): its writer is told. */
-    settled(userId, letter, outcome) {
+    settled(userId: string, letter: Letter, outcome: LetterFate) {
       // (an answer to a question is taken by the agent's asker, or not needed any more; anything else is that it was lost on the way)
       const words = letter.question ? (ANSWERED[outcome] || ANSWERED.lost)(letter.name, letter.text) : OUTCOME[outcome](letter.name);
       say(userId, escapeHtml(words), { reply_markup: openButton }, letter.agent);

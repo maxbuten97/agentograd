@@ -49,7 +49,7 @@ export function seasonOf(date: Date, south: boolean = false): Air['season'] {
 }
 
 /** What falls from a sky. */
-const FALL = lookup({ rain: 'rain', storm: 'rain', snow: 'snow' });
+const FALL = lookup({ rain: 'rain', storm: 'rain', snow: 'snow' } satisfies Partial<Record<Air['sky'], 'rain'|'snow'>>);
 /** A wind of this speed and more blows as hard as the picture can show. */
 const GALE_KMH = 45;
 

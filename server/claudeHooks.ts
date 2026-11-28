@@ -86,11 +86,11 @@ function askHookFor(how: Parameters<typeof hookFor>[0]) {
 /** By which shell, and with what command, the program of Агентоград is started as `what` (a waiter, an asker). */
 function runs({ node, program, platform = process.platform, bash = platform !== 'win32' || gitBash() !== null }: Parameters<typeof hookFor>[0], what: string) {
   if (!bash) {
-    const quoted = text => `'${text.replace(/'/g, "''")}'`;
+    const quoted = (text: string) => `'${text.replace(/'/g, "''")}'`;
     return { shell: 'powershell', command: `& ${quoted(node)} ${quoted(program)} ${what}${AS_THE_WAITER_ENDED}` };
   }
   // (to bash a backslash is no part of a path: the paths of Windows are written with the other slash)
-  const quoted = text => `'${(platform === 'win32' ? text.replace(/\\/g, '/') : text).replace(/'/g, "'\\''")}'`;
+  const quoted = (text: string) => `'${(platform === 'win32' ? text.replace(/\\/g, '/') : text).replace(/'/g, "'\\''")}'`;
   return { ...(platform === 'win32' ? { shell: 'bash' } : {}), command: `${quoted(node)} ${quoted(program)} ${what}` };
 }
 
@@ -108,15 +108,26 @@ function groupsFor(how: Parameters<typeof hookFor>[0], { questions = false }: {q
   ];
 }
 
-/** Whether a hook of the settings file is one of ours: wherever its program is, or was. */
-function isOurs(hook) {
+/**
+ * Whether a hook of the settings file is one of ours: wherever its program is, or was.
+ * @param hook whatever stands in the file where a hook would: the file is Claude Code's, and a person's
+ *        to write in. Of any type until it is looked at, which is the first thing done here
+ */
+function isOurs(hook: any): boolean {
   if (!hook || typeof hook !== 'object' || typeof hook.command !== 'string') return false;
   const trimmed = hook.command.trimEnd();
   const command = trimmed.endsWith(AS_THE_WAITER_ENDED) ? trimmed.slice(0, -AS_THE_WAITER_ENDED.length) : trimmed;
   return command.endsWith(` ${WAIT}`) || command.endsWith(` ${ASK}`);
 }
 
-const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/**
+ * Whether something is a record of JSON (and no list of it). What is in one is whatever the settings
+ * file of Claude Code says there: every field is looked at where it is read.
+ */
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/** Our hooks as they are to stand in the settings: what `groupsFor` makes. */
+type Groups = ReturnType<typeof groupsFor>;
 
 /**
  * @param file the settings file of Claude Code
@@ -129,8 +140,8 @@ function read(file: string): {raw: string|null, settings: Record<string, unknown
   try {
     raw = whileBusy(() => fs.readFileSync(file, 'utf8'));
   } catch (err) {
-    if (err.code === 'ENOENT') return { raw: null, settings: {} };
-    throw new HooksError(`Файл настроек Claude Code ${file} не читается (${err.code || err.message}).`);
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { raw: null, settings: {} };
+    throw new HooksError(`Файл настроек Claude Code ${file} не читается (${(err as NodeJS.ErrnoException).code || (err as Error).message}).`);
   }
   let settings;
   try {
@@ -145,9 +156,9 @@ function read(file: string): {raw: string|null, settings: Record<string, unknown
 }
 
 /** The settings without our hooks: every other hook, and everything else, as it was. */
-function without(settings) {
+function without(settings: Record<string, unknown>): Record<string, unknown> {
   if (!isRecord(settings.hooks)) return settings;
-  const hooks = {};
+  const hooks: Record<string, unknown> = {};
   for (const [event, groups] of Object.entries(settings.hooks)) {
     if (!Array.isArray(groups)) {
       hooks[event] = groups;
@@ -165,9 +176,10 @@ function without(settings) {
 }
 
 /** The settings with these hooks of ours, each once, and no other hook of ours. */
-function withHooks(settings, groups) {
+function withHooks(settings: Record<string, unknown>, groups: Groups): Record<string, unknown> {
   const clean = without(settings);
-  const hooks = { ...(clean.hooks || {}) };
+  // (the hooks of settings that were read are a record, where there are any: `read` saw to it, and `without` keeps them one)
+  const hooks: Record<string, unknown> = { ...(clean.hooks as Record<string, unknown>|undefined || {}) };
   for (const { event, group } of groups) hooks[event] = [...(Array.isArray(hooks[event]) ? hooks[event] : []), group];
   return { ...clean, hooks };
 }
@@ -176,11 +188,11 @@ function withHooks(settings, groups) {
  * A hook where it stands, as a text that is the same for the same hook in the same place: under
  * its event, for the tools its group names, with its fields in whatever order they are written.
  */
-const written = (event, group, hook) => JSON.stringify([event, typeof group.matcher === 'string' ? group.matcher : null, Object.entries(hook).sort(([a], [b]) => (a < b ? -1 : 1))]);
+const written = (event: string, group: {matcher?: unknown}, hook: object) => JSON.stringify([event, typeof group.matcher === 'string' ? group.matcher : null, Object.entries(hook).sort(([a], [b]) => (a < b ? -1 : 1))]);
 
 /** Whether the settings have exactly these hooks of ours, and no other of ours (and so need no change). */
-function has(settings, groups) {
-  const found = [];
+function has(settings: Record<string, unknown>, groups: Groups): boolean {
+  const found: string[] = [];
   for (const [event, itsGroups] of Object.entries(isRecord(settings.hooks) ? settings.hooks : {})) {
     for (const group of Array.isArray(itsGroups) ? itsGroups : []) {
       if (!isRecord(group) || !Array.isArray(group.hooks)) continue;
@@ -193,7 +205,7 @@ function has(settings, groups) {
 }
 
 /** Whether the settings have any hook of ours at all. */
-const hasAny = settings => isRecord(settings.hooks) && Object.values(settings.hooks).some(groups => Array.isArray(groups)
+const hasAny = (settings: Record<string, unknown>) => isRecord(settings.hooks) && Object.values(settings.hooks).some(groups => Array.isArray(groups)
   && groups.some(group => isRecord(group) && Array.isArray(group.hooks) && group.hooks.some(isOurs)));
 
 /**
@@ -201,7 +213,7 @@ const hasAny = settings => isRecord(settings.hooks) && Object.values(settings.ho
  * Claude Code writes this file too: if it has changed between our reading and our writing, the change
  * is made again on what it says now.
  */
-function rewrite(file, change) {
+function rewrite(file: string, change: (settings: Record<string, unknown>) => Record<string, unknown>) {
   for (let attempt = 1; ; attempt++) {
     const { raw, settings } = read(file);
     const changed = change(settings);
@@ -223,7 +235,7 @@ function rewrite(file, change) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       replaceFile(file, text);
     } catch (err) {
-      throw new HooksError(`Файл настроек Claude Code ${file} не удалось записать (${err.code || err.message}).`);
+      throw new HooksError(`Файл настроек Claude Code ${file} не удалось записать (${(err as NodeJS.ErrnoException).code || (err as Error).message}).`);
     }
     return;
   }
@@ -255,7 +267,7 @@ function remove(file: string) {
  * @returns whether the hooks are in, as they would be put in now
  * @throws {HooksError}
  */
-function installed(file, how, also?: {questions?: boolean}): boolean {
+function installed(file: string, how: {node: string, program: string, platform?: string}, also?: {questions?: boolean}): boolean {
   return has(read(file).settings, groupsFor(how, also));
 }
 

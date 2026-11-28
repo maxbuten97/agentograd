@@ -119,7 +119,7 @@ const GLYPHS = {
 };
 
 /** Characters drawn with another glyph: Cyrillic letters shaped like Latin ones, typographic variants. */
-const ALIASES = {
+const ALIASES: Partial<Record<string, string>> = {
   А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X',
   '«': '"', '»': '"', '“': '"', '”': '"', '„': '"', '’': "'", '‘': "'",
   '—': '-', '–': '-', '−': '-', '№': 'N', '×': 'X', '•': '·', '\t': ' ', '\n': ' ', ' ': ' ',
@@ -153,7 +153,8 @@ function buildAtlas() {
   const ctx = ctxOf(canvas);
   ctx.fillStyle = '#fff';
   for (const { char, rows } of PARSED) {
-    const { x, w } = slots.get(char);
+    // (every glyph of the table was given its slot above)
+    const { x, w } = slots.get(char)!;
     rows.forEach((row, y) => {
       for (let i = 0; i < w; i++) if (row[i] === '#') ctx.fillRect(x + i, y, 1, 1);
     });
@@ -192,7 +193,8 @@ function glyphsOf(text: string) {
       const base = char.normalize('NFD')[0];
       char = slots.has(base) ? base : '?';
     }
-    list.push(slots.get(char));
+    // (by now `char` is one that has a slot: itself, its base letter, or the question mark)
+    list.push(slots.get(char)!);
   }
   if (prepared.size > 3000) prepared.clear();
   prepared.set(text, list);
@@ -256,11 +258,17 @@ function drawRun(ctx: CanvasRenderingContext2D, list: Array<{x: number, w: numbe
 }
 
 /**
+ * How a text is drawn: with a shadow or an outline of a colour (as for `color`, below), how many times
+ * magnified, and which of its ends (or its middle) stands at `x`.
+ */
+export type TextOptions = {shadow?: string, outline?: string, scale?: number, align?: 'left'|'center'|'right'};
+
+/**
  * Draws text with its top-left corner at (x, y).
  * @param color a palette key (one character) or any CSS colour
  * @returns width of the drawn text in pixels
  */
-export function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string = '7', options: {shadow?: string, outline?: string, scale?: number, align?: 'left'|'center'|'right'} = {}): number {
+export function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string = '7', options: TextOptions = {}): number {
   const { shadow = null, outline = null, scale = 1, align = 'left' } = options;
   const list = glyphsOf(text);
   const width = textWidth(text) * scale;

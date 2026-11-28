@@ -25,7 +25,6 @@ import { cleanFacts } from '../relay/sanitize.ts';
 import { createNotifier } from '../relay/notifier.ts';
 import { createStatusLine } from '../relay/status.ts';
 import { loadTown } from '../relay/town.ts';
-import { pageModule } from '../testkit/modules.ts';
 import { standInPage, START } from '../testkit/page.ts';
 import { devRelay, botRelay } from '../testkit/programs.ts';
 import { NOON, SHOP, MODEL, prompt, request, lineOf, call, says, result, compacted, LIMIT_REFUSALS, OTHER_REFUSALS } from '../testkit/transcript.ts';
@@ -514,7 +513,7 @@ describe('the town: the roof sign tells when a limit begins to hold it up and wh
 
   before(async () => {
     const [directorModule, roofsign, fontModule, eventsModule, weatherModule, config] = await Promise.all([
-      pageModule('sim', 'director.ts'), pageModule('sim', 'roofsign.ts'), pageModule('gfx', 'font.ts'), pageModule('sim', 'events.ts'), pageModule('sim', 'weather.ts'), pageModule('config.ts'),
+      import('../public/js/sim/director.ts'), import('../public/js/sim/roofsign.ts'), import('../public/js/gfx/font.ts'), import('../public/js/sim/events.ts'), import('../public/js/sim/weather.ts'), import('../public/js/config.ts'),
     ]);
     ({ Director } = directorModule);
     ({ signAt } = roofsign);

@@ -24,26 +24,26 @@ const SCHEME = 'Local ';
 const NAME_MAX = 64;
 
 /** The key the programs of this computer speak to its relay by. */
-const localKey = botToken => crypto.createHmac('sha256', botToken).update('agentograd: this computer').digest('base64url');
+const localKey = (botToken: string) => crypto.createHmac('sha256', botToken).update('agentograd: this computer').digest('base64url');
 
 /** What a request of this computer's carries in its Authorization header. */
-const localAuthorization = botToken => `${SCHEME}${localKey(botToken)}`;
+const localAuthorization = (botToken: string) => `${SCHEME}${localKey(botToken)}`;
 
 /** Whether two texts are the same, found out in a time that does not tell how much of them is. */
-function same(given, wanted) {
+function same(given: string, wanted: string) {
   const [a, b] = [Buffer.from(String(given)), Buffer.from(wanted)];
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 /** A text of a person as it is kept: a string of some length, or nothing. */
-const kept = text => (typeof text === 'string' && text.trim() ? text.trim().slice(0, NAME_MAX) : null);
+const kept = (text: unknown) => (typeof text === 'string' && text.trim() ? text.trim().slice(0, NAME_MAX) : null);
 
 function createLocal({ botToken }: {botToken: string}) {
   const authorization = localAuthorization(botToken);
   const newWord = () => crypto.randomBytes(18).toString('base64url');
   let word = newWord();
   /** who sent the word, until that is taken: { id, name, username } */
-  let claimed = null;
+  let claimed: {id: string, name: string|null, username: string|null}|null = null;
 
   return {
     /** @param header the Authorization header of a request @returns whether it is one of this computer's */
@@ -60,7 +60,7 @@ function createLocal({ botToken }: {botToken: string}) {
      * @param from who, as Telegram names them
      * @returns whether it was the word of the moment: then they are the person of this computer
      */
-    claim(sent: unknown, from: {id: string, first_name?: unknown, username?: unknown}): boolean {
+    claim(sent: unknown, from: {id: number, first_name?: unknown, username?: unknown}): boolean {
       if (typeof sent !== 'string' || !same(sent, word)) return false;
       claimed = { id: String(from.id), name: kept(from.first_name), username: kept(from.username) };
       word = newWord();

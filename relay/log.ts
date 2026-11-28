@@ -4,6 +4,6 @@
 const logTime = () => new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 /** "31 с", "4 мин": how long something lasted */
-const span = ms => (ms < 60e3 ? `${Math.round(ms / 1000)} с` : `${Math.round(ms / 60e3)} мин`);
+const span = (ms: number) => (ms < 60e3 ? `${Math.round(ms / 1000)} с` : `${Math.round(ms / 60e3)} мин`);
 
 export { logTime, span };

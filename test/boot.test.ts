@@ -5,7 +5,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { standInPage } from '../testkit/page.ts';
-import { pageUrl } from '../testkit/modules.ts';
 
 describe('the machine is switched on: for a moment its own screen, then the town', () => {
   const { open, read, Canvas } = standInPage();
@@ -114,8 +113,8 @@ describe('the machine is switched on: for a moment its own screen, then the town
   });
 
   test('every machine has its own way, and they are two different pictures', async () => {
-    const { bootOf } = await import(pageUrl('ui', 'boot.ts'));
-    const { MACHINES } = await import(pageUrl('gfx', 'machines.ts'));
+    const { bootOf } = await import('../public/js/ui/boot.ts');
+    const { MACHINES } = await import('../public/js/gfx/machines.ts');
     /** What a machine writes on a screen of 400 by 282, `t` seconds after it was switched on. */
     const writes = (machine, t) => {
       const canvas = new Canvas();

@@ -1,18 +1,19 @@
 /** What the servers of the project (the local town, the relay) share in answering requests that carry JSON. */
 
 import { send, MIME } from './static.ts';
+import type { IncomingMessage, ServerResponse } from 'http';
 
 /** An answer other than success, with the status the client should get. */
 class HttpError extends Error {
-  declare status: any;
+  declare status: number;
 
-  constructor(status, message) {
+  constructor(status: number, message: string) {
     super(message);
     this.status = status;
   }
 }
 
-const sendJson = (res, status, value) => send(res, status, JSON.stringify(value), MIME['.json']);
+const sendJson = (res: ServerResponse, status: number, value: unknown) => send(res, status, JSON.stringify(value), MIME['.json']);
 
 /**
  * Reads a JSON object from a request body of at most `limit` bytes.
@@ -21,11 +22,11 @@ const sendJson = (res, status, value) => send(res, status, JSON.stringify(value)
  *          nobody vouches for the shape of a field of it. Whoever reads one looks at it before using it.
  * @throws {HttpError} 413 for a body that is too large, 400 for one that is no JSON
  */
-function readJson(req, limit): Promise<Record<string, any>> {
+function readJson(req: IncomingMessage, limit: number): Promise<Record<string, any>> {
   return new Promise((resolve, reject) => {
-    const chunks = [];
+    const chunks: Buffer[] = [];
     let size = 0;
-    req.on('data', chunk => {
+    req.on('data', (chunk: Buffer) => {
       size += chunk.length;
       if (size > limit) {
         req.removeAllListeners('data');

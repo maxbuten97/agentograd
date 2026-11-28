@@ -3,14 +3,13 @@
 
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { pageModule } from '../testkit/modules.ts';
 
 let palette;
 let finish;
 let machines;
 
 before(async () => {
-  [palette, finish, machines] = await Promise.all([pageModule('gfx', 'palette.ts'), pageModule('gfx', 'finish.ts'), pageModule('gfx', 'machines.ts')]);
+  [palette, finish, machines] = await Promise.all([import('../public/js/gfx/palette.ts'), import('../public/js/gfx/finish.ts'), import('../public/js/gfx/machines.ts')]);
 });
 
 /** RGBA pixel data from rows of [r, g, b] (or null for a clear pixel). */

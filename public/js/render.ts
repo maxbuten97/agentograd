@@ -58,11 +58,13 @@ const BEAMS = WINDOWS.map(win => {
  */
 const STREETS: Record<'dry'|'wet'|'snow', {
   pavement: string, seam: string, edge: string, kerb: string, road: string[], flat: string,
-  /** the marks along the middle of the road; none where they cannot be seen */
-  mark: string|null, markTop: string|null,
-  /** the ruts of the wheels, where there are any */
-  rut?: string,
-}> = {
+} & ({
+  /** the marks along the middle of the road, and their lit top */
+  mark: string, markTop: string, rut?: undefined,
+} | {
+  /** none where they cannot be seen: there the road has the ruts of the wheels */
+  mark: null, markTop: null, rut: string,
+})> = {
   dry: { pavement: c3('556'), seam: c3('445'), edge: c3('667'), kerb: c3('334'), road: [c3('334'), c3('112')], flat: c3('223'), mark: c3('556'), markTop: c3('667') },
   wet: { pavement: c3('445'), seam: c3('334'), edge: c3('556'), kerb: c3('223'), road: [c3('223'), c3('001')], flat: c3('112'), mark: c3('445'), markTop: c3('556') },
   // under snow the marks cannot be seen: two ruts where the wheels go
@@ -97,7 +99,8 @@ function drawStreet(ctx: CanvasRenderingContext2D, width: number, y: number, cam
       if (smooth) rect(ctx, x, y + 16, 12, 1, street.markTop);
     }
   } else {
-    for (const rut of [12, 21]) rect(ctx, 0, y + rut, width, 1, street.rut);
+    // (a street without marks is one with ruts: see STREETS; a mark, where there is one, is a colour, never '')
+    for (const rut of [12, 21]) rect(ctx, 0, y + rut, width, 1, street.rut!);
   }
 }
 
@@ -154,7 +157,8 @@ function drawAgent(ctx: CanvasRenderingContext2D, actor: CastActor, machine: Mac
 
   if (pose.asleep) {
     const left = x - 15;
-    const mattress = y - actor.spot.lift - 3;
+    // (whoever sleeps is on a spot, a bed, and every bed says how high its mattress is: world/map.ts)
+    const mattress = y - actor.spot!.lift! - 3;
     blit(ctx, character.sleeping, left - 2, mattress - 12);
     const breath = Math.sin(actor.clock * 1.6 + actor.offset * 6) > 0.2 ? 1 : 0;
     rect(ctx, left + 10, mattress - 4 - breath, 18, 4 + breath, character.look.shirt[0]);
@@ -164,13 +168,15 @@ function drawAgent(ctx: CanvasRenderingContext2D, actor: CastActor, machine: Mac
   }
 
   if (machine.light.shadows) castShadow(ctx, x, y, 6);
-  const frame = character.frames[pose.frame];
+  // (a pose that is not asleep names its frame: sim/actor.ts poseOf)
+  const frame = character.frames[pose.frame!];
   const left = x - FRAME.footX + (pose.dx || 0);
   const top = y - FRAME.h + (pose.dy || 0);
   const mirror = actor.facing < 0;
-  const height = /^(sit|type)/.test(pose.frame) ? 22 : 26;
+  const height = /^(sit|type)/.test(pose.frame!) ? 22 : 26;
   // out in the rain with no roof overhead: an umbrella, its shaft behind the head
-  const umbrella = air.fall === 'rain' && !isIndoors(actor.level, actor.x) && !(actor.arrived && actor.spot.roofed);
+  // (whoever has arrived has the spot it arrived on)
+  const umbrella = air.fall === 'rain' && !isIndoors(actor.level, actor.x) && !(actor.arrived && actor.spot!.roofed);
   if (umbrella) blit(ctx, character.umbrella, x - (character.umbrella.w >> 1), y - height - UMBRELLA_RISE);
   blit(ctx, frame, left, top, mirror);
   if (isBlinking(actor)) {
@@ -243,14 +249,15 @@ function sunbeams(ctx: CanvasRenderingContext2D, sky: ReturnType<typeof skyFor>)
 
 export class Renderer {
   declare canvas: HTMLCanvasElement;
-  declare ctx: CanvasRenderingContext2D | null;
+  declare ctx: CanvasRenderingContext2D;
   declare outdoor: HTMLCanvasElement;
-  declare outdoorCtx: CanvasRenderingContext2D | null;
+  declare outdoorCtx: CanvasRenderingContext2D;
   declare sceneries: Map<string, ReturnType<typeof buildScenery>>;
-  declare machine: Machine | undefined;
-  declare quantize: Quantizer | undefined;
-  declare sky: DeepSky | FlatSky | undefined;
-  declare skin: Skin | undefined;
+  // (the machine and what goes with it are set by `setMachine`: the constructor calls it)
+  declare machine: Machine;
+  declare quantize: Quantizer;
+  declare sky: DeepSky | FlatSky;
+  declare skin: Skin;
 
   /** @param canvas the screen */
   constructor(canvas: HTMLCanvasElement, machine: Machine) {
@@ -282,7 +289,8 @@ export class Renderer {
     // (taken out and put back, so the map runs from the look used longest ago to the one in use)
     this.sceneries.delete(key);
     this.sceneries.set(key, scenery);
-    if (this.sceneries.size > KEPT_SCENERIES) this.sceneries.delete(this.sceneries.keys().next().value);
+    // (a map that holds more than it may keep has a first key)
+    if (this.sceneries.size > KEPT_SCENERIES) this.sceneries.delete(this.sceneries.keys().next().value!);
     return scenery;
   }
 
@@ -449,16 +457,19 @@ export class Renderer {
     // ---- bubbles and name tags, never dimmed -----------------------------------------------------
     const hits: Array<Box & {id: string}> = [];
     for (const { actor } of everyone) {
-      const box = bounds.get(actor);
-      const urgent = actor.intent.mode === 'attention';
-      drawBubble(ctx, this.skin, box.bubbleX, box.bubbleY, actor.intent.icon, time + actor.offset, urgent);
+      // (everyone was painted above, outdoors or indoors, and their bounds were kept)
+      const box = bounds.get(actor)!;
+      // (whoever the director keeps has an intent: it is read from the sheet as the actor is cast)
+      const urgent = actor.intent!.mode === 'attention';
+      drawBubble(ctx, this.skin, box.bubbleX, box.bubbleY, actor.intent!.icon, time + actor.offset, urgent);
       const selected = actor.id === view.selectedId;
       if (selected || actor.id === view.hoverId) {
         const bob = selected ? Math.floor(time * 2.5) % 2 : 0;
-        const tagY = box.bubbleY - (actor.intent.icon === 'zzz' ? 22 : 24);
+        const tagY = box.bubbleY - (actor.intent!.icon === 'zzz' ? 22 : 24);
         drawText(ctx, view.nameOf(actor), box.bubbleX, tagY - bob, selected ? c3('774') : c3('777'), { outline: c3('001'), align: 'center' });
         // whoever is looked at while painting shows the picture: the easel itself is only ten pixels wide
-        if (actor.arrived && actor.spot.act === 'paint') drawPicture(ctx, scene.easel, box.bubbleX, tagY - 5);
+        // (and whoever has arrived has the spot it arrived on)
+        if (actor.arrived && actor.spot!.act === 'paint') drawPicture(ctx, scene.easel, box.bubbleX, tagY - 5);
       }
       hits.push({ id: actor.id, x: box.x - camX, y: box.y + groundY, w: box.w, h: box.h });
     }

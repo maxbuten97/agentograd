@@ -34,7 +34,7 @@ const COMMENT_LINE = /^\s*(?:\*|\/\/|\/\*)/;
 const LITERAL = /^\s*(['"])([^'"\n]+)\1\s*$/;
 const SIBLING = /^\.\/([\w-]+\.ts)$/;
 
-const asciiOnly = source => source.replace(/[^\x00-\x7f]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const asciiOnly = (source: string) => source.replace(/[^\x00-\x7f]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /**
  * What a module asks for, by the names it writes.
@@ -62,8 +62,8 @@ function askedBy(source: string, name: string): string[] {
  * @returns name -> the module as JavaScript, the entry first
  */
 function collectorSources(dir: string): Map<string, string> {
-  const sources = new Map();
-  const read = (name, askedFor) => {
+  const sources = new Map<string, string>();
+  const read = (name: string, askedFor: string) => {
     if (sources.has(name)) return;
     const file = path.join(dir, name);
     if (!fs.existsSync(file)) throw new Error(`the collector cannot be packed: ${askedFor} asks for ./${name}, and there is no ${name} beside it`);
@@ -71,7 +71,7 @@ function collectorSources(dir: string): Map<string, string> {
     try {
       source = withoutTypes(fs.readFileSync(file, 'utf8'));
     } catch (failure) {
-      throw new Error(`the collector cannot be packed: ${name} cannot be made into JavaScript: ${failure.message}`);
+      throw new Error(`the collector cannot be packed: ${name} cannot be made into JavaScript: ${(failure as Error).message}`);
     }
     sources.set(name, source);
     for (const asked of askedBy(source, name)) {

@@ -33,7 +33,7 @@ const LIST_ITEM = /^(?:[-*+•]|\d{1,3}[.)])\s+(.*)$/;
 const BETWEEN_SENTENCES = /(?<=[.!?…])\s+(?=[A-ZА-ЯЁ0-9«"'([•✓✅⚠❗])/;
 
 /** The text of one line of markdown without its marks: what would be read, not what was typed. */
-function unmarked(line) {
+function unmarked(line: string): string {
   return line
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1') // an image: its caption
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1') // a link: its words
@@ -50,14 +50,17 @@ function unmarked(line) {
     .trim();
 }
 
+/** A piece of a report that can be taken or left whole: a sentence of running text, or an item of a list. */
+type Piece = {text: string, item: boolean};
+
 /**
  * A report as the paragraphs it is made of, each a list of the pieces that can be taken or left
  * whole: the sentences of running text, the items of a list. Code, tables and headings are left out.
  */
-function paragraphsOf(report): Array<Array<{text: string, item: boolean}>> {
-  const paragraphs = [];
+function paragraphsOf(report: string): Piece[][] {
+  const paragraphs: Piece[][] = [];
   /** the pieces of the paragraph that is open, and its running text that is not cut into sentences yet */
-  let pieces = [];
+  let pieces: Piece[] = [];
   let running = '';
   let fenced = false;
   const cut = () => {
@@ -88,9 +91,9 @@ function paragraphsOf(report): Array<Array<{text: string, item: boolean}>> {
     if (item) {
       cut();
       pieces.push({ text, item: true });
-    } else if (!running && pieces.length && pieces.at(-1).item) {
+    } else if (!running && pieces.length && pieces.at(-1)!.item) {
       // a line under an item of a list goes on with that item
-      pieces.at(-1).text += ` ${text}`;
+      pieces.at(-1)!.text += ` ${text}`;
     } else {
       running = running ? `${running} ${text}` : text;
     }
@@ -100,7 +103,7 @@ function paragraphsOf(report): Array<Array<{text: string, item: boolean}>> {
 }
 
 /** The beginning of a piece that is too long to be taken whole, cut between two words. */
-function shortened(text, max) {
+function shortened(text: string, max: number): string {
   const room = cutAt(text, max - 1);
   const atWord = room.replace(/\s+\S*$/, '');
   return `${(atWord.length >= max / 2 ? atWord : room).replace(/[\s.,;:—–-]+$/, '')}…`;
@@ -114,11 +117,11 @@ function shortened(text, max) {
  */
 function digestOf(report: unknown, max: number = DIGEST_MAX): string|null {
   if (typeof report !== 'string') return null;
-  const lines = [];
+  const lines: string[] = [];
   // (half a character left over by whoever cut the text before is no character)
   const whole = report.slice(0, READ_MAX).toWellFormed();
   /** Takes a piece, on a line of its own or after the last one, if the gist has room for it. */
-  const take = (text, onNewLine) => {
+  const take = (text: string, onNewLine: boolean) => {
     const with_ = onNewLine || !lines.length ? [...lines, text] : [...lines.slice(0, -1), `${lines.at(-1)} ${text}`];
     if (with_.length > MAX_LINES || with_.join('\n').length > max) return false;
     lines.splice(0, lines.length, ...with_);

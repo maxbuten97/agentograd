@@ -18,8 +18,11 @@ export const OFFICE = { x: 620, w: 344 };
 const hx = HOME.x;
 const ox = OFFICE.x;
 
+/** A walkable line: its name, the y of its floor, and the x it runs from and to. */
+export type Level = {id: string, y: number, x0: number, x1: number};
+
 /** Walkable lines. Every level is a horizontal segment actors can walk along. */
-export const LEVELS = {
+export const LEVELS: Record<string, Level> = {
   G: { id: 'G', y: 0, x0: 12, x1: WORLD.w - 12 },
   H1: { id: 'H1', y: -FLOOR_H, x0: hx + 12, x1: hx + HOME.w - 8 },
   O1: { id: 'O1', y: -FLOOR_H, x0: ox + 10, x1: ox + OFFICE.w - 8 },
@@ -38,8 +41,11 @@ export const DOORS = { home: hx + HOME.w - 2, office: ox + 2 };
 /** Where helper robots roll out from. */
 export const BOT_GARAGE = { level: 'G', x: ox + 330 };
 
+/** A room: its name, the level it is on (a key of LEVELS), and the x it runs from and to. */
+export type Room = {id: string, level: string, x0: number, x1: number};
+
 /** Rooms: used for the lights (a room is lit while somebody awake is inside). */
-export const ROOMS = [
+export const ROOMS: Room[] = [
   { id: 'living', level: 'G', x0: hx + WALL, x1: hx + 153 },
   { id: 'kitchen', level: 'G', x0: hx + 153, x1: hx + HOME.w - WALL },
   { id: 'studio', level: 'H1', x0: hx + WALL, x1: hx + 80 },
@@ -56,7 +62,7 @@ export const ROOMS = [
 export type Box = {x: number, y: number, w: number, h: number};
 
 /** The rectangle of a room in world coordinates: from its ceiling to its floor. */
-export const roomBox = (room: typeof ROOMS[number]): Box => ({ x: room.x0, y: LEVELS[room.level].y - ROOM_H, w: room.x1 - room.x0, h: ROOM_H });
+export const roomBox = (room: Room): Box => ({ x: room.x0, y: LEVELS[room.level].y - ROOM_H, w: room.x1 - room.x0, h: ROOM_H });
 
 export const MAX_AGENTS = 8;
 export const MAX_BOTS = 8;
@@ -178,8 +184,11 @@ for (let i = 0; i < LIFT.levels.length; i++) {
   for (let j = i + 1; j < LIFT.levels.length; j++) LINKS.push([LIFT.levels[i], LIFT.x, LIFT.levels[j], LIFT.x, 'lift']);
 }
 
-function hopsFrom(level: string) {
-  const hops = [];
+/** A way off a level: the stairs or the lift to the level `to`, from `fromX` on this level to `toX` on that one. */
+type Hop = {to: string, fromX: number, toX: number, kind: 'stairs'|'lift'};
+
+function hopsFrom(level: string): Hop[] {
+  const hops: Hop[] = [];
   for (const [a, xa, b, xb, kind] of LINKS) {
     if (a === level) hops.push({ to: b, fromX: xa, toX: xb, kind });
     else if (b === level) hops.push({ to: a, fromX: xb, toX: xa, kind });
@@ -197,10 +206,12 @@ export type Leg = {t: 'walk', x: number} | {t: 'stairs'|'lift', from: string, to
 /** Plans how to get from one point to another. */
 export function planRoute(fromLevel: string, fromX: number, toLevel: string, toX: number): Leg[] {
   // breadth-first search over levels (there are five of them)
-  const cameBy = new Map([[fromLevel, null]]);
+  /** level -> the hop it was reached by, with the level that hop is `from`; null for the level the route begins on */
+  const cameBy: Map<string, (Hop & {from: string})|null> = new Map([[fromLevel, null]]);
   const queue = [fromLevel];
   while (queue.length && !cameBy.has(toLevel)) {
-    const level = queue.shift();
+    // (the queue is not empty: the loop has just asked)
+    const level = queue.shift()!;
     for (const hop of hopsFrom(level)) {
       if (cameBy.has(hop.to)) continue;
       cameBy.set(hop.to, { ...hop, from: level });
@@ -210,7 +221,8 @@ export function planRoute(fromLevel: string, fromX: number, toLevel: string, toX
   if (!cameBy.has(toLevel)) throw new Error(`no route from ${fromLevel} to ${toLevel}`);
 
   const hops = [];
-  for (let level = toLevel; cameBy.get(level); level = cameBy.get(level).from) hops.unshift(cameBy.get(level));
+  // (the hop a level was reached by is there wherever it is read: the loop goes on only while it is)
+  for (let level = toLevel; cameBy.get(level); level = cameBy.get(level)!.from) hops.unshift(cameBy.get(level)!);
 
   const legs: Leg[] = [];
   let x = fromX;

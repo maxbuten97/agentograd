@@ -15,14 +15,30 @@
 
 import config from './config.ts';
 import { localDate, startOfDay } from './day.ts';
+import type { Kind, Tally, Work } from '../types/facts.ts';
+
+/** The counts of some stretch of work as they are kept: with the files that were changed by their paths, each once (see `newTally`). */
+type Counts = {calls: number, failed: number, files: Set<string>};
+
+/** The work of one calendar day as it is kept: see `newDay`. `from`: the midnight the day began with. */
+type Day = Counts & {date: string, from: number, turns: number, workMs: number, kinds: Work['kinds']};
+
+/** The book of a session: what each thing in it is, is said at `createBook`. */
+export interface Book {
+  turn: Counts;
+  turnCounted: boolean;
+  workFrom: number|null;
+  requestAt: number|null;
+  day: Day|null;
+}
 
 /** What has been done over some stretch of work: calls issued, calls that failed, files changed. */
-const newTally = () => ({ calls: 0, failed: 0, files: new Set() });
+const newTally = (): Counts => ({ calls: 0, failed: 0, files: new Set() });
 
 /** The work of one calendar day (this computer's clock). */
-const newDay = at => ({ ...newTally(), date: localDate(at), from: startOfDay(at), turns: 0, workMs: 0, kinds: {} });
+const newDay = (at: number): Day => ({ ...newTally(), date: localDate(at), from: startOfDay(at), turns: 0, workMs: 0, kinds: {} });
 
-function createBook() {
+function createBook(): Book {
   return {
     /** the work of the turn that is running, or of the last one; counted from where the turn was read from */
     turn: newTally(),
@@ -41,7 +57,7 @@ function createBook() {
  * The day `at` falls on, for counting into. An entry stamped with an earlier day than the one being
  * counted is not today's work, and gets no day (null).
  */
-function dayFor(book, at) {
+function dayFor(book: Book, at: number): Day|null {
   if (!(at > 0)) return null; // an entry without a time, before any that had one: it is on no day
   const date = localDate(at);
   if (!book.day || date > book.day.date) book.day = newDay(at);
@@ -49,7 +65,7 @@ function dayFor(book, at) {
 }
 
 /** Gives the day the time the turn has worked since it was last given: up to the entry at `at`. */
-function accrue(book, at) {
+function accrue(book: Book, at: number) {
   if (book.workFrom === null || at <= book.workFrom) return;
   const day = dayFor(book, at);
   // (a turn that began yesterday works today from midnight)
@@ -61,7 +77,7 @@ function accrue(book, at) {
 }
 
 /** The turn is counted among the turns of the day it ended on: once, however many times it ends. */
-function countTurn(book, at) {
+function countTurn(book: Book, at: number) {
   if (book.turnCounted) return;
   const day = dayFor(book, at);
   if (day) day.turns++;
@@ -73,7 +89,7 @@ function countTurn(book, at) {
  * worked up to the prompt and is over. (So is one left running when the session was killed and
  * taken up hours later: such a silence is not work.)
  */
-function turnBegins(book, at) {
+function turnBegins(book: Book, at: number) {
   if (book.workFrom !== null) {
     const worked = book.workFrom;
     accrue(book, at);
@@ -86,7 +102,7 @@ function turnBegins(book, at) {
 }
 
 /** A model request starts at `at`: in a session where no turn runs, work begins there if the model answers. */
-function requestStarts(book, at) {
+function requestStarts(book: Book, at: number) {
   accrue(book, at);
   if (book.workFrom === null && book.requestAt === null) book.requestAt = at;
 }
@@ -97,7 +113,7 @@ function requestStarts(book, at) {
  * shows a turn that goes on.
  * @param goesOn a tool call, a result or a part of a longer answer: more than the last words of a turn
  */
-function turnWorks(book, at, goesOn: boolean) {
+function turnWorks(book: Book, at: number, goesOn: boolean) {
   if (book.workFrom === null) {
     if (book.requestAt !== null) book.workFrom = book.requestAt;
     else if (goesOn) book.workFrom = at;
@@ -106,7 +122,7 @@ function turnWorks(book, at, goesOn: boolean) {
 }
 
 /** A tool call of this kind of work was issued at `at`. */
-function callIssued(book, at, kind) {
+function callIssued(book: Book, at: number, kind: Kind) {
   const day = dayFor(book, at);
   book.turn.calls++;
   if (day) {
@@ -120,7 +136,7 @@ function callIssued(book, at, kind) {
  * @param failed the tool returned an error
  * @param changed the file the call changed, when it went through and changed one
  */
-function resultCame(book, at, failed: boolean, changed: string|null) {
+function resultCame(book: Book, at: number, failed: boolean, changed: string|null) {
   const day = dayFor(book, at);
   if (failed) {
     book.turn.failed++;
@@ -132,7 +148,7 @@ function resultCame(book, at, failed: boolean, changed: string|null) {
 }
 
 /** The turn ends at `at`. */
-function turnEnds(book, at) {
+function turnEnds(book: Book, at: number) {
   accrue(book, at);
   countTurn(book, at);
   book.workFrom = null;
@@ -143,10 +159,10 @@ function turnEnds(book, at) {
  * What the book says of the last turn and of the day, to put back if what follows turns out to be
  * no turn at all (a request in an idle session that ends in a compaction).
  */
-const kept = book => ({ turn: book.turn, turnCounted: book.turnCounted, day: book.day, workMs: book.day ? book.day.workMs : 0 });
+const kept = (book: Book) => ({ turn: book.turn, turnCounted: book.turnCounted, day: book.day, workMs: book.day ? book.day.workMs : 0 });
 
 /** Puts back what `kept` took: no turn runs, and the time since then was nobody's work. */
-function putBack(book, was) {
+function putBack(book: Book, was: ReturnType<typeof kept>) {
   book.turn = was.turn;
   book.turnCounted = was.turnCounted;
   book.workFrom = null;
@@ -154,13 +170,13 @@ function putBack(book, was) {
   if (was.day && was.day === book.day) book.day.workMs = was.workMs;
 }
 
-const publicTally = tally => ({ calls: tally.calls, failed: tally.failed, files: tally.files.size });
+const publicTally = (tally: Counts): Tally => ({ calls: tally.calls, failed: tally.failed, files: tally.files.size });
 
 /** What the last turn has done, in counts. */
-const turnOf = book => publicTally(book.turn);
+const turnOf = (book: Book) => publicTally(book.turn);
 
 /** @returns the work of the latest day, null when nothing was counted */
-function dayOf(book): {date: string, turns: number, workMs: number, calls: number, failed: number, files: number, kinds: Record<string, number>}|null {
+function dayOf(book: Book): {date: string, turns: number, workMs: number, calls: number, failed: number, files: number, kinds: Work['kinds']}|null {
   const day = book.day;
   if (!day) return null;
   return { date: day.date, turns: day.turns, workMs: day.workMs, ...publicTally(day), kinds: { ...day.kinds } };

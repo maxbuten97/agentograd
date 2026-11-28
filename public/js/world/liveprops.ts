@@ -19,21 +19,22 @@ const ox = OFFICE.x;
 const ROOF = -FLOOR_H * 3;
 
 /** Which of `count` animation frames is showing at time `t` when they change `rate` times a second. */
-const tick = (t, rate, count) => ((Math.floor(t * rate) % count) + count) % count;
+const tick = (t: number, rate: number, count: number) => ((Math.floor(t * rate) % count) + count) % count;
 
-function line(ctx, x0, y0, x1, y1, color) {
+function line(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, color: string) {
   const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
   for (let i = 0; i <= steps; i++) rect(ctx, Math.round(x0 + ((x1 - x0) * i) / steps), Math.round(y0 + ((y1 - y0) * i) / steps), 1, 1, color);
 }
 
-function steam(ctx, x, y, t, color) {
+function steam(ctx: CanvasRenderingContext2D, x: number, y: number, t: number, color: string) {
   for (let k = 0; k < 3; k++) {
     const age = (t * 0.9 + k / 3) % 1;
     rect(ctx, x + k * 2 + Math.round(Math.sin(age * 6 + k) * 1.2), y - Math.round(age * 8), 1, 1, color);
   }
 }
 
-function liftDoor(ctx, level, open) {
+/** @param level the level the door is on: a key of LEVELS @param open how far it is open, 0..1 */
+function liftDoor(ctx: CanvasRenderingContext2D, level: string, open: number) {
   const floorY = LEVELS[level].y;
   const gap = Math.round(9 * Math.min(1, open));
   if (gap > 0) {
@@ -53,8 +54,13 @@ function liftDoor(ctx, level, open) {
 // Screens
 // ---------------------------------------------------------------------------------------------
 
-/** A 10x7 desk monitor. */
-function monitor(ctx, x, y, mode, t, seed) {
+/**
+ * A 10x7 desk monitor.
+ * @param mode what it shows: see Scene.desks (sim/director.ts)
+ * @param t seconds
+ * @param seed which monitor it is: every one shows its own lines
+ */
+function monitor(ctx: CanvasRenderingContext2D, x: number, y: number, mode: string, t: number, seed: number) {
   switch (mode) {
     case 'code':
     case 'term': {
@@ -106,7 +112,7 @@ function monitor(ctx, x, y, mode, t, seed) {
   }
 }
 
-function television(ctx, mode, t) {
+function television(ctx: CanvasRenderingContext2D, mode: Scene['tv'], t: number) {
   const x = hx + 126;
   const y = -29;
   if (mode === 'game') {
@@ -152,7 +158,7 @@ const BOARD_STROKES: Array<[x: number, y: number, w: number, h: number, color: s
   [4, 18, 20, 1, '334'], [4, 20, 14, 1, '334'], [30, 18, 4, 3, '750'], [36, 18, 16, 1, '334'], [36, 20, 9, 1, '334'],
 ];
 
-function whiteboard(ctx, strokes) {
+function whiteboard(ctx: CanvasRenderingContext2D, strokes: number) {
   const x = ox + 263;
   const y = -FLOOR_H * 2 - 38;
   // the board fills up while somebody writes, stays full for a moment, then is wiped
@@ -176,7 +182,7 @@ function whiteboard(ctx, strokes) {
  * @param clock what the clock on the wall shows: the time of the town's city
  */
 export function liveInBack(ctx: CanvasRenderingContext2D, scene: Scene, doors: Director['doors'], strokes: number, t: number, clock: {hour: number, minute: number}) {
-  for (const level of ['G', 'O1', 'O2']) liftDoor(ctx, level, doors.lift[level]);
+  for (const level of ['G', 'O1', 'O2'] as const) liftDoor(ctx, level, doors.lift[level]);
 
   television(ctx, scene.tv, t);
   blit(ctx, paintingAt(scene.easel.seed, scene.easel.progress).easel, hx + 34, -FLOOR_H - 23);
@@ -218,7 +224,7 @@ export function liveInBack(ctx: CanvasRenderingContext2D, scene: Scene, doors: D
 }
 
 /** Server racks: a quiet twinkle, busy when somebody is in the room. */
-function serverLights(ctx, visitors, t) {
+function serverLights(ctx: CanvasRenderingContext2D, visitors: number, t: number) {
   const s = -FLOOR_H * 2;
   const beat = Math.floor(t * (2 + visitors * 4));
   for (let rack = 0; rack < 6; rack++) {
@@ -392,7 +398,8 @@ export function liveGlow(ctx: CanvasRenderingContext2D, night: number, t: number
   if (headline) {
     drawText(ctx, fitText(headline, SIGN_W - 2), ox + 300, ROOF - 33, tick(t, 6, 2) ? c3('577') : c3('777'), { align: 'center' });
   } else if (sign.kind !== 'name') {
-    drawText(ctx, fitText(sign.text, SIGN_W), ox + 300, ROOF - 33, sign.kind === 'limit' ? c3('752') : c3('577'), { align: 'center' });
+    // (only the name of the town comes without a text: sim/roofsign.ts signAt)
+    drawText(ctx, fitText(sign.text!, SIGN_W), ox + 300, ROOF - 33, sign.kind === 'limit' ? c3('752') : c3('577'), { align: 'center' });
   } else {
     const title = 'АГЕНТОГРАД';
     const left = ox + 300 - Math.round(textWidth(title) / 2);

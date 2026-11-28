@@ -71,7 +71,7 @@ class WeatherWatch {
   declare failing: boolean;
   declare retryMs: number;
   declare askAddressAt: number;
-  declare elsewhere: any;
+  declare elsewhere: string|null;
   declare zoneHasNoCity: boolean;
   declare notFound: boolean;
   declare timer: NodeJS.Timeout | null;
@@ -123,7 +123,7 @@ class WeatherWatch {
   }
 
   /** @returns the weather now; null while it is not known or the last answer is too old */
-  current(now): Weather|null {
+  current(now: number): Weather|null {
     return this.report && now - this.fetchedAt <= STALE_MS ? this.report : null;
   }
 
@@ -148,12 +148,13 @@ class WeatherWatch {
     clearTimeout(this.timer);
   }
 
-  async getJson(url, timeoutMs = TIMEOUT_MS) {
+  /** @returns what the service answered, as it was parsed: whatever it sent */
+  async getJson(url: string, timeoutMs: number = TIMEOUT_MS): Promise<unknown> {
     let response;
     try {
       response = await this.fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
     } catch (err) {
-      throw new Unavailable(failureReason(err));
+      throw new Unavailable(failureReason(err as Error));
     }
     if (!response.ok) throw new Refused(`ответ ${response.status}`);
     try {
@@ -173,7 +174,8 @@ class WeatherWatch {
   async askAddress() {
     let answer;
     try {
-      answer = whereabouts(await this.getJson(ADDRESS_URL, ADDRESS_TIMEOUT_MS), this.zone, this.clock());
+      // (the address service is asked only where there is a zone to check its answer by: see `refresh`)
+      answer = whereabouts(await this.getJson(ADDRESS_URL, ADDRESS_TIMEOUT_MS), this.zone!, this.clock());
     } catch (err) {
       if (!(err instanceof Unavailable)) throw err;
       if (err instanceof Refused) this.askAddressAt = this.clock() + ADDRESS_EVERY_MS;
@@ -188,7 +190,7 @@ class WeatherWatch {
     if (!answer || !answer.place) return;
     // (the place known already, named once more: it stays as it is, and is now known by the address)
     const known = this.place && samePlace(this.place, answer.place);
-    if (!known || this.by !== 'address') this.setPlace(known ? this.place : answer.place, 'address');
+    if (!known || this.by !== 'address') this.setPlace(known ? this.place! : answer.place, 'address');
   }
 
   /** @param place @param by */
@@ -262,12 +264,12 @@ class WeatherWatch {
  */
 function openWeather(asked: {city: string|null, auto: boolean, forget: boolean}, { fetch = globalThis.fetch, log = console.log, zone = systemZone() }: {fetch?: typeof globalThis.fetch, log?: (line: string) => void, zone?: string} = {}): WeatherWatch|null {
   const saved = readSettings();
-  const remember = changes => {
+  const remember = (changes: Record<string, unknown>) => {
     try {
       saveSettings(changes);
     } catch (err) {
       // the weather of this run does not depend on the file: only the next run will not know
-      log(`Погода: не удалось сохранить настройку (${err.message}).`);
+      log(`Погода: не удалось сохранить настройку (${(err as Error).message}).`);
     }
   };
   if (asked.forget) {
@@ -301,7 +303,7 @@ function openWeather(asked: {city: string|null, auto: boolean, forget: boolean},
     address: `город определён по интернет-адресу (${ADDRESS_SOURCE}), погода по данным ${SOURCE}. Не тот город: --city "Город"; без погоды: --no-city.`,
     zone: `город часового пояса, по данным ${SOURCE}. Свой город: --city "Город"; без погоды: --no-city.`,
   };
-  const announce = (where, how) => log(`Погода: ${where.name} — ${HOW[how]}`);
+  const announce = (where: Place, how: FoundBy) => log(`Погода: ${where.name} — ${HOW[how]}`);
   if (place) announce(place, by);
   return new WeatherWatch({
     city,

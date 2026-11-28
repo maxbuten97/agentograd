@@ -4,7 +4,6 @@
 
 import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { pageModule } from '../testkit/modules.ts';
 
 describe('words over the heads of the agents', () => {
   let Effects;
@@ -16,8 +15,8 @@ describe('words over the heads of the agents', () => {
 
   before(async () => {
     const [effects, fontModule, director, demoModule, configModule] = await Promise.all([
-      pageModule('world', 'effects.ts'), pageModule('gfx', 'font.ts'), pageModule('sim', 'director.ts'),
-      pageModule('data', 'demo.ts'), pageModule('config.ts'),
+      import('../public/js/world/effects.ts'), import('../public/js/gfx/font.ts'), import('../public/js/sim/director.ts'),
+      import('../public/js/data/demo.ts'), import('../public/js/config.ts'),
     ]);
     ({ Effects, wordTop } = effects);
     font = fontModule;

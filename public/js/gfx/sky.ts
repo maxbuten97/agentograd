@@ -244,11 +244,17 @@ function haze(ctx: CanvasRenderingContext2D, width: number, fromY: number, toY: 
   ctx.globalCompositeOperation = 'source-over';
 }
 
+/**
+ * A cloud that drifts across a deep sky: its shape, how high it hangs (`y`, a share of the height of
+ * the sky), how fast it drifts (pixels a second) and where it starts.
+ */
+type DriftingCloud = {shape: Sprite, y: number, speed: number, offset: number};
+
 class DeepSky {
   declare stars: { x: number; y: number; phase: number; speed: number; bright: boolean; }[];
-  declare farClouds: { shape: Sprite; y: any; speed: number; offset: number; }[];
-  declare nearClouds: { shape: Sprite; y: any; speed: number; offset: number; }[];
-  declare deck: { shape: Sprite; y: number; speed: number; offset: number; }[];
+  declare farClouds: DriftingCloud[];
+  declare nearClouds: DriftingCloud[];
+  declare deck: DriftingCloud[];
   declare farRidge: number[];
   declare nearRidge: number[];
   declare farCity: Building[];
@@ -257,22 +263,24 @@ class DeepSky {
   declare cacheKey: string;
   declare colors: { top: string; bottom: string; night: number; flat: { bands: string[]; far: string; }; };
   declare sunlight: number;
-  declare hour: number | undefined;
-  declare cover: number | undefined;
-  declare shownFar: { shape: Sprite; y: any; speed: number; offset: number; }[] | undefined;
-  declare shownNear: { shape: Sprite; y: any; speed: number; offset: number; }[] | undefined;
-  declare closed: number | undefined;
-  declare ridge: HTMLCanvasElement | undefined;
-  declare cityFar: HTMLCanvasElement | undefined;
-  declare cityNear: HTMLCanvasElement | undefined;
-  declare cloudTint: string | undefined;
-  declare cloudBody: { color: string; strength: number; } | undefined;
-  declare tinted: Map<any, any> | undefined;
+  // (what follows is set by `prepare`: a sky is prepared for a frame before anything is asked of it)
+  declare hour: number;
+  declare cover: number;
+  declare shownFar: DriftingCloud[];
+  declare shownNear: DriftingCloud[];
+  declare closed: number;
+  declare ridge: HTMLCanvasElement;
+  declare cityFar: HTMLCanvasElement;
+  declare cityNear: HTMLCanvasElement;
+  declare cloudTint: string;
+  declare cloudBody: { color: string; strength: number; };
+  /** the shape of a cloud -> that cloud in the colours of this hour and this weather */
+  declare tinted: Map<Sprite, HTMLCanvasElement>;
 
   constructor() {
     this.stars = makeStars(STAR_COUNT);
     const random = seededRandom(7);
-    const cloud = (i, depth) => ({ shape: makeCloud(i + 1), y: depth.y0 + random() * depth.ySpan, speed: depth.speed * (0.6 + random()), offset: random() * 900 });
+    const cloud = (i: number, depth: {y0: number, ySpan: number, speed: number}): DriftingCloud => ({ shape: makeCloud(i + 1), y: depth.y0 + random() * depth.ySpan, speed: depth.speed * (0.6 + random()), offset: random() * 900 });
     /** planes of clouds: the far ones are high, slow and hardly follow the camera */
     this.farClouds = Array.from({ length: 4 }, (_, i) => cloud(i + 6, { y0: 0.05, ySpan: 0.18, speed: 0.7 }));
     this.nearClouds = Array.from({ length: 4 }, (_, i) => ({ ...cloud(i, { y0: 0.14, ySpan: 0.3, speed: 2.2 }), shape: makeCloudBank(i + 31) }));
@@ -340,7 +348,7 @@ class DeepSky {
     this.ridge = ridge;
 
     // the distant city: a pale far row and a darker near one
-    const windows = wall => ({
+    const windows = (wall: string) => ({
       litColor: night > 0.35 ? c3('764') : mix(wall, '#ffffff', 0.2),
       darkColor: mix(wall, '#000000', 0.25),
       litShare: night > 0.35 ? 0.3 : 0.5,
@@ -385,7 +393,7 @@ class DeepSky {
    * @param shift how far the camera has carried the plane
    * @param time seconds
    */
-  clouds(ctx: CanvasRenderingContext2D, list: Array<{shape: Sprite, y: number, speed: number, offset: number}>, viewW: number, horizon: number, shift: number, time: number) {
+  clouds(ctx: CanvasRenderingContext2D, list: DriftingCloud[], viewW: number, horizon: number, shift: number, time: number) {
     const span = viewW + 140;
     for (const cloud of list) {
       const x = wrap(cloud.offset + time * cloud.speed - shift, span) - 70;
@@ -481,7 +489,7 @@ const FLAT_CLOUDS = 12;
  * Skies of the 8-bit palette under bad weather, by day: its greys, the colour of far buildings (none
  * where they cannot be seen) and the colour of the clouds. At night the sky is black whatever the weather.
  */
-const GREY = {
+const GREY: Partial<Record<Air['sky'], {bands: string[], far: string|null, cloud: string}>> = {
   overcast: { bands: ['#bcbcbc', '#bcbcbc', '#f8f8f8'], far: '#7c7c7c', cloud: '#f8f8f8' },
   snow: { bands: ['#bcbcbc', '#bcbcbc', '#f8f8f8'], far: '#7c7c7c', cloud: '#f8f8f8' },
   fog: { bands: ['#bcbcbc', '#f8f8f8', '#f8f8f8'], far: null, cloud: '#f8f8f8' },
@@ -507,13 +515,17 @@ class FlatSky {
   declare cacheKey: string;
   declare colors: { top: string; bottom: string; night: number; flat: { bands: string[]; far: string; }; };
   declare sunlight: number;
-  declare greyClouds: Map<any, any>;
-  declare hour: number | undefined;
-  declare cover: number | undefined;
-  declare dark: boolean | undefined;
-  declare bands: any;
-  declare skyline: HTMLCanvasElement | null | undefined;
-  declare shown: any;
+  declare greyClouds: Map<string, Sprite[]>;
+  // (what follows is set by `prepare`: a sky is prepared for a frame before anything is asked of it)
+  declare hour: number;
+  declare cover: number;
+  declare dark: boolean;
+  /** the bands of the sky from the top down: the y each begins at, and its colour */
+  declare bands: Array<[from: number, color: string]>;
+  /** the far buildings, painted; null where the air hides them */
+  declare skyline: HTMLCanvasElement | null;
+  /** the clouds that are in the sky now: of `cloudList`, as they are or as plain shapes */
+  declare shown: FlatSky['cloudList'];
 
   constructor() {
     this.stars = makeStars(40);
@@ -566,7 +578,8 @@ class FlatSky {
     this.shown = cloudsFor(this.cloudList, this.cover);
     if (grey) {
       if (!this.greyClouds.has(grey.cloud)) this.greyClouds.set(grey.cloud, this.cloudList.map(cloud => silhouette(cloud.shape, grey.cloud)));
-      const shapes = this.greyClouds.get(grey.cloud);
+      // (there by now: made on the line above where they were not)
+      const shapes = this.greyClouds.get(grey.cloud)!;
       this.shown = this.shown.map((cloud, i) => ({ ...cloud, shape: shapes[i] }));
     }
   }
@@ -615,12 +628,13 @@ class FlatSky {
 }
 
 const KINDS = { deep: DeepSky, flat: FlatSky };
-const skies = new Map();
+const skies: Map<'deep'|'flat', DeepSky|FlatSky> = new Map();
 
 /** @param machine @returns the sky of that machine */
 export function skyFor(machine: import('./machines.ts').Machine): DeepSky|FlatSky {
   if (!skies.has(machine.sky)) skies.set(machine.sky, new KINDS[machine.sky]());
-  return skies.get(machine.sky);
+  // (there by now: made on the line above where it was not)
+  return skies.get(machine.sky)!;
 }
 
 // (what a sky is, for whoever keeps one: the skies themselves are made here, by `skyFor`)

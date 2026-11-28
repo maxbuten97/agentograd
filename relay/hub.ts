@@ -24,9 +24,32 @@ interface Machine {
   receivedAt: number;
 }
 
+/** What a person's town shows: the agents of all their computers, and how those computers stand. */
+export interface View {
+  agents: Fact[];
+  /** the totals of the day across their computers */
+  day: DayReport|null;
+  /** the weather of the town, and the name of its city: both of one computer */
+  weather: Weather|null;
+  place: string|null;
+  /** whether a computer of theirs reports now, and when one last did (null: none ever has) */
+  collector: {online: boolean, seenAt: number|null};
+}
+
+/** A computer whose report tells its weather. */
+type Weathered = Machine & {weather: Weather};
+
+/** What is kept of a person: the latest reports of their computers, from the oldest to the newest, and who is watching. */
+interface Entry {
+  machines: Map<string, Machine>;
+  viewers: Set<(view: View) => void>;
+  /** whether a computer of theirs reported at the last look */
+  online: boolean;
+}
+
 class Hub {
   declare limits: { offlineMs: number; keepMs: number; maxViewersPerUser: number; maxMachinesPerUser: number; };
-  declare entries: Map<any, any>;
+  declare entries: Map<string, Entry>;
 
   constructor(limits: {offlineMs: number, keepMs: number, maxViewersPerUser: number, maxMachinesPerUser: number}) {
     this.limits = limits;
@@ -34,7 +57,7 @@ class Hub {
     this.entries = new Map();
   }
 
-  entry(userId) {
+  entry(userId: string) {
     let entry = this.entries.get(userId);
     if (!entry) {
       entry = { machines: new Map(), viewers: new Set(), online: false };
@@ -51,30 +74,31 @@ class Hub {
    * @param also.place the name of that city, when the person lets it be told
    * @param also.letters whether letters to its agents are taken there
    */
-  accept(userId, machineId, agents, now, { day = null, weather = null, place = null, letters = false } = {}) {
+  accept(userId: string, machineId: string, agents: Fact[], now: number, { day = null, weather = null, place = null, letters = false }: Partial<Pick<Machine, 'day'|'weather'|'place'|'letters'>> = {}) {
     const entry = this.entry(userId);
     entry.machines.delete(machineId); // re-inserted below, so the map stays ordered from the oldest report to the newest
     entry.machines.set(machineId, { id: machineId, agents, day, weather, place, letters: letters === true, receivedAt: now });
-    while (entry.machines.size > this.limits.maxMachinesPerUser) entry.machines.delete(entry.machines.keys().next().value);
+    // (more than there may be: so there is a first, the oldest)
+    while (entry.machines.size > this.limits.maxMachinesPerUser) entry.machines.delete(entry.machines.keys().next().value!);
     entry.online = true;
     this.publish(userId, now);
   }
 
   /** @returns what a person's town shows */
-  view(userId, now): {agents: Fact[], day: DayReport|null, weather: Weather|null, place: string|null, collector: {online: boolean, seenAt: number|null}} {
+  view(userId: string, now: number): View {
     const entry = this.entries.get(userId);
     const machines = entry ? [...entry.machines.values()] : [];
     const seenAt = machines.length ? Math.max(...machines.map(machine => machine.receivedAt)) : null;
     // One computer can come back under a new machine id (its settings were removed), while its old
     // report is still kept: an agent that several reports mention is taken from the newest one.
     // (Sheets are told apart by their id; the hub does not look at anything else in them.)
-    const idOf = fact => (fact && typeof fact === 'object' ? fact.id : undefined);
-    const newestWith = new Map();
+    const idOf = (fact: Fact) => (fact && typeof fact === 'object' ? fact.id : undefined);
+    const newestWith = new Map<string|undefined, Machine>();
     for (const machine of machines) {
       for (const fact of machine.agents) newestWith.set(idOf(fact), machine); // machines go from the oldest report to the newest
     }
     const agents = [];
-    const shown = new Set();
+    const shown = new Set<string>();
     for (const machine of machines) {
       for (const fact of machine.agents) {
         const id = idOf(fact);
@@ -102,7 +126,7 @@ class Hub {
    * @returns `online`: that computer
    *          reports now; `letters`: it takes letters; null when no report shows such an agent
    */
-  computerOf(userId, agentId, now): {machine: string, online: boolean, letters: boolean, fact: Fact}|null {
+  computerOf(userId: string, agentId: string, now: number): {machine: string, online: boolean, letters: boolean, fact: Fact}|null {
     const entry = this.entries.get(userId);
     let found = null;
     // (machines go from the oldest report to the newest: the last one that shows the agent stands)
@@ -114,9 +138,10 @@ class Hub {
   }
 
   /** Whether any computer of a person that reports now takes letters. */
-  takesLetters(userId, now) {
+  takesLetters(userId: string, now: number) {
     const entry = this.entries.get(userId);
-    return Boolean(entry) && [...entry.machines.values()].some(machine => machine.letters && now - machine.receivedAt <= this.limits.offlineMs);
+    // (`Boolean(entry) &&`: what follows is asked of an entry that is there)
+    return Boolean(entry) && [...entry!.machines.values()].some(machine => machine.letters && now - machine.receivedAt <= this.limits.offlineMs);
   }
 
   /**
@@ -126,11 +151,13 @@ class Hub {
    * @returns the computer whose weather it is (its `weather`, and its `place` if it tells one)
    */
   weatherOf(machines: Machine[]): Machine|null {
-    let chosen = null;
+    let chosen: Weathered|null = null;
     for (const machine of machines) {
       if (!machine.weather) continue;
       const later = chosen === null || machine.weather.at > chosen.weather.at;
-      if (later || (machine.weather.at === chosen.weather.at && machine.id < chosen.id)) chosen = machine;
+      // (one that is not later is compared with the one chosen before it: there is one; and what is
+      // chosen is this computer, which has weather: the others were passed by two lines above)
+      if (later || (machine.weather.at === chosen!.weather.at && machine.id < chosen!.id)) chosen = machine as Weathered;
     }
     return chosen;
   }
@@ -145,13 +172,15 @@ class Hub {
    * The rows of all of them, and the work they did not list, added together.
    * @returns `date` is the latest of their dates
    */
-  dayOf(machines, now): DayReport|null {
-    const dated = machines.filter(machine => machine.day);
+  dayOf(machines: Machine[], now: number): DayReport|null {
+    // (what `filter` leaves are the computers that told of their day)
+    const dated = machines.filter(machine => machine.day) as Array<Machine & {day: DayReport}>;
     if (!dated.length) return null;
-    const date = dated.map(machine => machine.day.date).sort().pop();
+    // (there is one of them at least: so there is a latest date)
+    const date = dated.map(machine => machine.day.date).sort().pop()!;
     const rows = [];
     const rest = { sessions: 0, ...noWork() };
-    const seen = new Set();
+    const seen = new Set<string>();
     // machines go from the oldest report to the newest: the newest are taken first
     for (const machine of [...dated].reverse()) {
       const reporting = now - machine.receivedAt <= this.limits.offlineMs;
@@ -170,19 +199,19 @@ class Hub {
    * @param listener called with the new view whenever it changes
    * @returns unsubscribe, or null when this person already has too many watchers
    */
-  watch(userId, listener: (view: object) => void): (() => void)|null {
+  watch(userId: string, listener: (view: View) => void): (() => void)|null {
     const entry = this.entry(userId);
     if (entry.viewers.size >= this.limits.maxViewersPerUser) return null;
     entry.viewers.add(listener);
     return () => entry.viewers.delete(listener);
   }
 
-  isWatched(userId) {
+  isWatched(userId: string) {
     const entry = this.entries.get(userId);
     return Boolean(entry && entry.viewers.size);
   }
 
-  publish(userId, now) {
+  publish(userId: string, now: number) {
     const entry = this.entries.get(userId);
     if (!entry || !entry.viewers.size) return;
     const view = this.view(userId, now);
@@ -197,7 +226,7 @@ class Hub {
   }
 
   /** Drops reports that are too old and tells watchers when their view changed without a new report. */
-  sweep(now) {
+  sweep(now: number) {
     for (const [userId, entry] of this.entries) {
       let dropped = false;
       for (const [machineId, machine] of entry.machines) {
@@ -214,7 +243,7 @@ class Hub {
     }
   }
 
-  forget(userId) {
+  forget(userId: string) {
     const entry = this.entries.get(userId);
     if (!entry) return;
     entry.machines.clear();
@@ -223,11 +252,11 @@ class Hub {
   }
 
   /** Everybody with a stored report, for the notifier. */
-  *reports(now) {
+  *reports(now: number): Generator<[string, View]> {
     for (const userId of this.entries.keys()) yield [userId, this.view(userId, now)];
   }
 
-  counts(now) {
+  counts(now: number) {
     let online = 0;
     let viewers = 0;
     for (const [userId, entry] of this.entries) {

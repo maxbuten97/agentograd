@@ -13,6 +13,12 @@ import fs from 'fs';
  */
 export type Entry = Record<string, any>;
 
+/** What a stretch of a transcript was parsed into: the entries of its lines, and how many of its lines were no JSON. */
+interface Parsed {
+  entries: Entry[];
+  badLines: number;
+}
+
 const NEWLINE = 0x0a;
 const CARRIAGE_RETURN = 0x0d;
 
@@ -26,7 +32,7 @@ const SKIPPED_PREFIXES = [
   '{"type":"file-history-',
 ].map(text => Buffer.from(text));
 
-function isSkipped(buf, start, end) {
+function isSkipped(buf: Buffer, start: number, end: number): boolean {
   for (const prefix of SKIPPED_PREFIXES) {
     if (end - start >= prefix.length && buf.compare(prefix, 0, prefix.length, start, start + prefix.length) === 0) return true;
   }
@@ -38,7 +44,7 @@ function isSkipped(buf, start, end) {
  * @param out lines that are not JSON are counted there
  * @returns the entry; null for an empty line, a skipped type, or a line that is not an object
  */
-function parseLine(buf, start, newline, out: {badLines: number}): Entry|null {
+function parseLine(buf: Buffer, start: number, newline: number, out: {badLines: number}): Entry|null {
   let end = newline;
   if (end > start && buf[end - 1] === CARRIAGE_RETURN) end--;
   if (end <= start || isSkipped(buf, start, end)) return null;
@@ -55,7 +61,7 @@ function parseLine(buf, start, newline, out: {badLines: number}): Entry|null {
  * Parses every complete line of `buf` into `out.entries`.
  * @returns how many bytes were consumed (index just past the last newline)
  */
-function parseLines(buf, out): number {
+function parseLines(buf: Buffer, out: Parsed): number {
   let pos = 0;
   for (;;) {
     const nl = buf.indexOf(NEWLINE, pos);
@@ -66,7 +72,7 @@ function parseLines(buf, out): number {
   }
 }
 
-function readRange(fd, start, length) {
+function readRange(fd: number, start: number, length: number): Buffer {
   const buf = Buffer.allocUnsafe(length);
   let got = 0;
   while (got < length) {
@@ -82,7 +88,7 @@ function readRange(fd, start, length) {
  * @returns
  *          start = where the first parsed line begins, offset = end of the last complete line
  */
-function readTail(file, size, { initialBytes, maxBytes, wantEntries }, isStateBearing): {entries: Entry[], badLines: number, start: number, offset: number} {
+function readTail(file: string, size: number, { initialBytes, maxBytes, wantEntries }: {initialBytes: number, maxBytes: number, wantEntries: number}, isStateBearing: (entry: Entry) => boolean): {entries: Entry[], badLines: number, start: number, offset: number} {
   const fd = fs.openSync(file, 'r');
   try {
     let window = Math.min(size, initialBytes);
@@ -95,7 +101,7 @@ function readTail(file, size, { initialBytes, maxBytes, wantEntries }, isStateBe
         const nl = buf.indexOf(NEWLINE);
         from = nl === -1 ? buf.length : nl + 1;
       }
-      const out = { entries: [], badLines: 0 };
+      const out: Parsed = { entries: [], badLines: 0 };
       const consumed = parseLines(buf.subarray(from), out);
       const enough = out.entries.filter(isStateBearing).length >= wantEntries;
       if (enough || start === 0 || window >= maxBytes) {
@@ -109,11 +115,11 @@ function readTail(file, size, { initialBytes, maxBytes, wantEntries }, isStateBe
 }
 
 /** Reads the complete lines appended in [offset, size). */
-function readAppended(file, offset, size) {
+function readAppended(file: string, offset: number, size: number) {
   const fd = fs.openSync(file, 'r');
   try {
     const buf = readRange(fd, offset, size - offset);
-    const out = { entries: [], badLines: 0 };
+    const out: Parsed = { entries: [], badLines: 0 };
     const consumed = parseLines(buf, out);
     return { entries: out.entries, badLines: out.badLines, offset: offset + consumed };
   } finally {
@@ -129,14 +135,14 @@ const CHUNK_BYTES = 1024 * 1024;
  * Yields `{ at, next, buf, start, newline }`: the line begins at file offset `at`, the one after
  * it at `next`, and its bytes are buf[start, newline).
  */
-function* linesIn(fd, offset, size) {
+function* linesIn(fd: number, offset: number, size: number) {
   let base = offset; // file offset of the first byte that is not yet given out as a line
-  let carry = null; // the beginning of a line whose end has not been read yet
+  let carry: Buffer|null = null; // the beginning of a line whose end has not been read yet
   while (base + (carry ? carry.length : 0) < size) {
     const from = base + (carry ? carry.length : 0);
     const fresh = readRange(fd, from, Math.min(CHUNK_BYTES, size - from));
     if (!fresh.length) return; // the file got shorter while it was read
-    const buf = carry ? Buffer.concat([carry, fresh]) : fresh;
+    const buf: Buffer = carry ? Buffer.concat([carry, fresh]) : fresh;
     let start = 0;
     for (let newline = buf.indexOf(NEWLINE, start); newline !== -1; newline = buf.indexOf(NEWLINE, start)) {
       yield { at: base + start, next: base + newline + 1, buf, start, newline };
@@ -151,7 +157,7 @@ function* linesIn(fd, offset, size) {
  * The first line that begins at or after `pos`: where it begins, and the time of the first entry
  * from there on that has one (null when none has).
  */
-function probe(fd, pos, size) {
+function probe(fd: number, pos: number, size: number): {begins: number, time: number|null} {
   const out = { badLines: 0 };
   // a line can only be known to begin where the one before it ends, so reading starts a byte early
   let begins = pos > 0 ? null : 0;
@@ -174,7 +180,7 @@ function probe(fd, pos, size) {
  * @returns offset of the first line from which every dated entry is at `time` or later
  *          (`size` when there is none)
  */
-function offsetAtTime(file, size, time: number): number {
+function offsetAtTime(file: string, size: number, time: number): number {
   const fd = fs.openSync(file, 'r');
   try {
     // smallest position from which the first dated entry is not earlier than `time`
@@ -197,7 +203,7 @@ function offsetAtTime(file, size, time: number): number {
  * for the part of a transcript that is too long to hold in memory at once.
  * @returns offset = end of the last complete line
  */
-function readForward(file, offset, size, each): {badLines: number, offset: number} {
+function readForward(file: string, offset: number, size: number, each: (entry: Entry) => void): {badLines: number, offset: number} {
   const fd = fs.openSync(file, 'r');
   try {
     const out = { badLines: 0 };

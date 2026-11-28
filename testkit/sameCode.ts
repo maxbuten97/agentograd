@@ -6,7 +6,11 @@
  * Each file is read as it was and as it is, its types are taken off (the way Node takes them off to
  * run it: server/typescript.ts), and what is left is read by a parser of JavaScript (the TypeScript
  * compiler's own, in its classic form: the one an editor brings, named by the first argument) and
- * compared token by token. Comments are no tokens; `x => …` and `(x) => …` are the same code.
+ * compared token by token, each token in its place in the tree the parser builds of the code.
+ * Comments are no tokens; `x => …` and `(x) => …` are the same code; and so are `(x).y` and `x.y`:
+ * brackets that only hold an expression together are left out, since the tree says what they said
+ * (`(x as Thing).y` is `(x).y` once its type is taken off, and `(a + b) * c` stays another tree
+ * than `a + b * c`).
  *
  *   node testkit/sameCode.ts <typescript.js> [<commit>] [--renamed]     (the commit defaults to main)
  *
@@ -35,7 +39,12 @@ const ts = createRequire(import.meta.url)(path.resolve(compiler));
 const root = path.join(import.meta.dirname, '..');
 const git = (...args: string[]): string => execFileSync('git', ['-c', 'core.quotepath=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 
-/** The code of a file as the tokens it is made of, comments left out. */
+/** Where a part of the tree begins (with its kind) and where it ends: said among the tokens, so that the same tokens in another tree are another code. */
+const OPENS = '‹';
+const CLOSES = '›';
+const isMark = (token: string): boolean => token.startsWith(OPENS) || token === CLOSES;
+
+/** The code of a file as the tokens it is made of, each in its place in the tree; comments left out. */
 function tokensOf(name: string, code: string): string[] {
   const source = ts.createSourceFile(name, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const tokens: string[] = [];
@@ -49,11 +58,20 @@ function tokensOf(name: string, code: string): string[] {
       if (text) tokens.push(renamed && /^['"`}]/.test(text) ? text.replace(/\.js\b/g, '.ts') : text);
       return;
     }
+    // brackets round an expression: what they hold together the tree holds together without them
+    if (ts.isParenthesizedExpression(node)) {
+      visit(node.expression, skipped);
+      return;
+    }
     // (x) => … is x => …: the brackets round the one plain name are no part of what is compared
     const one = ts.isArrowFunction(node) && node.parameters.length === 1 ? node.parameters[0] : null;
     const plain = one && ts.isIdentifier(one.name) && !one.initializer && !one.dotDotDotToken;
     const brackets = plain ? children.filter((child: any) => child.kind === ts.SyntaxKind.OpenParenToken || child.kind === ts.SyntaxKind.CloseParenToken) : [];
+    // (a step of a chain that ends at the first `?.` with nothing behind it is told from a step outside
+    // the chain: `a?.b.c` and `(a?.b).c` are different code)
+    tokens.push(`${OPENS}${ts.SyntaxKind[node.kind]}${node.flags & ts.NodeFlags.OptionalChain ? '?' : ''}`);
     for (const child of children) visit(child, new Set(brackets));
+    tokens.push(CLOSES);
   };
   visit(source, new Set());
   return tokens;
@@ -96,8 +114,10 @@ for (const name of [...tracked, ...untracked]) {
     continue;
   }
   const from = at < 0 ? then.length : at;
-  const around = (tokens: string[]): string => tokens.slice(Math.max(0, from - 6), from + 10).join(' ').slice(0, 170);
-  different.push(`${name}: the code differs at its token ${from + 1}\n    was: … ${around(then)}\n    is:  … ${around(now)}`);
+  // (shown as code: the tokens before the place and after it, without the marks of the tree)
+  const around = (tokens: string[]): string => [...tokens.slice(0, from).filter(token => !isMark(token)).slice(-6), ...tokens.slice(from).filter(token => !isMark(token)).slice(0, 10)].join(' ').slice(0, 170);
+  const words = then.slice(0, from).filter(token => !isMark(token)).length;
+  different.push(`${name}: the code differs at its token ${words + 1}\n    was: … ${around(then)}\n    is:  … ${around(now)}`);
 }
 
 console.log(`files compared with ${since}: ${same + different.length}; the same code: ${same}; new files: ${fresh.length}${fresh.length ? ` (${fresh.join(', ')})` : ''}`);

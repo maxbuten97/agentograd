@@ -11,15 +11,15 @@ import fs from 'fs';
 import util from 'util';
 
 /** A line that sets a variable (commented out or not written at all, it sets nothing). */
-const setting = name => new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`);
+const setting = (name: string) => new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`);
 
 /** @returns what the file says; nothing when there is no file */
-function readSecrets(file): Record<string, string> {
+function readSecrets(file: string): Record<string, string|undefined> {
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return {};
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
     throw err;
   }
   return util.parseEnv(text);
@@ -38,7 +38,7 @@ function writeSecret(file: string, name: string, value: string|null) {
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
   const ending = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/).filter(line => !setting(name).test(line));

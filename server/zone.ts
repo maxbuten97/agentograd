@@ -15,7 +15,7 @@ const systemZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
  * One name for a time zone, whichever of its names is given: zones are renamed with their cities
  * (Asia/Calcutta is Asia/Kolkata now), and a computer may know either. null for what is no zone.
  */
-function zoneName(zone) {
+function zoneName(zone: string): string|null {
   try {
     return new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone;
   } catch (err) {
@@ -28,7 +28,7 @@ function zoneName(zone) {
  * Whether two names are names of one time zone: a service may say Asia/Kolkata where a computer
  * says Asia/Calcutta. A name Intl does not know is compared as it is written.
  */
-function sameZone(one, other) {
+function sameZone(one: unknown, other: unknown): boolean {
   if (typeof one !== 'string' || typeof other !== 'string') return false;
   return (zoneName(one) || one) === (zoneName(other) || other);
 }
@@ -37,7 +37,7 @@ function sameZone(one, other) {
  * The time zones of a country, by its two-letter code: for "RU" Europe/Moscow, Europe/Kirov,
  * Asia/Tomsk and the rest. None for what is no country.
  */
-function zonesOf(country): string[] {
+function zonesOf(country: unknown): string[] {
   if (typeof country !== 'string' || !/^[A-Za-z]{2}$/.test(country)) return [];
   /**
    * (The list of a locale's time zones is newer than the library these programs are checked against
@@ -55,7 +55,7 @@ const MINUTE_MS = 60e3;
  * How many minutes the clock of a time zone is ahead of UTC at a moment; null for what is no zone.
  * @param at epoch milliseconds
  */
-function offsetOf(zone, at: number) {
+function offsetOf(zone: unknown, at: number): number|null {
   // (asked without a zone, the formatter would answer for this computer's own)
   if (typeof zone !== 'string') return null;
   let parts;
@@ -66,7 +66,8 @@ function offsetOf(zone, at: number) {
     if (err instanceof RangeError) return null; // no such zone, or no such moment
     throw err;
   }
-  const shown = type => Number(parts.find(part => part.type === type).value);
+  // (the clock was asked for each of the parts that are read here: it gives every one of them)
+  const shown = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find(part => part.type === type)!.value);
   const there = Date.UTC(shown('year'), shown('month') - 1, shown('day'), shown('hour'), shown('minute'));
   return Math.round((there - Math.floor(at / MINUTE_MS) * MINUTE_MS) / MINUTE_MS);
 }
@@ -76,7 +77,7 @@ function offsetOf(zone, at: number) {
  * and in the middle of the summer (zones that agree in one season can part in the other).
  * @param now epoch milliseconds
  */
-function sameClock(one, other, now: number) {
+function sameClock(one: unknown, other: unknown, now: number): boolean {
   if (typeof one !== 'string' || typeof other !== 'string') return false;
   const year = new Date(now).getUTCFullYear();
   return [now, Date.UTC(year, 0, 15, 12), Date.UTC(year, 6, 15, 12)].every(at => {
@@ -97,7 +98,7 @@ const RENAMED = new Map([
  * The city a time zone is named after: "Asia/Tomsk" -> "Tomsk", "America/Argentina/Buenos_Aires"
  * -> "Buenos Aires", "Asia/Calcutta" -> "Kolkata". null for a zone that is no place ("UTC", "Etc/GMT+3").
  */
-function cityOfZone(zone) {
+function cityOfZone(zone: unknown): string|null {
   if (typeof zone !== 'string') return null;
   const parts = zone.split('/');
   if (parts.length < 2 || parts[0] === 'Etc') return null;

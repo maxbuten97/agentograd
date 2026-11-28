@@ -145,10 +145,11 @@ function nesQuantizer(): Quantizer {
 }
 
 const QUANTIZERS = { grid512: gridQuantizer, nes: nesQuantizer };
-const built = new Map();
+const built: Map<'grid512'|'nes', Quantizer> = new Map();
 
 /** @param colors the colour system of a machine @returns */
 export function quantizerFor(colors: 'grid512'|'nes'): Quantizer {
   if (!built.has(colors)) built.set(colors, QUANTIZERS[colors]());
-  return built.get(colors);
+  // (there by now: built on the line above where it was not)
+  return built.get(colors)!;
 }

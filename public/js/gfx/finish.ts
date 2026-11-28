@@ -120,7 +120,8 @@ export function finishPixels(data: Uint8ClampedArray, width: number, height: num
  */
 export function finishSurfaces(canvas: HTMLCanvasElement, surfaces: {softLines: {outer: number, inner: number}|null, bevel: boolean}) {
   if (!surfaces.softLines && !surfaces.bevel) return;
-  const ctx = canvas.getContext('2d');
+  // (the context the art was painted through: a canvas of this page has no other, see pixels.ts ctxOf)
+  const ctx = canvas.getContext('2d')!;
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
   finishPixels(image.data, canvas.width, canvas.height, surfaces);
   ctx.putImageData(image, 0, 0);

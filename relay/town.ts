@@ -9,7 +9,7 @@ import { pathToFileURL } from 'url';
 import type { Town } from '../types/town.ts';
 
 const PAGE = path.join(import.meta.dirname, '..', 'public', 'js');
-const load = (...parts) => import(pathToFileURL(path.join(PAGE, ...parts)).href);
+const load = (...parts: string[]) => import(pathToFileURL(path.join(PAGE, ...parts)).href);
 
 /**
  * @returns

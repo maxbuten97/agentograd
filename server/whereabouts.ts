@@ -14,6 +14,13 @@
 
 import { cutAt } from './text.ts';
 import { sameZone, zonesOf, sameClock } from './zone.ts';
+import type { Place } from './forecast.ts';
+
+/**
+ * What an answer of the address service comes to: the city of the address as a place of the weather,
+ * or the name of that city alone where the computer cannot be standing in it. One of the two, never both.
+ */
+type Whereabouts = {place: Place, elsewhere?: undefined} | {elsewhere: string, place?: undefined};
 
 const ADDRESS_SOURCE = 'ipwho.is';
 /** (only what is read below is asked for: the answer does not even repeat the address) */
@@ -26,7 +33,7 @@ const ADDRESS_URL = `https://${ADDRESS_SOURCE}/?lang=ru&fields=success,message,c
  */
 const isRecord = (value: unknown): value is Record<string, any> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 /** A part of a place's name as a service gives it: some text of a sensible length, or nothing. */
-const named = value => (typeof value === 'string' && value.trim() ? cutAt(value.trim(), 60) : null);
+const named = (value: unknown) => (typeof value === 'string' && value.trim() ? cutAt(value.trim(), 60) : null);
 
 /**
  * Reads an answer of the address service.
@@ -38,7 +45,7 @@ const named = value => (typeof value === 'string' && value.trim() ? cutAt(value.
  *          `elsewhere`: the name of the city of the address, when it cannot;
  *          null when the answer names no city, or does not say what is needed to check it
  */
-function whereabouts(body: unknown, zone: string, now: number = Date.now()): {place: {name: string, latitude: number, longitude: number}}|{elsewhere: string}|null {
+function whereabouts(body: unknown, zone: string, now: number = Date.now()): Whereabouts|null {
   if (!isRecord(body) || body.success === false) return null;
   const city = named(body.city);
   const there = isRecord(body.timezone) ? body.timezone.id : null;

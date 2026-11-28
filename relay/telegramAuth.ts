@@ -10,7 +10,7 @@
 
 import crypto from 'crypto';
 
-function signatureOf(fields, botToken) {
+function signatureOf(fields: [string, string][], botToken: string) {
   const checkString = fields
     .filter(([key]) => key !== 'hash')
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -50,7 +50,7 @@ function readSignIn(initData: string, botToken: string, { maxAgeSec, now = Date.
  * Builds sign-in data exactly as Telegram does. Used by the tests and by --dev mode, where the
  * token is a public test value; with a real token only its owner can do this.
  */
-function writeSignIn(user, botToken, issuedAtSec) {
+function writeSignIn(user: {id: number, first_name?: string}, botToken: string, issuedAtSec: number) {
   const fields: [string, string][] = [['auth_date', String(issuedAtSec)], ['query_id', 'AAF-agentograd'], ['user', JSON.stringify(user)]];
   const params = new URLSearchParams(fields);
   params.set('hash', signatureOf(fields, botToken).toString('hex'));

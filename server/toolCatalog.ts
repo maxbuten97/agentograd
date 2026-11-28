@@ -34,36 +34,36 @@ type Detail = (input: Input) => string|null;
 const FILE = 'file';
 const TEXT = 'text';
 
-const clip = (value, max = 80) => {
+const clip = (value: unknown, max = 80) => {
   if (typeof value !== 'string') return null;
   const s = value.replace(/\s+/g, ' ').trim();
   if (!s) return null;
   return s.length > max ? cutAt(s, max - 1) + '…' : cutAt(s, max);
 };
 
-const baseName = value => {
+const baseName = (value: unknown) => {
   if (typeof value !== 'string') return null;
   const parts = value.split(/[\\/]+/).filter(Boolean);
   return parts.length ? clip(parts[parts.length - 1], 60) : null;
 };
 
-const hostOf = value => {
+const hostOf = (value: unknown) => {
   if (typeof value !== 'string' || !value) return null;
   // Not every "url" input is a full URL (search engines, relative paths): show it as typed then.
   const host = URL.canParse(value) ? new URL(value).host : '';
   return clip(host || value, 50);
 };
 
-const activeStep = list => {
+const activeStep = (list: unknown) => {
   if (!Array.isArray(list)) return null;
   const current = list.find(item => item && item.status === 'in_progress');
   return current ? clip(current.activeForm || current.content, 70) : null;
 };
 
 const none = () => null;
-const file = input => baseName(input.file_path);
-const shell = input => clip(input.description) || clip(input.command);
-const agentTask = input => clip(input.description, 60) || clip(input.subagent_type, 40);
+const file: Detail = input => baseName(input.file_path);
+const shell: Detail = input => clip(input.description) || clip(input.command);
+const agentTask: Detail = input => clip(input.description, 60) || clip(input.subagent_type, 40);
 
 /** tool name -> [kind, detail(input), what the detail is] */
 const EXACT: Record<string, [Kind, Detail, 'file'|'text']> = {
@@ -140,7 +140,7 @@ function classifyTool(name: string, input: Input): {kind: Kind, detail: string|n
 }
 
 /** Tools that change a file, and the input field that says which one. */
-const CHANGES = { Edit: 'file_path', MultiEdit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
+const CHANGES: Record<string, string> = { Edit: 'file_path', MultiEdit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
 
 /**
  * @param name tool name as written in the transcript
@@ -160,10 +160,10 @@ const RECAP_TOOL = 'mcp__ccd_turn__wrap_up';
 /**
  * What an agent wrote to sum its turn up, when the call is the one made for that.
  * @param name tool name as written in the transcript
- * @param input tool input
+ * @param input tool input; none where the transcript has none
  * @returns null for any other call, and for a summing-up that says nothing
  */
-function recapOf(name: string, input: Input): string|null {
+function recapOf(name: string, input: Input|undefined): string|null {
   if (name !== RECAP_TOOL || !input || typeof input !== 'object') return null;
   return typeof input.recap === 'string' && input.recap.trim() ? input.recap : null;
 }

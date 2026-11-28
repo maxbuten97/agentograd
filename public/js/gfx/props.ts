@@ -2,6 +2,7 @@
 
 import { c3 } from './palette.ts';
 import { art, seededRandom } from './pixels.ts';
+import type { Sprite } from './pixels.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Bubble icons (7x7)
@@ -36,7 +37,7 @@ export const ICONS = Object.fromEntries(Object.entries(ICON_ART).map(([name, row
 // Things in hand. `dx, dy` place the sprite relative to the hand pixel (art faces right).
 // ---------------------------------------------------------------------------------------------
 
-export const HELD = {
+export const HELD: Record<string, {sprite: Sprite, dx: number, dy: number}> = {
   book: { sprite: art('book', ['r666r', 'r666r', 'rrrrr']), dx: -1, dy: -3 },
   cup: { sprite: art('cup', ['777', '777', '555']), dx: 0, dy: -3 },
   gamepad: { sprite: art('gamepad', ['22222', '2R2k2']), dx: -1, dy: -1 },

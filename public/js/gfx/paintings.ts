@@ -21,14 +21,16 @@ const DETAIL = 2;
 
 /** A picture being composed: for every pixel its colour, and which part of the work put it there. */
 class Sketch {
-  declare random: any;
-  declare keys: any[][];
+  /** the row of numbers the picture is composed from (pixels.ts seededRandom) */
+  declare random: () => number;
+  /** rows of palette keys, one a pixel */
+  declare keys: string[][];
   declare stage: Uint8Array<ArrayBuffer>;
   declare part: Uint16Array<ArrayBuffer>;
   declare parts: number;
   declare current: number;
 
-  constructor(random) {
+  constructor(random: () => number) {
     this.random = random;
     this.keys = Array.from({ length: H }, () => Array(W).fill('7'));
     this.stage = new Uint8Array(W * H);
@@ -38,13 +40,13 @@ class Sketch {
   }
 
   /** Starts the next thing to paint; whatever is drawn until the next call belongs to it. */
-  begin(stage) {
+  begin(stage: number) {
     this.current = stage;
     this.parts++;
     return this;
   }
 
-  dot(x, y, key) {
+  dot(x: number, y: number, key: string) {
     const px = Math.round(x);
     const py = Math.round(y);
     if (px < 0 || px >= W || py < 0 || py >= H) return;
@@ -53,15 +55,16 @@ class Sketch {
     this.part[py * W + px] = this.parts;
   }
 
-  keyAt(x, y) {
+  /** @returns the colour of a pixel; null for a point outside the picture */
+  keyAt(x: number, y: number): string|null {
     return x >= 0 && x < W && y >= 0 && y < H ? this.keys[y][x] : null;
   }
 
-  box(x0, y0, x1, y1, key) {
+  box(x0: number, y0: number, x1: number, y1: number, key: string) {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) this.dot(x, y, key);
   }
 
-  ellipse(cx, cy, rx, ry, key) {
+  ellipse(cx: number, cy: number, rx: number, ry: number, key: string) {
     for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
       for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
         if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.06) this.dot(x, y, key);
@@ -69,24 +72,24 @@ class Sketch {
     }
   }
 
-  disc(cx, cy, r, key) {
+  disc(cx: number, cy: number, r: number, key: string) {
     this.ellipse(cx, cy, r, r, key);
   }
 
   /** Everything from the curve `top(x)` down to the row `bottom`: hills, dunes, a shore. */
-  below(top, bottom, key) {
+  below(top: (x: number) => number, bottom: number, key: string) {
     for (let x = 0; x < W; x++) for (let y = Math.round(top(x)); y <= bottom; y++) this.dot(x, y, key);
   }
 
   /** A triangle standing on its base; the side away from the light can have its own colour. */
-  peak(apexX, apexY, baseY, halfWidth, key, shade = key) {
+  peak(apexX: number, apexY: number, baseY: number, halfWidth: number, key: string, shade: string = key) {
     for (let y = apexY; y <= baseY; y++) {
       const half = (halfWidth * (y - apexY)) / Math.max(1, baseY - apexY);
       for (let x = Math.ceil(apexX - half); x <= Math.floor(apexX + half); x++) this.dot(x, y, x > apexX ? shade : key);
     }
   }
 
-  line(x0, y0, x1, y1, key) {
+  line(x0: number, y0: number, x1: number, y1: number, key: string) {
     const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
     for (let i = 0; i <= steps; i++) this.dot(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps, key);
   }
@@ -95,7 +98,7 @@ class Sketch {
    * A wash of colour bands from row y0 to y1 (exclusive), the first band on top.
    * Where two bands meet they are mixed in a checker pattern: the soft edge of wet paint.
    */
-  wash(bands, y0, y1) {
+  wash(bands: string[], y0: number, y1: number) {
     this.begin(WASH);
     const count = bands.length;
     for (let y = y0; y < y1; y++) {
@@ -107,8 +110,11 @@ class Sketch {
     return this;
   }
 
-  /** Small marks scattered over rows y0..y1, only on top of the given colours. */
-  sprinkle(count, y0, y1, keys, onto) {
+  /**
+   * Small marks scattered over rows y0..y1, only on top of the given colours.
+   * @param onto those colours (the list is asked about every point tried, and one outside the picture has no colour: null)
+   */
+  sprinkle(count: number, y0: number, y1: number, keys: string[], onto: Array<string|null>) {
     for (let i = 0; i < count; i++) {
       const x = Math.floor(this.random() * W);
       const y = y0 + Math.floor(this.random() * (y1 - y0 + 1));
@@ -117,10 +123,10 @@ class Sketch {
   }
 }
 
-const whole = (random, from, to) => from + Math.floor(random() * (to - from + 1));
-const oneOf = (random, list) => list[Math.floor(random() * list.length)];
+const whole = (random: () => number, from: number, to: number) => from + Math.floor(random() * (to - from + 1));
+const oneOf = <T>(random: () => number, list: T[]): T => list[Math.floor(random() * list.length)];
 
-function shuffled(random, list) {
+function shuffled<T>(random: () => number, list: T[]): T[] {
   const result = [...list];
   for (let i = result.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -129,7 +135,7 @@ function shuffled(random, list) {
   return result;
 }
 
-function birds(s, count, y0, y1, key) {
+function birds(s: Sketch, count: number, y0: number, y1: number, key: string) {
   for (let i = 0; i < count; i++) {
     const x = whole(s.random, 2, W - 5);
     const y = whole(s.random, y0, y1);
@@ -143,7 +149,7 @@ function birds(s, count, y0, y1, key) {
 // Motifs. Each paints a sketch and returns the title of the picture.
 // ---------------------------------------------------------------------------------------------
 
-function hills(s, random) {
+function hills(s: Sketch, random: () => number) {
   const dusk = random() < 0.6;
   const horizon = 21;
   s.wash(dusk ? ['P', 'm', 'o', 'y'] : ['N', 'v', 'i', 'Y'], 0, horizon + 3);
@@ -165,7 +171,7 @@ function hills(s, random) {
   return dusk ? 'ЗАКАТ НАД ХОЛМАМИ' : 'РАССВЕТ НАД ХОЛМАМИ';
 }
 
-function lake(s, random) {
+function lake(s: Sketch, random: () => number) {
   const dawn = random() < 0.4;
   const horizon = 17;
   s.wash(dawn ? ['N', 'v', 'i'] : ['u', 'U', 'w'], 0, horizon);
@@ -193,7 +199,7 @@ function lake(s, random) {
   return dawn ? 'ОЗЕРО НА РАССВЕТЕ' : 'ГОРНОЕ ОЗЕРО';
 }
 
-function sailboat(s, random) {
+function sailboat(s: Sketch, random: () => number) {
   const horizon = 19;
   s.wash(['u', 'U', 'w'], 0, horizon);
   s.wash(['u', 'N', 'n'], horizon, H);
@@ -227,7 +233,7 @@ function sailboat(s, random) {
   return 'ПАРУС В МОРЕ';
 }
 
-function nightCity(s, random) {
+function nightCity(s: Sketch, random: () => number) {
   s.wash(['0', 'n', 'n', 'N'], 0, H);
   const moonX = whole(random, 5, 24);
   const moonY = whole(random, 4, 8);
@@ -257,7 +263,7 @@ function nightCity(s, random) {
   return 'НОЧНОЙ ГОРОД';
 }
 
-function loneTree(s, random) {
+function loneTree(s: Sketch, random: () => number) {
   const horizon = 21;
   const season = oneOf(random, [
     { title: 'ДЕРЕВО В ПОЛЕ', crown: ['G', 'h', 'g'], field: ['h', 'G', 'G', 'g'] },
@@ -286,7 +292,7 @@ function loneTree(s, random) {
   return season.title;
 }
 
-function cactus(s, random) {
+function cactus(s: Sketch, random: () => number) {
   const dusk = random() < 0.35;
   const horizon = 22;
   s.wash(dusk ? ['P', 'M', 'o'] : ['o', 'y', 'Y'], 0, horizon);
@@ -317,7 +323,7 @@ function cactus(s, random) {
   return 'КАКТУС В ПУСТЫНЕ';
 }
 
-function stillLife(s, random) {
+function stillLife(s: Sketch, random: () => number) {
   const wall = oneOf(random, [['t', 'T'], ['p', 'P'], ['q', 'r'], ['n', 'N'], ['a', 'b']]);
   const table = 22;
   s.wash(wall, 0, table);
@@ -350,7 +356,7 @@ function stillLife(s, random) {
   return 'НАТЮРМОРТ С ВАЗОЙ';
 }
 
-function cat(s, random) {
+function cat(s: Sketch, random: () => number) {
   const [base, light, dark] = oneOf(random, [['o', 'y', 'c'], ['4', '5', '2'], ['2', '3', '1'], ['e', 'f', 'c'], ['6', '7', '4']]);
   const iris = oneOf(random, ['Y', 'h', 'k']);
   s.wash(oneOf(random, [['p', 'P'], ['t', 'T'], ['n', 'u'], ['q', 'r'], ['g', 'G']]), 0, H);
@@ -381,7 +387,7 @@ function cat(s, random) {
   return 'ПОРТРЕТ КОТА';
 }
 
-function lighthouse(s, random) {
+function lighthouse(s: Sketch, random: () => number) {
   const night = random() < 0.5;
   const horizon = 22;
   s.wash(night ? ['0', 'n', 'n', 'N'] : ['n', 'N', 'P', 'm'], 0, horizon);
@@ -412,7 +418,7 @@ function lighthouse(s, random) {
   return 'МАЯК НА СКАЛЕ';
 }
 
-function shapes(s, random) {
+function shapes(s: Sketch, random: () => number) {
   s.wash(oneOf(random, [['f', 'e'], ['w', 'U'], ['i', 'V'], ['6', '5'], ['Y', 'y']]), 0, H);
   const paints = shuffled(random, ['R', 'u', 'y', 'G', 'P', 'o', 'T', 'M', '1']);
   const count = whole(random, 5, 7);
@@ -435,7 +441,7 @@ function shapes(s, random) {
   return 'КРУГИ И ТРЕУГОЛЬНИКИ';
 }
 
-function robot(s, random) {
+function robot(s: Sketch, random: () => number) {
   const [metal, shine, shadow] = oneOf(random, [['5', '6', '4'], ['U', 'w', 'u'], ['e', 'f', 'd'], ['H', '7', 'h'], ['i', '7', 'M']]);
   const lamp = oneOf(random, ['k', 'Y', 'R', 'h']);
   s.wash(oneOf(random, [['T', 'k'], ['u', 'U'], ['P', 'v'], ['o', 'y'], ['n', 'N']]), 0, H);
@@ -466,7 +472,7 @@ function robot(s, random) {
   return 'ПОРТРЕТ РОБОТА';
 }
 
-function meadow(s, random) {
+function meadow(s: Sketch, random: () => number) {
   const horizon = 14;
   s.wash(['U', 'w'], 0, horizon);
   s.wash(['h', 'G', 'G', 'g'], horizon, H);
@@ -509,7 +515,7 @@ const MOTIFS = [hills, lake, sailboat, nightCity, loneTree, cactus, stillLife, c
  *   shapes  – one after another, each filled in short rows going back and forth;
  *   details – last, one after another.
  */
-function strokeOrder(sketch) {
+function strokeOrder(sketch: Sketch) {
   const random = sketch.random;
   const bands = Math.ceil(H / 3);
   const strokes = Array.from({ length: bands }, (_, band) => {
@@ -528,7 +534,8 @@ function strokeOrder(sketch) {
       const index = y * W + x;
       const stage = sketch.stage[index];
       if (stage === WASH) {
-        const stroke = strokes[Math.floor(y / 3)].find(candidate => x >= candidate.x0 && x < candidate.x1);
+        // (one of them it is: the three strokes of a band lie end to end across the whole canvas)
+        const stroke = strokes[Math.floor(y / 3)].find(candidate => x >= candidate.x0 && x < candidate.x1)!;
         const along = stroke.leftToRight ? x - stroke.x0 : stroke.x1 - 1 - x;
         moment[index] = stroke.turn * 100 + along * 3 + (y % 3);
       } else if (stage === SHAPE) {
@@ -543,7 +550,8 @@ function strokeOrder(sketch) {
   return Array.from({ length: W * H }, (_, index) => index).sort((a, b) => moment[a] - moment[b]);
 }
 
-const composed = new Map();
+/** seed -> the picture composed from it, for the pictures asked for lately */
+const composed: Map<number, ReturnType<typeof composePainting>> = new Map();
 
 /**
  * Composes the picture of a seed. Pure and deterministic.
@@ -576,7 +584,8 @@ export function composePainting(seed: number): {title: string, rows: string[], o
  */
 const BARE: string[][] = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => ((x * 7 + y * 13) % 23 === 0 ? '6' : '7')));
 
-const sprites = new Map();
+/** "seed:step of the work" -> the picture at that step, for the ones asked for lately */
+const sprites: Map<string, ReturnType<typeof paintingAt>> = new Map();
 
 /**
  * The picture of a seed at a moment of the work.

@@ -21,10 +21,10 @@ const AGENT_MAX = 160;
 class Threads {
   declare file: string;
   declare perPerson: number;
-  declare people: Map<any, any>;
+  declare people: Map<string, Map<number, string>>;
   declare saveTimer: NodeJS.Timeout | null;
 
-  constructor(dataDir, { perPerson = PER_PERSON } = {}) {
+  constructor(dataDir: string, { perPerson = PER_PERSON }: {perPerson?: number} = {}) {
     this.file = path.join(dataDir, 'threads.json');
     this.perPerson = perPerson;
     /** userId -> Map<message id, agent id>, in the order the messages were sent */
@@ -44,7 +44,7 @@ class Threads {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
     for (const [userId, pairs] of Object.entries(parsed)) {
       if (!/^\d+$/.test(userId) || !Array.isArray(pairs)) continue;
-      const known = new Map();
+      const known = new Map<number, string>();
       for (const pair of pairs.slice(-this.perPerson)) {
         if (!Array.isArray(pair)) continue;
         const [messageId, agentId] = pair;
@@ -55,7 +55,7 @@ class Threads {
   }
 
   /** The bot has sent a message about an agent. */
-  note(userId, messageId, agentId) {
+  note(userId: string, messageId: number, agentId: string) {
     if (!Number.isSafeInteger(messageId) || typeof agentId !== 'string' || !agentId) return;
     let known = this.people.get(userId);
     if (!known) {
@@ -64,17 +64,18 @@ class Threads {
     }
     known.delete(messageId);
     known.set(messageId, agentId);
-    while (known.size > this.perPerson) known.delete(known.keys().next().value);
+    // (more than there may be: so there is a first, the oldest)
+    while (known.size > this.perPerson) known.delete(known.keys().next().value!);
     this.scheduleSave();
   }
 
   /** @returns the agent a message of the bot was about, as far as it is remembered */
-  agentOf(userId, messageId): string|null {
+  agentOf(userId: string, messageId: number): string|null {
     const known = this.people.get(userId);
     return (known && known.get(messageId)) || null;
   }
 
-  forget(userId) {
+  forget(userId: string) {
     if (this.people.delete(userId)) this.scheduleSave();
   }
 
@@ -94,7 +95,7 @@ class Threads {
       fs.renameSync(temporary, this.file);
     } catch (err) {
       // (what could not be written down is still remembered while the relay runs)
-      console.error(`[ретранслятор] не удалось записать ${this.file}: ${err.message}`);
+      console.error(`[ретранслятор] не удалось записать ${this.file}: ${(err as Error).message}`);
     }
   }
 }

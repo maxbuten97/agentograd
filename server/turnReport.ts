@@ -18,7 +18,7 @@ import type { Input } from './toolCatalog.ts';
 /** As much of an agent's last words as is kept to give the gist of: the gist is in their beginning. */
 const WORDS_MAX = 6000;
 
-const text = value => (typeof value === 'string' && value ? value : null);
+const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
 
 /**
  * Something the agent wrote, and the message of the transcript it is from (the id of that message;
@@ -59,7 +59,7 @@ const noReport = (): Notes => ({ recap: null, words: null, report: null, answer:
 function hear(told: Notes, message: Record<string, unknown>, calls: Array<{name?: unknown, input?: Input}>, lastWords: boolean, own: (words: string) => string = words => words): Notes {
   // (a message is written as several lines, one to a block: they are told to be of one message by its id)
   const from = text(message.id);
-  const sameMessage = part => part !== null && from !== null && part.message === from;
+  const sameMessage = (part: Said|null) => part !== null && from !== null && part.message === from;
   const summedUp = calls.map(block => recapOf(String(block.name), block.input)).filter(Boolean).at(-1);
   let { recap, words } = told;
   if (summedUp) recap = { text: summedUp, message: from };
@@ -72,7 +72,8 @@ function hear(told: Notes, message: Record<string, unknown>, calls: Array<{name?
       .map(block => block.text)
       .join('\n\n');
     if (said) {
-      const heard = own(sameMessage(words) ? `${words.text}\n\n${said}` : said);
+      // (words of the same message: there are words)
+      const heard = own(sameMessage(words) ? `${words!.text}\n\n${said}` : said);
       // (a message that is the quote and nothing more has said nothing: the turn ended without words)
       words = heard.trim() ? { text: cutAt(heard, WORDS_MAX), message: from } : null;
     }

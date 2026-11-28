@@ -17,10 +17,13 @@
  *                                                (five of the nine say nothing of when it is lifted)
  */
 
-/** `rateLimitType` of the API -> the kind of limit the town speaks of, for the allowances of the whole account. */
 import type { Limit } from '../types/facts.ts';
 
-const KINDS: Map<string, Limit['kind']> = new Map([
+/**
+ * `rateLimitType` of the API -> the kind of limit the town speaks of, for the allowances of the whole account.
+ * (Asked with null where an entry names no type: what is no type of the table is not in it.)
+ */
+const KINDS: Map<string|null, Limit['kind']> = new Map([
   ['five_hour', 'hours'],
   ['seven_day', 'week'],
 ]);

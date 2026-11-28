@@ -23,8 +23,8 @@ const TITLE_MAX = 48;
 /** The beginning of an id is at least this long. */
 const ID_LETTERS = 4;
 
-const baseOf = fact => fact.project || NOBODY;
-const cut = title => (title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title);
+const baseOf = (fact: {project?: string|null}) => fact.project || NOBODY;
+const cut = (title: string) => (title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title);
 
 /**
  * The beginnings of ids that tell them apart: the shortest that does, the same length for all.
@@ -45,19 +45,20 @@ function beginningsOf(ids: string[]): Map<string, string> {
  *          one that is not among the agents is called by its project); `saysTitle`: whether that name
  *          already says the whole title of the session
  */
-function namesOf(agents: Fact[]): {of: (fact: {id?: string, project?: string|null}) => string, saysTitle: (fact: {id: string}) => boolean} {
+function namesOf(agents: Fact[]): {of: (fact: {id: string, project?: string|null}) => string, saysTitle: (fact: {id: string}) => boolean} {
   const mains = agents.filter(fact => fact && typeof fact === 'object' && fact.role === 'main');
-  const count = new Map();
+  const count = new Map<string, number>();
   for (const fact of mains) count.set(baseOf(fact), (count.get(baseOf(fact)) || 0) + 1);
 
   /** id -> what the session is called before its id is asked to tell */
-  const stems = new Map();
+  const stems = new Map<string, string>();
   /** the namesakes with neither a title nor a branch: their stem says nothing of them */
-  const bare = new Set();
-  const titled = new Set();
+  const bare = new Set<string>();
+  const titled = new Set<string>();
   for (const fact of mains) {
     const base = baseOf(fact);
-    if (count.get(base) < 2) {
+    // (counted just above: every base of theirs has its count)
+    if (count.get(base)! < 2) {
       stems.set(fact.id, base);
       continue;
     }
@@ -70,13 +71,15 @@ function namesOf(agents: Fact[]): {of: (fact: {id?: string, project?: string|nul
 
   // The same title twice (a session that was forked keeps its title), the same branch, or nothing to
   // tell by: the id tells, for all the sessions that are alike in the same way.
-  const alike = new Map();
-  for (const fact of mains) alike.set(stems.get(fact.id), [...(alike.get(stems.get(fact.id)) || []), fact]);
-  const names = new Map();
+  const alike = new Map<string, Fact[]>();
+  // (every one of them was given its stem just above)
+  for (const fact of mains) alike.set(stems.get(fact.id)!, [...(alike.get(stems.get(fact.id)!) || []), fact]);
+  const names = new Map<string, string>();
   for (const [stem, facts] of alike) {
     const byId = facts.length > 1 || bare.has(facts[0].id);
     const beginnings = byId ? beginningsOf(facts.map(fact => String(fact.id))) : null;
-    for (const fact of facts) names.set(fact.id, byId ? `${stem} · ${beginnings.get(String(fact.id))}` : stem);
+    // (where the id tells, there are the beginnings to tell by)
+    for (const fact of facts) names.set(fact.id, byId ? `${stem} · ${beginnings!.get(String(fact.id))}` : stem);
   }
 
   return {

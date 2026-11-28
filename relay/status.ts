@@ -14,7 +14,7 @@ type DayLines = {date: string, total: string, unlisted: number, rows: Array<{id:
  * @param town the town's reading and wording (relay/town.ts loadTown):
  *        sim/presence.ts and ui/text.ts of the page, and the timing of an agent's day (live)
  */
-import type { Fact, DayReport } from '../types/facts.ts';
+import type { Fact, DayReport, Work } from '../types/facts.ts';
 import type { Town } from '../types/town.ts';
 
 function createStatusLine({ presence: { derivePresence }, text: { statusLine, activityPhrase, duration }, tiers }: Pick<Town, 'presence'|'text'|'tiers'>): (fact: Fact, helpers: Fact[], now: number) => string {
@@ -43,7 +43,7 @@ function createStatusLine({ presence: { derivePresence }, text: { statusLine, ac
  *          a row says which session it is of (`id`), so that it can be called as that session is everywhere else
  */
 function createDayLines({ presence: { sessionsAtWork }, text: { duration }, daybook: { summarizeDay, shortDate }, tiers }: Pick<Town, 'presence'|'text'|'daybook'|'tiers'>): (day: DayReport|null, agents: Fact[], now: number) => DayLines|null {
-  const lineOf = work => [
+  const lineOf = (work: Work) => [
     `ходов: ${work.turns}`,
     `действий: ${work.calls}`,
     `файлов: ${work.files}`,

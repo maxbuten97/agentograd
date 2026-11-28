@@ -21,9 +21,67 @@ import type { Sheet, Limit, Activity, Kind } from '../../../types/facts.ts';
 import type { Tiers } from '../config.ts';
 
 /**
- * What a sheet comes to at a moment, in the one shape that every reading of this module has
+ * What every reading of this module has, whatever its mode: the icon and the time without a sign of
+ * activity. Which of the others are there follows from the mode: every mode has a shape of its own, below.
+ */
+interface Reading {
+  /** the name of the icon that stands for it (gfx/bubble.ts) */
+  icon: string;
+  /** how long ago the sheet last showed activity */
+  idleMs: number;
+}
+
+/** work: a turn is running. */
+interface Working extends Reading {
+  mode: 'work';
+  /** no call is running, the model writes */
+  thinking: boolean;
+  /** the kind of the call that runs (null: none does) */
+  running: Kind|null;
+}
+
+/** …and of a session, which does its work somewhere in the office: */
+interface WorkingSession extends Working {
+  /** the office station of what it does (null: none) */
+  station: string|null;
+  /** for how long its work has been of that station */
+  streakMs: number;
+}
+
+/** attention: the turn waits for the person. */
+interface Waiting extends Reading {
+  mode: 'attention';
+  /** for an answer to its question, or (so it looks) for leave to make a call */
+  reason: 'question'|'approval';
+  /** the call that waits */
+  waitingFor: Activity;
+}
+
+/** supervise: the turn is over but helpers still work. */
+interface Supervising extends Reading {
+  mode: 'supervise';
+  /** how many of them are still at work */
+  helpers: number;
+}
+
+/** break, leisure, home, sleep: nothing runs, for longer and longer. */
+interface Resting extends Reading {
+  mode: 'break'|'leisure'|'home'|'sleep';
+  /** the limit of the account its last turn ran into (null: none) */
+  limit: ReturnType<typeof limitAt>;
+}
+
+/** What the sheet of a session comes to at a moment (`derivePresence`): one of the modes above. */
+export type Presence = WorkingSession | Waiting | Supervising | Resting;
+
+/** What the sheet of a helper comes to (`deriveHelperPresence`): it works, or its work is done. */
+export type HelperPresence = Working | Reading & {mode: 'done'};
+
+/**
+ * What a sheet comes to at a moment, in the one shape that every reading of this module fits
  * (`derivePresence` of a session, `deriveHelperPresence` of a helper): the mode, the icon and the time
  * without a sign of activity are always there; which of the others are follows from the mode.
+ * (To become `Presence | HelperPresence`, above, once whoever reads an intent says whose it is.)
  */
 export interface Intent {
   /** one of the modes above; for a helper 'work' or 'done' */
@@ -82,13 +140,14 @@ export function limitAt(fact: Sheet, now: number): {kind: Limit['kind'], model: 
  * The current work mode of a running turn and how long it has lasted.
  * @param now ms epoch
  */
-function focusOf(fact: Sheet, now: number) {
+function focusOf(fact: Sheet, now: number): {kind: Kind|null, station: string|null, streakMs: number} {
   const recent = fact.recent;
   const since = fact.turnStartedAt || 0;
   let i = recent.length - 1;
   while (i >= 0 && recent[i].at >= since && !STATION[recent[i].kind]) i--;
   if (i < 0 || recent[i].at < since) return { kind: null, station: null, streakMs: 0 };
-  const station = STATION[recent[i].kind];
+  // (the search above stopped at a call of this turn whose kind has a station)
+  const station = STATION[recent[i].kind]!;
   let start = recent[i].at;
   for (let j = i - 1; j >= 0 && recent[j].at >= since; j--) {
     const other = STATION[recent[j].kind];
@@ -105,7 +164,7 @@ function focusOf(fact: Sheet, now: number) {
  * @param now ms epoch
  * @param tiers timing of the day (see config.ts)
  */
-export function derivePresence(fact: Sheet, helpers: Sheet[], now: number, tiers: Tiers) {
+export function derivePresence(fact: Sheet, helpers: Sheet[], now: number, tiers: Tiers): Presence {
   const idleMs = Math.max(0, now - fact.lastEventAt);
   const turnRunning = (fact.phase === 'thinking' || fact.phase === 'tool') && idleMs < tiers.staleTurnMs;
 
@@ -119,8 +178,9 @@ export function derivePresence(fact: Sheet, helpers: Sheet[], now: number, tiers
     // Nothing but instant calls is pending, and for a long time: they are most likely held for approval.
     // (A slow command running beside them would explain the wait, so then nothing is inferred.)
     const allInstant = pending.length > 0 && pending.every(call => INSTANT_KINDS.has(call.kind));
-    if (allInstant && now - running.at > tiers.blockedHintMs) {
-      return { mode: 'attention', reason: 'approval', waitingFor: running, icon: 'ask', idleMs };
+    // (`allInstant`: something is pending, so there is a latest of it, `running`)
+    if (allInstant && now - running!.at > tiers.blockedHintMs) {
+      return { mode: 'attention', reason: 'approval', waitingFor: running!, icon: 'ask', idleMs };
     }
     const focus = focusOf(fact, now);
     return {
@@ -189,12 +249,13 @@ export const limitKey = (limit: {kind: string, model: string|null, resetsAt: num
  * @returns ids of those sessions
  */
 export function sessionsAtWork(facts: Sheet[], now: number, tiers: Tiers): Set<string> {
-  /** the sheets of the helpers of every session, by the id of the session */
-  const helpersOf: Map<string, Sheet[]> = new Map();
+  /** the sheets of the helpers of every session, by the id of the session (null: of those whose sheet names none) */
+  const helpersOf: Map<string|null, Sheet[]> = new Map();
   for (const fact of facts) {
     if (fact.role !== 'sub') continue;
     if (!helpersOf.has(fact.parentId)) helpersOf.set(fact.parentId, []);
-    helpersOf.get(fact.parentId).push(fact);
+    // (there by now: put on the line above where it was not)
+    helpersOf.get(fact.parentId)!.push(fact);
   }
   const atWork: Set<string> = new Set();
   for (const fact of facts) {
@@ -210,7 +271,7 @@ export function sessionsAtWork(facts: Sheet[], now: number, tiers: Tiers): Set<s
  * @param fact fact sheet of a subagent
  * @param now ms epoch
  */
-export function deriveHelperPresence(fact: Sheet, now: number) {
+export function deriveHelperPresence(fact: Sheet, now: number): HelperPresence {
   if (fact.finished) return { mode: 'done', icon: 'check', idleMs: Math.max(0, now - fact.lastEventAt) };
   const running = fact.phase === 'tool' && fact.pending.length ? fact.pending[fact.pending.length - 1] : null;
   return {
@@ -233,9 +294,11 @@ export function deriveHelperPresence(fact: Sheet, now: number) {
  * @returns the zone to be in
  */
 export function workZone(currentZone: string|null, station: string|null, streakMs: number, settleMs: Record<string, number>): string {
-  const workZones = ['desk', 'archive', 'server', 'comms', 'board', 'dispatch'];
+  /** (it is asked about `currentZone`, which may be none: so its list is said to be of what may be asked) */
+  const workZones: Array<string|null> = ['desk', 'archive', 'server', 'comms', 'board', 'dispatch'];
   const atWork = workZones.includes(currentZone);
-  if (!station) return atWork ? currentZone : 'desk';
+  // (`atWork`: it is on a spot, and that of one of the zones above)
+  if (!station) return atWork ? currentZone! : 'desk';
   if (station === 'desk' || currentZone === station) return station;
   if (atWork && currentZone !== 'desk') return station;
   return streakMs >= settleMs[station] ? station : 'desk';

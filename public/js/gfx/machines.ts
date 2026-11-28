@@ -93,4 +93,4 @@ export const MACHINES: {sega: Machine, dendy: Machine} = {
 };
 
 /** @param id as stored in the preferences @returns */
-export const machineOf = (id: string): Machine => (Object.prototype.hasOwnProperty.call(MACHINES, id) ? MACHINES[id] : MACHINES.sega);
+export const machineOf = (id: string): Machine => (Object.prototype.hasOwnProperty.call(MACHINES, id) ? MACHINES[id as keyof typeof MACHINES] : MACHINES.sega);

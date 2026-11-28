@@ -31,7 +31,7 @@ function readSettings(): Record<string, unknown> {
   try {
     raw = whileBusy(() => fs.readFileSync(SETTINGS_FILE, 'utf8'));
   } catch (err) {
-    if (err.code === 'ENOENT') return {}; // first run
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {}; // first run
     throw err;
   }
   let parsed;
@@ -44,7 +44,7 @@ function readSettings(): Record<string, unknown> {
 }
 
 /** Runs `work` while this program alone may change the settings file. */
-function underLock(work) {
+function underLock<Done>(work: () => Done): Done {
   const until = Date.now() + LOCK_WAIT_MS;
   let lock;
   for (;;) {
@@ -52,7 +52,7 @@ function underLock(work) {
       lock = fs.openSync(LOCK_FILE, 'wx');
       break;
     } catch (err) {
-      if (err.code !== 'EEXIST' && !BUSY.has(err.code)) throw err;
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' && !BUSY.has((err as NodeJS.ErrnoException).code)) throw err;
       const stat = fs.statSync(LOCK_FILE, { throwIfNoEntry: false });
       if (stat && Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
         fs.rmSync(LOCK_FILE, { force: true });

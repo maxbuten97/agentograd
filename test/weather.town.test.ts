@@ -9,7 +9,6 @@ import { readWeather } from '../server/forecast.ts';
 import { offsetOf } from '../server/zone.ts';
 import { cleanWeather, cleanPlace } from '../relay/sanitize.ts';
 import { Hub } from '../relay/hub.ts';
-import { pageModule } from '../testkit/modules.ts';
 import { wire } from '../testkit/wire.ts';
 import { BERLIN, FORECAST, REPORT } from '../testkit/weather.ts';
 
@@ -177,8 +176,8 @@ describe('the air of the town', () => {
 
   before(async () => {
     [air, text, config, fall, machines, demo] = await Promise.all([
-      pageModule('sim', 'weather.ts'), pageModule('ui', 'text.ts'), pageModule('config.ts'), pageModule('world', 'weather.ts'),
-      pageModule('gfx', 'machines.ts'), pageModule('data', 'demo.ts'),
+      import('../public/js/sim/weather.ts'), import('../public/js/ui/text.ts'), import('../public/js/config.ts'), import('../public/js/world/weather.ts'),
+      import('../public/js/gfx/machines.ts'), import('../public/js/data/demo.ts'),
     ]);
   });
 
@@ -441,7 +440,7 @@ describe('the clock, the city and the degrees at the top of the screen', () => {
   let font;
 
   before(async () => {
-    const [line, fontModule] = await Promise.all([pageModule('ui', 'clockline.ts'), pageModule('gfx', 'font.ts')]);
+    const [line, fontModule] = await Promise.all([import('../public/js/ui/clockline.ts'), import('../public/js/gfx/font.ts')]);
     ({ clockLine, lineWidth, PART_GAP } = line);
     font = fontModule;
   });
@@ -508,7 +507,7 @@ describe('the town in the weather', () => {
 
   before(async () => {
     const [director, weather, mapModule, config, textModule] = await Promise.all([
-      pageModule('sim', 'director.ts'), pageModule('sim', 'weather.ts'), pageModule('world', 'map.ts'), pageModule('config.ts'), pageModule('ui', 'text.ts'),
+      import('../public/js/sim/director.ts'), import('../public/js/sim/weather.ts'), import('../public/js/world/map.ts'), import('../public/js/config.ts'), import('../public/js/ui/text.ts'),
     ]);
     Director = director.Director;
     air = weather;

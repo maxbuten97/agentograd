@@ -18,6 +18,9 @@ import { CHAIR, PLANT, TALL_PLANT, makeTree, makeBush, makeDish } from '../gfx/p
 import {
   WORLD, HOME, OFFICE, FLOOR_H, SLAB, ROOM_H, WALL, LIFT, ROOMS, MAX_AGENTS, MAX_BOTS, deskX, bunkX, botX, roomBox,
 } from './map.ts';
+import type { Quantizer } from '../gfx/palette.ts';
+import type { TextOptions } from '../gfx/font.ts';
+import type { Box, Room } from './map.ts';
 
 export const MARGIN = 160;
 export const ORIGIN_Y = 204;
@@ -42,7 +45,7 @@ export const WINDOWS: Array<{x: number, y: number, w: number, h: number}> = [WIN
  * Lamps by room: `x` in world coordinates, `drop` pixels below the ceiling, `reach` of the light.
  * The server room has none: it is lit by its own equipment.
  */
-const LAMPS = {
+const LAMPS: Partial<Record<string, Array<{x: number, drop?: number, reach?: number, standing?: boolean}>>> = {
   living: [{ x: hx + 118 }, { x: hx + 69, drop: 12, reach: 30, standing: true }],
   kitchen: [{ x: hx + 216 }],
   studio: [{ x: hx + 24 }],
@@ -54,7 +57,10 @@ const LAMPS = {
   board: [{ x: ox + 294 }],
 };
 
-function makeLayer() {
+/** A layer: its canvas, and the context it is painted through, which takes world coordinates. */
+type Layer = {canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D};
+
+function makeLayer(): Layer {
   const canvas = makeCanvas(WORLD.w + MARGIN * 2, LAYER_H);
   // the finishing passes read the pixels back, and the frame these layers are drawn onto is read back too
   const ctx = ctxOf(canvas, { willReadFrequently: true });
@@ -66,18 +72,20 @@ function makeLayer() {
 // Surface helpers
 // ---------------------------------------------------------------------------------------------
 
-function striped(ctx, x, y, w, h, base, line, pitch) {
+/** @param base the colour of the surface @param line of the lines on it @param pitch how far apart they are */
+function striped(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, base: string, line: string, pitch: number) {
   rect(ctx, x, y, w, h, base);
   for (let i = pitch >> 1; i < w; i += pitch) rect(ctx, x + i, y, 1, h, line);
 }
 
-function tiled(ctx, x, y, w, h, base, line, pitch) {
+function tiled(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, base: string, line: string, pitch: number) {
   rect(ctx, x, y, w, h, base);
   for (let i = pitch - 1; i < w; i += pitch) rect(ctx, x + i, y, 1, h, line);
   for (let j = pitch - 1; j < h; j += pitch) rect(ctx, x, y + j, w, 1, line);
 }
 
-function dotted(ctx, x, y, w, h, base, dot, pitch, seed) {
+/** @param seed which wall it is: the same seed leaves out the same dots */
+function dotted(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, base: string, dot: string, pitch: number, seed: number) {
   rect(ctx, x, y, w, h, base);
   const random = seededRandom(seed);
   for (let j = 3; j < h - 2; j += pitch) {
@@ -88,7 +96,7 @@ function dotted(ctx, x, y, w, h, base, dot, pitch, seed) {
 }
 
 /** A window: a hole in the wall (the sky shows through) with a frame and a sill. */
-function windowHole(ctx, { x, y, w, h, frame }) {
+function windowHole(ctx: CanvasRenderingContext2D, { x, y, w, h, frame }: Box & {frame: string}) {
   rect(ctx, x - 1, y - 1, w + 2, h + 2, frame);
   ctx.clearRect(x, y, w, h);
   rect(ctx, x + (w >> 1), y, 1, h, frame);
@@ -96,7 +104,7 @@ function windowHole(ctx, { x, y, w, h, frame }) {
 }
 
 /** Ceiling lamp fittings (the standing lamp of the living room is furniture and has its own art). */
-function lampFittings(ctx, on) {
+function lampFittings(ctx: CanvasRenderingContext2D, on: boolean) {
   for (const room of ROOMS) {
     const top = roomBox(room).y;
     for (const lamp of LAMPS[room.id] || []) {
@@ -110,7 +118,7 @@ function lampFittings(ctx, on) {
 }
 
 /** Runs `paint` once per room, clipped to it, drawing only on what is already painted (windows stay holes). */
-function overRooms(ctx, paint) {
+function overRooms(ctx: CanvasRenderingContext2D, paint: (room: Room, area: Box) => void) {
   ctx.globalCompositeOperation = 'source-atop';
   for (const room of ROOMS) {
     const area = roomBox(room);
@@ -128,7 +136,7 @@ const SHADE = '6, 10, 44';
 const LAMPLIGHT = '255, 238, 176';
 
 /** Painted light, part one: a room is darker under its ceiling and along its side walls. */
-function shadeRooms(ctx) {
+function shadeRooms(ctx: CanvasRenderingContext2D) {
   overRooms(ctx, (room, area) => {
     const fromCeiling = ctx.createLinearGradient(0, area.y, 0, area.y + 20);
     fromCeiling.addColorStop(0, `rgba(${SHADE}, 0.42)`);
@@ -152,7 +160,7 @@ const CONE = 0.62;
  * Painted light, part two: a warm cone under every lamp that is on. The cones do not meet:
  * between them the wall keeps its plain colour, and patterns stay where the light changes.
  */
-function lampPools(ctx) {
+function lampPools(ctx: CanvasRenderingContext2D) {
   overRooms(ctx, (room, area) => {
     for (const lamp of LAMPS[room.id] || []) {
       const y = area.y + (lamp.drop || 0) + 2;
@@ -171,16 +179,16 @@ function lampPools(ctx) {
   });
 }
 
-function baseboard(ctx, x, y, w, color) {
+function baseboard(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, color: string) {
   rect(ctx, x, y - 2, w, 2, color);
 }
 
-function label(ctx, text, x, y, color, options?) {
+function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, options?: TextOptions) {
   drawText(ctx, text, x, y, color, options);
 }
 
 /** Front-view sofa whose seat is 7px above the floor (so a seated agent rests on it). */
-function sofa(ctx, x, floorY, w, base, shade, light) {
+function sofa(ctx: CanvasRenderingContext2D, x: number, floorY: number, w: number, base: string, shade: string, light: string) {
   box(ctx, x, floorY - 19, w, 13, base);
   rect(ctx, x + 1, floorY - 18, w - 2, 1, light);
   for (let i = Math.round(w / 3); i < w - 4; i += Math.round(w / 3)) rect(ctx, x + i, floorY - 17, 1, 9, shade);
@@ -192,14 +200,14 @@ function sofa(ctx, x, floorY, w, base, shade, light) {
   rect(ctx, x + w - 3, floorY - 1, 2, 1, '0');
 }
 
-function stool(ctx, x, floorY, color) {
+function stool(ctx: CanvasRenderingContext2D, x: number, floorY: number, color: string) {
   rect(ctx, x - 3, floorY - 6, 7, 2, color);
   rect(ctx, x - 3, floorY - 7, 7, 1, '0');
   rect(ctx, x - 2, floorY - 4, 1, 4, '2');
   rect(ctx, x + 2, floorY - 4, 1, 4, '2');
 }
 
-function lampPost(ctx, x) {
+function lampPost(ctx: CanvasRenderingContext2D, x: number) {
   rect(ctx, x, -36, 2, 36, '2');
   rect(ctx, x - 1, -2, 4, 2, '1');
   rect(ctx, x - 4, -38, 10, 2, '2');
@@ -211,7 +219,7 @@ function lampPost(ctx, x) {
 // The house
 // ---------------------------------------------------------------------------------------------
 
-function homeShell(ctx) {
+function homeShell(ctx: CanvasRenderingContext2D) {
   const w = HOME.w;
   const top = -FLOOR_H * 2;
   const brick = c3('521');
@@ -261,7 +269,8 @@ function homeShell(ctx) {
   rect(ctx, hx + w + 1, -1, 12, 1, c3('410'));
 }
 
-function homeInterior(back, front) {
+/** @param back the layer behind the agents @param front the one in front of them */
+function homeInterior(back: CanvasRenderingContext2D, front: CanvasRenderingContext2D) {
   const L = hx + WALL;
   const R = hx + HOME.w - WALL;
   const up = -FLOOR_H;
@@ -413,7 +422,7 @@ function homeInterior(back, front) {
 // The office
 // ---------------------------------------------------------------------------------------------
 
-function officeShell(ctx) {
+function officeShell(ctx: CanvasRenderingContext2D) {
   const w = OFFICE.w;
   const top = -FLOOR_H * 3;
 
@@ -484,7 +493,8 @@ function officeShell(ctx) {
   box(ctx, ox + 262, top - 37, 76, 20, c3('012'));
 }
 
-function liftBay(back, floorY, name) {
+/** @param name what is written over the door: the number of the floor */
+function liftBay(back: CanvasRenderingContext2D, floorY: number, name: string) {
   rect(back, ox + WALL, floorY - ROOM_H, 30, ROOM_H, c3('445'));
   rect(back, ox + WALL, floorY - ROOM_H, 30, 1, c3('334'));
   baseboard(back, ox + WALL, floorY, 30, c3('223'));
@@ -494,7 +504,7 @@ function liftBay(back, floorY, name) {
   label(back, name, LIFT.x, floorY - 41 + 0, c3('750'), { align: 'center' });
 }
 
-function officeInterior(back, front) {
+function officeInterior(back: CanvasRenderingContext2D, front: CanvasRenderingContext2D) {
   const L = ox + WALL;
   const R = ox + OFFICE.w - WALL;
 
@@ -659,7 +669,7 @@ const KIOSK_AWNING = { x: 456, w: 38 };
  */
 const ROOFED_IN_FRONT: Array<[number, number]> = [...CAFE_TABLES.map((x): [number, number] => [x - 11, x + 11]), [KIOSK_AWNING.x, KIOSK_AWNING.x + KIOSK_AWNING.w - 1]];
 
-function town(back, front, look: {season: 'winter'|'spring'|'summer'|'autumn'}) {
+function town(back: CanvasRenderingContext2D, front: CanvasRenderingContext2D, look: {season: 'winter'|'spring'|'summer'|'autumn'}) {
   const green = GREENERY[look.season];
 
   // trees beyond both ends of the street and around the park
@@ -803,17 +813,17 @@ const THIN = 2;
  * @param layer flat art, not finished yet
  * @param dry spans of world x that something on another layer keeps the snow off
  */
-function snowOn(layer: {canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D}, dry: Array<[number, number]> = []) {
+function snowOn(layer: Layer, dry: Array<[number, number]> = []) {
   const { width } = layer.canvas;
   // (what begins at street level is the foot of a wall, not a surface)
   const bottom = ORIGIN_Y - 1;
   const image = layer.ctx.getImageData(0, 0, width, bottom);
   const { data } = image;
-  const painted = (x, y) => data[(y * width + x) * 4 + 3] !== 0;
+  const painted = (x: number, y: number) => data[(y * width + x) * 4 + 3] !== 0;
 
   /** for every column: the rows where snow settles, from the top down */
   const tops = Array.from({ length: width }, (_, x) => {
-    const rows = [];
+    const rows: number[] = [];
     if (dry.some(([from, to]) => x - MARGIN >= from && x - MARGIN <= to)) return rows;
     let y = 0;
     while (y < bottom) {
@@ -827,11 +837,12 @@ function snowOn(layer: {canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D
     return rows;
   });
 
-  const put = (x, y, color) => {
+  /** @param color its red, green and blue: SNOW or SNOW_UNDER */
+  const put = (x: number, y: number, color: number[]) => {
     // only into the air: a flake never replaces what is painted
     if (y >= 0 && !painted(x, y)) data.set([...color, 255], (y * width + x) * 4);
   };
-  const levelWith = (x, y) => x >= 0 && x < width && tops[x].some(row => Math.abs(row - y) <= 1);
+  const levelWith = (x: number, y: number) => x >= 0 && x < width && tops[x].some(row => Math.abs(row - y) <= 1);
   // (the list is complete before the first flake is put: snow does not settle on snow)
   tops.forEach((rows, x) => {
     rows.forEach((y, under) => {
@@ -852,20 +863,20 @@ function snowOn(layer: {canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D
 }
 
 /** Office parapet: a low wall in front of whoever stands on the roof. */
-function roofEdge(front) {
+function roofEdge(front: CanvasRenderingContext2D) {
   const top = -FLOOR_H * 3;
   rect(front, ox - 3, top - 3, OFFICE.w + 6, 3, c3('334'));
   rect(front, ox - 3, top - 3, OFFICE.w + 6, 1, c3('556'));
 }
 
-function copyOf(layer) {
+function copyOf(layer: Layer): Layer {
   const copy = makeLayer();
   copy.ctx.drawImage(layer.canvas, -MARGIN, -ORIGIN_Y);
   return copy;
 }
 
 /** Puts a finished layer onto the machine's colours once, with the pattern anchored to the world. */
-function settle(layer, quantize) {
+function settle(layer: Layer, quantize: Quantizer) {
   const { width, height } = layer.canvas;
   const image = layer.ctx.getImageData(0, 0, width, height);
   quantize(image.data, width, -MARGIN, -ORIGIN_Y);
@@ -898,7 +909,7 @@ export function buildScenery(machine: import('../gfx/machines.ts').Machine, look
   const layers = [outBack, inBack, inFront, outFront];
   for (const layer of layers) finishSurfaces(layer.canvas, machine.surfaces);
 
-  let inLit = null;
+  let inLit: Layer|null = null;
   if (machine.light.rooms) {
     shadeRooms(inBack.ctx);
     inLit = copyOf(inBack);

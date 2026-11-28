@@ -27,7 +27,7 @@
 
 import { namesOf } from './names.ts';
 import type { Fact, Weather } from '../types/facts.ts';
-import type { Town, LimitNow } from '../types/town.ts';
+import type { Town, Presence, LimitNow } from '../types/town.ts';
 
 /**
  * The relay moves the moments of every report onto its own clock, each time by the delay that report
@@ -55,13 +55,14 @@ const LIMIT_WORDS = { hours: 'пятичасовой лимит', week: 'нед�
 
 /**
  * A piece of news (see the top of the file): something to say about an agent or of the whole town,
- * or the word that a question put to the person is over.
+ * or the word that a question put to the person is over. (What the one has, the other is said not
+ * to have: so a piece of news can be asked for any of it, and told by the answer.)
  */
-type Said = {text: string, agent: string|null, reply: boolean, direct: boolean, ask?: import('../types/facts.ts').Question & {name: string}};
+export type Said = {text: string, agent: string|null, reply: boolean, direct: boolean, ask?: import('../types/facts.ts').Question & {name: string}, askOver?: undefined};
 
-type AskOver = {agent: string, askOver: string};
+export type AskOver = {agent: string, askOver: string, text?: undefined, reply?: undefined, direct?: undefined, ask?: undefined};
 
-type News = Said | AskOver;
+export type News = Said | AskOver;
 
 /** What is remembered of an agent between the reviews of its person's town. */
 interface Memo {
@@ -108,9 +109,9 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
    *   shown    Map<sheet id, limitKey>: the limit each session (or helper) is held by: the one its turn was last
    *            seen to have run into, until the model answers it again (see noteLimits).
    */
-  const memory = new Map();
+  const memory: Map<string, Known> = new Map();
 
-  function memoryOf(userId) {
+  function memoryOf(userId: string) {
     let known = memory.get(userId);
     if (!known) {
       known = { agents: new Map(), limits: new Map(), shown: new Map() };
@@ -120,15 +121,15 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
   }
 
   /** The town's wording as the first words of a line. */
-  const capital = words => words.charAt(0).toUpperCase() + words.slice(1);
+  const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
   /** A piece of news about an agent. */
-  const about = (fact, text, direct = false) => ({ text, agent: fact.id, reply: fact.takesLetters === true, direct });
+  const about = (fact: Fact, text: string, direct = false): Said => ({ text, agent: fact.id, reply: fact.takesLetters === true, direct });
   /** A piece of news of the whole town. */
-  const ofTown = text => ({ text, agent: null, reply: false, direct: false });
+  const ofTown = (text: string): Said => ({ text, agent: null, reply: false, direct: false });
 
   /** What the turn did, as a line of its own; nothing when the sheet has no count of it. */
-  function workOf(fact) {
+  function workOf(fact: Fact) {
     const turn = fact.turn;
     if (!turn || !turn.calls) return '';
     return `\nДействий: ${turn.calls} · файлов: ${turn.files}${turn.failed ? ` · ошибок: ${turn.failed}` : ''}`;
@@ -138,10 +139,10 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
    * The gist of what the agent wrote at the end of the turn, under an empty line; nothing when the
    * sheet has none (a collector sends it only when the person asked it to).
    */
-  const gistOf = fact => (fact.report ? `\n\n${fact.report}` : '');
+  const gistOf = (fact: Fact) => (fact.report ? `\n\n${fact.report}` : '');
 
   /** @param name what the agent is called (relay/names.ts) */
-  function attentionText(name: string, presence) {
+  function attentionText(name: string, presence: Extract<Presence, {mode: 'attention'}>) {
     if (presence.reason === 'approval') {
       return `🔐 ${name}: похоже, ждёт вашего разрешения\n${capital(activityPhrase(presence.waitingFor))}`;
     }
@@ -150,7 +151,7 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
   }
 
   /** "лимит модели Fable 5.2", "пятичасовой лимит" */
-  function limitWords(limit) {
+  function limitWords(limit: Pick<LimitNow, 'kind'|'model'>) {
     if (limit.kind !== 'model') return LIMIT_WORDS[limit.kind] || LIMIT_WORDS.other;
     return limit.model ? `лимит модели ${modelTitle(limit.model)}` : 'лимит модели';
   }
@@ -169,16 +170,17 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
     if (!left) return '\nСброс с минуты на минуту.';
     const then = townClock(weather, limit.resetsAt, new Date(limit.resetsAt));
     if (!then.ofCity) return `\nСброс через ${left.toLowerCase()}.`;
-    const at = untilText(then, townClock(weather, now, new Date(now)), limit.leftMs).toLowerCase();
+    // (there is time left to tell of: so it is known how much)
+    const at = untilText(then, townClock(weather, now, new Date(now)), limit.leftMs!).toLowerCase();
     return `\nСброс в ${at} (через ${left.toLowerCase()}).`;
   }
 
-  function reachedText(name, limit, now, weather) {
+  function reachedText(name: string, limit: LimitNow, now: number, weather: Weather|null) {
     const another = limit.kind === 'model' ? '\nНа другой модели работать можно.' : '';
     return `⏳ ${name}: ход остановлен — исчерпан ${limitWords(limit)}${another}${resetLine(limit, now, weather)}`;
   }
 
-  const liftedText = limit => `🟢 ${capital(limitWords(limit))} сброшен: ${limit.kind === 'model' ? 'модель снова доступна' : 'можно продолжать'}`;
+  const liftedText = (limit: Pick<LimitNow, 'kind'|'model'>) =>`🟢 ${capital(limitWords(limit))} сброшен: ${limit.kind === 'model' ? 'модель снова доступна' : 'можно продолжать'}`;
 
   /**
    * @param agents the person's current fact sheets
@@ -190,8 +192,8 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
   function review(userId: string, agents: Fact[], now: number, { watched, weather = null }: { watched: boolean; weather?: Weather|null }): News[] {
     const known = memoryOf(userId);
     const memos = known.agents;
-    const messages = [];
-    const present = new Set();
+    const messages: News[] = [];
+    const present = new Set<string>();
     const names = namesOf(agents);
 
     for (const fact of agents) {
@@ -223,7 +225,8 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
           const ask = presence.reason === 'question' && fact.question ? { ...fact.question, name } : null;
           const onItsWay = presence.reason === 'question' && !ask && fact.asksHere === true;
           if (onItsWay && !(memo.asking && memo.asking.key === key)) memo.asking = { key, since: now };
-          if (!onItsWay || now - memo.asking.since >= ASK_GRACE_MS) {
+          // (of a question on its way it is remembered since when: by the line above, if not before)
+          if (!onItsWay || now - memo.asking!.since >= ASK_GRACE_MS) {
             memo.attention = key;
             memo.asking = null;
             if (ask) memo.asked = ask.key;
@@ -265,7 +268,8 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
           // besides, the sheet's counts are of that turn from its beginning: a collector that started
           // again in the middle of a turn counts the part it read, and its sheet knows no beginning.
           const begun = memo.startedAt !== null;
-          const counted = begun && fact.turnStartedAt !== null && Math.abs(fact.turnStartedAt - memo.startedAt) <= SAME_MOMENT_MS;
+          // (`begun`: it is known when)
+          const counted = begun && fact.turnStartedAt !== null && Math.abs(fact.turnStartedAt - memo.startedAt!) <= SAME_MOMENT_MS;
           const took = begun && lasted >= 60e3 ? ` за ${duration(lasted).toLowerCase()}` : '';
           // (the title of the session has a line of its own, unless the name has said it already)
           const title = fact.title && !names.saysTitle(fact) ? `\n${fact.title}` : '';
@@ -310,7 +314,7 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
    * @param known what is remembered of that person's town
    */
   function noteLimits(known: Known, agents: Fact[], now: number) {
-    const present = new Set();
+    const present = new Set<string>();
     for (const fact of agents) {
       present.add(fact.id);
       const limit = fact.phase === 'done' ? limitAt(fact, now) : null;
@@ -347,9 +351,9 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
    * @returns [userId, news] (see the top of the file)
    */
   function due(now: number): Array<[string, News[]]> {
-    const out = [];
+    const out: Array<[string, News[]]> = [];
     for (const [userId, known] of memory) {
-      const messages = [];
+      const messages: News[] = [];
       for (const [key, limit] of known.limits) {
         if (limit.resetsAt === null || limit.resetsAt > now) continue;
         known.limits.delete(key);
@@ -360,7 +364,7 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
     return out;
   }
 
-  return { review, due, forget: userId => memory.delete(userId) };
+  return { review, due, forget: (userId: string) => memory.delete(userId) };
 }
 
 export { createNotifier };

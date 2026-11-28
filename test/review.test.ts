@@ -11,7 +11,6 @@ import { createNotifier } from '../relay/notifier.ts';
 import { createStatusLine } from '../relay/status.ts';
 import { loadTown } from '../relay/town.ts';
 import { pairingCommands } from '../relay/pairing.ts';
-import { pageModule } from '../testkit/modules.ts';
 
 /** The town's reading and wording, as the relay loads them. */
 let town;
@@ -19,7 +18,7 @@ let text;
 let events;
 
 before(async () => {
-  [town, events] = await Promise.all([loadTown(), pageModule('sim', 'events.ts')]);
+  [town, events] = await Promise.all([loadTown(), import('../public/js/sim/events.ts')]);
   ({ text } = town);
 });
 

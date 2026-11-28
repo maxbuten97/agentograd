@@ -19,14 +19,14 @@ const DEV_TOKEN = '1:agentograd-development-token';
 class ConfigError extends Error {}
 
 /** What a token of a bot looks like, as @BotFather hands it out: the number of the bot, a colon, and its secret. */
-const isBotToken = text => typeof text === 'string' && /^\d+:[\w-]{10,}$/.test(text);
+const isBotToken = (text: unknown) => typeof text === 'string' && /^\d+:[\w-]{10,}$/.test(text);
 
-const positive = (value, fallback) => {
+const positive = (value: string|undefined, fallback: number) => {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };
 
-function readConfig(argv, env) {
+function readConfig(argv: string[], env: Record<string, string|undefined>) {
   const dev = argv.includes('--dev');
   const port = positive(env.PORT, 4848);
 
@@ -72,5 +72,8 @@ function readConfig(argv, env) {
     maxMachinesPerUser: 4,
   };
 }
+
+/** The settings of the relay, as `readConfig` reads them. */
+export type Config = ReturnType<typeof readConfig>;
 
 export { readConfig, ConfigError, isBotToken };

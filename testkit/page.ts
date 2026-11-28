@@ -190,7 +190,7 @@ function standInPage() {
     standIn('location', { search: '', hash: '' });
     for (const name of ['innerWidth', 'innerHeight', 'devicePixelRatio']) standIn(name, 1);
 
-    font = await import(pageUrl('gfx', 'font.ts'));
+    font = await import('../public/js/gfx/font.ts');
     ({ GLYPH_H } = font);
     // every character is drawn once on a canvas of its own, to learn where its glyph stands
     browser = { listeners: { window: [], canvas: [] }, timers: [], reads: [], warnings: [], named: {} };

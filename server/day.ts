@@ -1,8 +1,8 @@
 /** Calendar days on this computer's clock: what "today" means for the day's totals. */
 
-import type { Work } from '../types/facts.ts';
+import type { Work, Kind } from '../types/facts.ts';
 
-const two = n => String(n).padStart(2, '0');
+const two = (n: number) => String(n).padStart(2, '0');
 
 /** @param ms epoch milliseconds @returns the local date, "2026-11-22" */
 function localDate(ms: number): string {
@@ -31,8 +31,9 @@ const noWork = (): Work => ({ turns: 0, workMs: 0, calls: 0, failed: 0, files: 0
  * @returns `total`
  */
 function addWork(total: Work, work: Work): Work {
-  for (const count of ['turns', 'workMs', 'calls', 'failed', 'files', 'helperCalls']) total[count] += work[count];
-  for (const [kind, calls] of Object.entries(work.kinds)) total.kinds[kind] = (total.kinds[kind] || 0) + calls;
+  for (const count of ['turns', 'workMs', 'calls', 'failed', 'files', 'helperCalls'] as const) total[count] += work[count];
+  // (the names of `kinds` are kinds of work: Object.entries gives them back as plain texts)
+  for (const [kind, calls] of Object.entries(work.kinds) as Array<[Kind, number]>) total.kinds[kind] = (total.kinds[kind] || 0) + calls;
   return total;
 }
 

@@ -20,14 +20,15 @@
 
 import type { Sheet, Activity, DayReport } from '../types/facts.ts';
 
-const LEVELS = ['none', 'names', 'full'];
+/** (Asked about whatever was given for a level, a text or not: what is none of them is not among them.) */
+const LEVELS: string[] & {includes(level: unknown): boolean} = ['none', 'names', 'full'];
 
 /**
  * @param activity a call of a tool, as a sheet has it; or none
  * @param level one of LEVELS
  * @returns the same with everything above the level removed
  */
-function redactActivity(activity: Activity|null, level: string): Activity|null {
+function redactActivity<Call extends Activity|null>(activity: Call, level: string): Call {
   if (!activity || level === 'full') return activity;
   const names = level === 'names';
   const keepDetail = names && activity.detailType === 'file';
@@ -47,7 +48,7 @@ function redactActivity(activity: Activity|null, level: string): Activity|null {
  * @returns their ids
  */
 function namesakes(facts: Sheet[]): Set<string> {
-  const byProject = new Map();
+  const byProject = new Map<string, string[]>();
   for (const fact of facts) {
     if (fact.role !== 'main' || !fact.project) continue;
     byProject.set(fact.project, [...(byProject.get(fact.project) || []), fact.id]);

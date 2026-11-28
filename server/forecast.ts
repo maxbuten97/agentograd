@@ -5,7 +5,7 @@
  */
 
 import { sameZone } from './zone.ts';
-import type { Weather } from '../types/facts.ts';
+import type { Weather, Sun } from '../types/facts.ts';
 
 const SOURCE = 'open-meteo.com';
 const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -71,7 +71,7 @@ const USUAL_COVER = { clear: 10, cloudy: 50, overcast: 100, fog: 100, rain: 100,
  * @returns a code the table does not know is read by the clouds alone
  */
 function skyOf(code: unknown, cloud: number|null): SkyAndForce {
-  if (BY_CODE.has(code)) return BY_CODE.get(code);
+  if (BY_CODE.has(code)) return BY_CODE.get(code)!;
   if (cloud === null || cloud < 35) return ['clear', 0];
   return [cloud < 80 ? 'cloudy' : 'overcast', 0];
 }
@@ -103,8 +103,8 @@ function placeIn(body: unknown, within: string, zone: string|null = null): Place
     ? body.results.filter(item => isRecord(item) && typeof item.name === 'string' && item.name && Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
     : [];
   const wanted = within.trim().toLowerCase();
-  const liesIn = item => [item.country, item.country_code, item.admin1, item.admin2].some(part => typeof part === 'string' && part.toLowerCase().includes(wanted));
-  const inZone = item => zone === null || sameZone(item.timezone, zone);
+  const liesIn = (item: Record<string, unknown>) => [item.country, item.country_code, item.admin1, item.admin2].some(part => typeof part === 'string' && part.toLowerCase().includes(wanted));
+  const inZone = (item: Record<string, unknown>) => zone === null || sameZone(item.timezone, zone);
   const match = found.find(item => inZone(item) && (!wanted || liesIn(item)));
   if (!match) return null;
   const parts = [match.name, match.admin1, match.country].filter(part => typeof part === 'string' && part);
@@ -114,10 +114,10 @@ function placeIn(body: unknown, within: string, zone: string|null = null): Place
 }
 
 /** The name of the city alone, as the town shows it: "Томск" of "Томск, Томская Область, Россия". */
-const cityOf = place => place.name.split(',')[0].trim();
+const cityOf = (place: Place) => place.name.split(',')[0].trim();
 
 /** Whether a place just found is the one already known, found once more. */
-const samePlace = (one, other) => one.name === other.name
+const samePlace = (one: Place, other: Place) => one.name === other.name
   && Math.abs(one.latitude - other.latitude) <= SAME_PLACE_DEG && Math.abs(one.longitude - other.longitude) <= SAME_PLACE_DEG;
 
 /** @param city "Берлин", or "Берлин, США" to say which one */
@@ -147,16 +147,16 @@ const DAY_S = 86400;
  * To the half hour they say no more than the time zone does.
  */
 const SUN_STEP_H = 0.5;
-const toSunStep = hour => Math.round(hour / SUN_STEP_H) * SUN_STEP_H;
+const toSunStep = (hour: number) => Math.round(hour / SUN_STEP_H) * SUN_STEP_H;
 
 /** Today's sunrise and sunset out of an answer of the forecast service; see Weather.sun. */
-function sunOf(body) {
+function sunOf(body: Record<string, any>): Sun|null {
   const daily = isRecord(body.daily) ? body.daily : {};
   const rise = Array.isArray(daily.sunrise) ? daily.sunrise[0] : null;
   const set = Array.isArray(daily.sunset) ? daily.sunset[0] : null;
   const offset = body.utc_offset_seconds;
   if (![rise, set, offset].every(Number.isFinite)) return null;
-  const hourOf = seconds => toSunStep(((((seconds + offset) % DAY_S) + DAY_S) % DAY_S) / 3600);
+  const hourOf = (seconds: number) => toSunStep(((((seconds + offset) % DAY_S) + DAY_S) % DAY_S) / 3600);
   const sun = { rise: hourOf(rise), set: hourOf(set), offsetMin: Math.round(offset / 60) };
   // a polar day or night, or a sunset after the place's midnight: no day that begins and ends within the day
   return sun.set - sun.rise >= 0.5 ? sun : null;
@@ -173,7 +173,7 @@ function readWeather(body: any, place: Place): Weather|null {
   const current = isRecord(body) && isRecord(body.current) ? body.current : null;
   if (!current || !Number.isFinite(current.temperature_2m) || !Number.isFinite(current.time) || current.time <= 0) return null;
   // (rounding -0.4 gives a zero with a minus: "|| 0" takes the minus off)
-  const whole = (value, min, max, otherwise) => (Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) || 0 : otherwise);
+  const whole = <Otherwise extends number|null>(value: unknown, min: number, max: number, otherwise: Otherwise) => (Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value as number))) || 0 : otherwise);
   const cloud = whole(current.cloud_cover, 0, 100, null);
   const [sky, force] = skyOf(current.weather_code, cloud);
   return {

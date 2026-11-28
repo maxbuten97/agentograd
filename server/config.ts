@@ -1,7 +1,7 @@
 import os from 'os';
 import path from 'path';
 
-const positive = (value, fallback) => {
+const positive = (value: string|undefined, fallback: number): number => {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };

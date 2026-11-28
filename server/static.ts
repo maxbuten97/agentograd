@@ -4,7 +4,8 @@ import fs from 'fs';
 import path from 'path';
 import { withoutTypes } from './typescript.ts';
 
-const MIME = {
+/** What kind of file a browser is told it is handed, by the ending of its name. */
+const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   // (a module of the page: written as TypeScript, and handed to a browser as the JavaScript it is without its types)
@@ -16,7 +17,7 @@ const MIME = {
   '.ico': 'image/x-icon',
 };
 
-function send(res, status, body, type = 'text/plain; charset=utf-8', headers = {}) {
+function send(res: import('http').ServerResponse, status: number, body: string|Buffer, type = 'text/plain; charset=utf-8', headers: Record<string, string> = {}) {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', ...headers });
   res.end(body);
 }
@@ -63,7 +64,7 @@ function createStaticHandler(rootDir: string, { index = 'index.html', headers = 
         script = scriptOf(file, data.toString('utf8'));
       } catch (failure) {
         // (a module that cannot be handed over as JavaScript: said where a browser shows what it was answered)
-        return send(res, 500, `${relative}: ${failure.message}`);
+        return send(res, 500, `${relative}: ${(failure as Error).message}`);
       }
       return send(res, 200, script, MIME[kind], headers);
     });

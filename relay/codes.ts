@@ -11,21 +11,21 @@ import crypto from 'crypto';
 
 const PREFIX = 'ag1';
 
-const toBase36 = id => BigInt(id).toString(36);
-const fromBase36 = text => [...text].reduce((n, digit) => n * 36n + BigInt(parseInt(digit, 36)), 0n).toString();
+const toBase36 = (id: string) => BigInt(id).toString(36);
+const fromBase36 = (text: string) => [...text].reduce((n, digit) => n * 36n + BigInt(parseInt(digit, 36)), 0n).toString();
 
 /** @param key the relay's signing key */
 function createCodes(key: Buffer) {
-  const sign = (userId, generation) => crypto.createHmac('sha256', key).update(`${userId}:${generation}`).digest('base64url').slice(0, 27);
+  const sign = (userId: string, generation: number) => crypto.createHmac('sha256', key).update(`${userId}:${generation}`).digest('base64url').slice(0, 27);
 
   return {
     /** @param userId Telegram user id (decimal digits) */
-    issue(userId: string, generation) {
+    issue(userId: string, generation: number) {
       return [PREFIX, toBase36(userId), generation, sign(userId, generation)].join('.');
     },
 
     /** @returns whose code this is, if the signature is genuine */
-    read(code): {userId: string, generation: number}|null {
+    read(code: unknown): {userId: string, generation: number}|null {
       if (typeof code !== 'string' || code.length > 120) return null;
       const parts = code.split('.');
       // one code, one spelling: no zeros in front of the user id or the generation

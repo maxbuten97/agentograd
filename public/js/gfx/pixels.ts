@@ -14,8 +14,9 @@ export function makeCanvas(w: number, h: number) {
 }
 
 /** The context a canvas is painted through, set for pixels: nothing is smoothed. */
-export function ctxOf(canvas: HTMLCanvasElement, options?: CanvasRenderingContext2DSettings) {
-  const ctx = canvas.getContext('2d', options);
+export function ctxOf(canvas: HTMLCanvasElement, options?: CanvasRenderingContext2DSettings): CanvasRenderingContext2D {
+  // (a canvas has its 2D context unless it was asked for another kind first: this page asks its canvases for no other)
+  const ctx = canvas.getContext('2d', options)!;
   ctx.imageSmoothingEnabled = false;
   return ctx;
 }

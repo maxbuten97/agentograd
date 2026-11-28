@@ -2,15 +2,14 @@
 
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { pageModule } from '../testkit/modules.ts';
 
 let composePainting;
 let PAINTING;
 let PAL;
 
 before(async () => {
-  ({ composePainting, PAINTING } = await pageModule('gfx', 'paintings.ts'));
-  ({ PAL } = await pageModule('gfx', 'palette.ts'));
+  ({ composePainting, PAINTING } = await import('../public/js/gfx/paintings.ts'));
+  ({ PAL } = await import('../public/js/gfx/palette.ts'));
 });
 
 const SEEDS = [...Array.from({ length: 400 }, (_, i) => i), 4294967295, 2147483648, 20261119];

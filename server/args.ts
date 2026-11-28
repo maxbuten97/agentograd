@@ -3,6 +3,15 @@
 /** A mistake in how a program was started: explained to the person, not a crash. */
 class UsageError extends Error {}
 
+/** What a program accepts on its command line: by flag, whether it takes a value or is a bare switch. */
+type Flags = Record<string, 'value'|'switch'>;
+
+/** What a flag that was given says: a flag that takes a value, its value; a switch, true. */
+type Said<Kind> = Kind extends 'value' ? string : true;
+
+/** What was given of the flags a program accepts: by flag, what it says. A flag that was not given is not there. */
+type Given<Accepted extends Flags> = {[Flag in keyof Accepted]?: Said<Accepted[Flag]>};
+
 /**
  * @param argv the arguments as typed
  * @param flags what the program accepts: `--name <value>` (or `--name=value`),
@@ -10,8 +19,8 @@ class UsageError extends Error {}
  * @param aliases other spellings of the same flags: { '-h': '--help' }
  * @returns by flag: its value, or true for a switch that was given
  */
-function readFlags(argv: string[], flags: Record<string, 'value'|'switch'>, aliases: Record<string, string> = {}): Record<string, string|true> {
-  const given = {};
+function readFlags<Accepted extends Flags>(argv: string[], flags: Accepted, aliases: Record<string, string> = {}): Given<Accepted> {
+  const given: Record<string, string|true> = {};
   for (let i = 0; i < argv.length; i++) {
     const eq = argv[i].indexOf('=');
     const written = eq === -1 ? argv[i] : argv[i].slice(0, eq);
@@ -29,11 +38,12 @@ function readFlags(argv: string[], flags: Record<string, 'value'|'switch'>, alia
     if (value.trim().startsWith('-')) throw new UsageError(`У параметра ${written} нет значения: «${value}» — это другой параметр.`);
     given[flag] = value.trim();
   }
-  return given;
+  // (a value was put down for a flag that takes one, and true for a switch: which is which, the loop above went by `flags`)
+  return given as Given<Accepted>;
 }
 
 /** What `--city` and `--no-city` say together: both programs take them (see server/weather.ts openWeather). */
-const CITY_FLAGS: Record<string, 'value'|'switch'> = { '--city': 'value', '--no-city': 'switch' };
+const CITY_FLAGS = { '--city': 'value', '--no-city': 'switch' } satisfies Flags;
 
 /** `--city auto`: no city of one's own: the program finds the place out by itself, anew. */
 const AUTOMATIC = /^(auto|авто)$/i;
@@ -42,7 +52,7 @@ const AUTOMATIC = /^(auto|авто)$/i;
  * @returns a city named in this run; or `auto`: the
  *          place is found out by the program, anew; or `forget`: no weather at all. All false: as in the last run.
  */
-function cityAsked(given): {city: string|null, auto: boolean, forget: boolean} {
+function cityAsked(given: Given<typeof CITY_FLAGS>): {city: string|null, auto: boolean, forget: boolean} {
   if (given['--city'] && given['--no-city']) throw new UsageError('Параметры --city и --no-city вместе не имеют смысла: укажите один.');
   const named = given['--city'] || null;
   const auto = named !== null && AUTOMATIC.test(named);

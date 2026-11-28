@@ -26,7 +26,7 @@ function addressIn(line: string): string|null {
 }
 
 /** A path as ssh's options take it: forward slashes, quoted (a path may hold spaces). */
-const optionPath = file => `"${file.replace(/\\/g, '/')}"`;
+const optionPath = (file: string) =>`"${file.replace(/\\/g, '/')}"`;
 
 /**
  * Arguments of the ssh client for a tunnel to the relay on this computer.

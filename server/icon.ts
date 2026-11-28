@@ -16,7 +16,7 @@ const GRID = 16;
 const ICO_SIZES = [16, 32, 48, 64, 128, 256];
 
 /** The colours of the drawing: three steps of eight for red, green and blue, as on the town's first machine. */
-const COLORS = {
+const COLORS: Record<string, string|null> = {
   '.': null, // nothing: what is behind the emblem shows through
   K: '#000024', // the rim, and everything that is black at night
   a: '#002492', // the sky, from its top…
@@ -68,7 +68,7 @@ const PIXELS = (() => {
 })();
 
 /** A size the emblem can be drawn in: sixteen pixels, each a square of whole pixels. */
-const drawable = size => Number.isInteger(size) && size >= GRID && size <= 1024 && size % GRID === 0;
+const drawable = (size: number) => Number.isInteger(size) && size >= GRID && size <= 1024 && size % GRID === 0;
 
 /**
  * The emblem in a size.
@@ -96,14 +96,14 @@ const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   return c >>> 0;
 });
 
-function crc32(bytes) {
+function crc32(bytes: Buffer): number {
   let c = 0xffffffff;
   for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
 /** One part of a PNG file: its length, its name, what it holds, and the check sum of the last two. */
-function chunk(name, data) {
+function chunk(name: string, data: Buffer): Buffer {
   const head = Buffer.alloc(8);
   head.writeUInt32BE(data.length, 0);
   head.write(name, 4, 'latin1');
@@ -136,7 +136,7 @@ function png(size: number): Buffer {
  * The emblem as a picture inside an ICO file, the old way: a bitmap from the bottom row up, blue
  * first, followed by a map of the pixels that are not there (one bit each, rows padded to 32 bits).
  */
-function bitmap(size) {
+function bitmap(size: number): Buffer {
   const pixels = rgba(size);
   const header = Buffer.alloc(40);
   header.writeUInt32LE(40, 0);
@@ -189,14 +189,14 @@ function ico(sizes: number[] = ICO_SIZES): Buffer {
 const PNG_SIZES = [16, 32, 48, 64, 128, 192, 256, 512];
 
 /** (the emblem is the same every time: each file is made once) */
-const made = new Map();
+const made = new Map<string, {body: Buffer, type: string}>();
 
 /**
  * The file of the emblem that stands at a path of the server: /icon-<size>.png, /favicon.ico.
  * @returns null: no file of the emblem has that name
  */
 function fileAt(pathname: string): {body: Buffer, type: string}|null {
-  if (made.has(pathname)) return made.get(pathname);
+  if (made.has(pathname)) return made.get(pathname)!;
   const size = /^\/icon-([1-9]\d{1,2})\.png$/.exec(pathname);
   let file = null;
   if (size && PNG_SIZES.includes(Number(size[1]))) file = { body: png(Number(size[1])), type: 'image/png' };

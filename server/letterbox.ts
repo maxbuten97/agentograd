@@ -54,19 +54,25 @@ const HANDING_MS = 60 * 60e3;
 const LETTER_MAX_AGE_MS = 2 * 3600e3;
 
 /** Whether a process of this computer is there. */
-function alive(pid) {
+function alive(pid: number): boolean {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
   } catch (err) {
     // (a process that may not be signalled is a process that is there)
-    return err.code === 'EPERM';
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 
-/** What a file says, when it is there and whole. */
-function readJson(file) {
+/**
+ * What a file says, when it is there and whole.
+ * @returns a record, as it was parsed: whatever a program wrote there (a waiter, an asker, a collector;
+ *          or anybody else). Every field is looked at where it is read — by checks the compiler does not
+ *          follow (`Number.isFinite`, a filter before the reading), so to the compiler it is of any type;
+ *          null when there is no such file, or it holds no record
+ */
+function readJson(file: string): any {
   let raw;
   try {
     raw = whileBusy(() => fs.readFileSync(file, 'utf8'));
@@ -86,23 +92,23 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
   const openMark = path.join(root, 'open');
 
   /** The folder of a session; a name that is none is refused before it becomes a path. */
-  function dirOf(session) {
+  function dirOf(session: unknown): string {
     if (typeof session !== 'string' || !SESSION.test(session)) throw new RangeError(`"${session}" is no name of a session`);
     return path.join(root, session);
   }
-  function fileOf(session, id, kind) {
+  function fileOf(session: unknown, id: unknown, kind: string): string {
     if (typeof id !== 'string' || !LETTER.test(id)) throw new RangeError(`"${id}" is no name of a letter`);
     return path.join(dirOf(session), `${id}.${kind}`);
   }
-  const presenceOf = session => path.join(dirOf(session), 'waiter.json');
-  const questionOf = session => path.join(dirOf(session), 'question.json');
+  const presenceOf = (session: string) => path.join(dirOf(session), 'waiter.json');
+  const questionOf = (session: string) => path.join(dirOf(session), 'question.json');
 
   /**
    * Whoever a letter of this kind is for takes it, by renaming it: of several that try (and of them and
    * the collector that withdraws it), one succeeds.
    * @returns whether it is the taker's now
    */
-  function takeAs(session, id, kind): boolean {
+  function takeAs(session: string, id: string, kind: string): boolean {
     try {
       fs.renameSync(fileOf(session, id, kind), fileOf(session, id, 'taken'));
     } catch (err) {
@@ -119,7 +125,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
   }
 
   /** The question held in a session, as its file says it, while whoever holds it is there; null when nobody does. */
-  function heldIn(session) {
+  function heldIn(session: string) {
     const held = readJson(questionOf(session));
     if (!held || typeof held.key !== 'string' || !Array.isArray(held.items)) return null;
     // (the asker is gone, or the session it asked in: nobody would take the answer)
@@ -131,7 +137,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
     root,
 
     /** Whether this is a name a session can have: a letter for anything else has nobody to go to. */
-    names: session => typeof session === 'string' && SESSION.test(session),
+    names: (session: unknown) => typeof session === 'string' && SESSION.test(session),
 
     // ---- the box as a whole (the collector's) ---------------------------------------------------
 
@@ -161,17 +167,17 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
       return token;
     },
     /** Whether the waiter with this token is still the one that waits there. */
-    attending(session, token) {
+    attending(session: string, token: string) {
       const who = readJson(presenceOf(session));
       return Boolean(who && who.token === token);
     },
     /** The waiter has handed a letter to its agent and leaves: the next waiter comes when the turn ends. */
-    handing(session, token) {
+    handing(session: string, token: string) {
       const who = readJson(presenceOf(session));
       if (who && who.token === token) replaceFile(presenceOf(session), JSON.stringify({ ...who, handing: clock() }));
     },
     /** The waiter leaves and nobody comes after it: its session has ended. */
-    leave(session, token) {
+    leave(session: string, token: string) {
       const who = readJson(presenceOf(session));
       if (who && who.token === token) fs.rmSync(presenceOf(session), { force: true });
     },
@@ -180,7 +186,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
      * Whether a letter to this session would be taken: somebody waits for it there now, or a waiter
      * has just handed a letter over (then the next one is expected with the end of that turn).
      */
-    takes(session) {
+    takes(session: string): boolean {
       // (a box that is closed takes no letter, whoever is still in it)
       if (!this.names(session) || !this.isOpen()) return false;
       const who = readJson(presenceOf(session));
@@ -195,7 +201,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
     // ---- the letters ----------------------------------------------------------------------------
 
     /** The collector puts a letter down for a session. */
-    put(session, { id, text }) {
+    put(session: string, { id, text }: {id: string, text: string}) {
       // (both names are looked at before anything is made of them)
       const file = fileOf(session, id, 'letter');
       fs.mkdirSync(dirOf(session), { recursive: true, mode: 0o700 });
@@ -206,7 +212,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
      * @returns the letters that wait for a session, oldest first.
      *          One that was left there too long ago is no letter any more, and is taken away.
      */
-    waiting(session): Array<{id: string, text: string}> {
+    waiting(session: string): Array<{id: string, text: string}> {
       let names;
       try {
         names = fs.readdirSync(dirOf(session));
@@ -231,12 +237,12 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
      * A waiter takes a letter to hand it over. Of several that try, one succeeds.
      * @returns whether the letter is this waiter's now
      */
-    take(session, id): boolean {
+    take(session: string, id: string): boolean {
       return takeAs(session, id, 'letter');
     },
 
     /** @returns what has become of a letter, or of an answer, that was put down */
-    stateOf(session, id): 'waiting'|'taken'|'gone' {
+    stateOf(session: string, id: string): 'waiting'|'taken'|'gone' {
       if (fs.existsSync(fileOf(session, id, 'taken'))) return 'taken';
       return WAITING_KINDS.some(kind => fs.existsSync(fileOf(session, id, kind))) ? 'waiting' : 'gone';
     },
@@ -247,7 +253,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
      * @returns whether it was there to take back: false when it was not — taken a moment before (then its
      *          mark is there), or gone
      */
-    withdraw(session, id): boolean {
+    withdraw(session: string, id: string): boolean {
       let withdrawn = false;
       for (const kind of WAITING_KINDS) {
         try {
@@ -261,7 +267,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
     },
 
     /** The collector is done with a letter: nothing of it stays in the box. */
-    drop(session, id) {
+    drop(session: string, id: string) {
       for (const kind of [...WAITING_KINDS, 'taken']) fs.rmSync(fileOf(session, id, kind), { force: true });
     },
 
@@ -282,7 +288,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
       return key;
     },
     /** Whether the asker with this key is still the one that holds a question there. */
-    asking(session, key) {
+    asking(session: string, key: string) {
       const held = readJson(questionOf(session));
       return Boolean(held && held.key === key);
     },
@@ -312,7 +318,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
       return true;
     },
     /** @returns the answer to the question of this key that waits to be taken */
-    answered(session, key): {id: string, answers: unknown[]}|null {
+    answered(session: string, key: string): {id: string, answers: unknown[]}|null {
       let names;
       try {
         names = fs.readdirSync(dirOf(session));
@@ -331,14 +337,14 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
      * answer nobody took, one succeeds.
      * @returns whether the answer is this asker's now
      */
-    takeAnswer(session, id): boolean {
+    takeAnswer(session: string, id: string): boolean {
       return takeAs(session, id, 'answer');
     },
     /**
      * The asker is done with its question, answered or given up: it holds none any more. (An answer
      * it did not take stays where it is: the collector that put it there sees that nobody will.)
      */
-    unask(session, key) {
+    unask(session: string, key: string) {
       if (this.asking(session, key)) fs.rmSync(questionOf(session), { force: true });
     },
 

@@ -5,21 +5,23 @@
  */
 
 import { cutAt } from '../server/text.ts';
-import type { Fact, Activity, Question, Limit, DayReport, Weather } from '../types/facts.ts';
+import type { Fact, Activity, Question, Limit, DayReport, Weather, Kind, Phase, Ending, Tally, Work, Sky, Sun } from '../types/facts.ts';
 
-const KINDS = new Set(['code', 'research', 'terminal', 'web', 'delegate', 'plan', 'ask', 'integration', 'report', 'other', 'compact']);
-const PHASES = new Set(['unknown', 'thinking', 'tool', 'done']);
-const ENDINGS = new Set(['completed', 'interrupted', 'error']);
+const KINDS: Set<Kind> = new Set(['code', 'research', 'terminal', 'web', 'delegate', 'plan', 'ask', 'integration', 'report', 'other', 'compact']);
+const PHASES: Set<Phase> = new Set(['unknown', 'thinking', 'tool', 'done']);
+const ENDINGS: Set<Ending> = new Set(['completed', 'interrupted', 'error']);
 const LIMITS = { agents: 60, recent: 14, pending: 8, daySessions: 40, unlistedSessions: 10000 };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 24 * 3600e3;
 
-const text = (value, max) => (typeof value === 'string' && value ? cutAt(value, max) : null);
-const count = value => (Number.isSafeInteger(value) && value >= 0 ? value : null);
-const record = value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+// What these look at is a piece of a report as it came: whatever was sent, of any type to the compiler
+// until it is looked at. (A number is told by Number.isFinite and its like, which the compiler does not follow.)
+const text = (value: unknown, max: number) => (typeof value === 'string' && value ? cutAt(value, max) : null);
+const count = (value: any): number|null => (Number.isSafeInteger(value) && value >= 0 ? value : null);
+const record = (value: unknown): Record<string, any> => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 
 /** Counters of work: whatever is not a count counts as nothing done. */
-function cleanTally(raw) {
+function cleanTally(raw: unknown): Tally {
   const tally = record(raw);
   return { calls: count(tally.calls) || 0, failed: count(tally.failed) || 0, files: count(tally.files) || 0 };
 }
@@ -93,7 +95,7 @@ const ASK_KEY = /^[A-Za-z0-9_-]{4,40}$/;
 const ASK = { items: 4, options: 8, question: 1000, header: 80, label: 200, description: 600 };
 
 /** Words that go into a message of the bot as they are: without marks that turn a text around, and without controls. */
-const plain = (raw, max, lines) => {
+const plain = (raw: unknown, max: number, lines: boolean) => {
   if (typeof raw !== 'string') return null;
   const tidy = raw.replace(/\p{Bidi_Control}+/gu, '').replace(lines ? /[^\P{Cc}\n]+/gu : /[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim();
   return tidy ? cutAt(tidy, max).trim() || null : null;
@@ -129,7 +131,7 @@ function cleanQuestion(raw: any): Question|null {
   return { key: raw.key, items };
 }
 
-const LIMIT_KINDS = new Set(['hours', 'week', 'model', 'other']);
+const LIMIT_KINDS: Set<Limit['kind']> = new Set(['hours', 'week', 'model', 'other']);
 /** The latest moment a calendar has (the largest a Date holds). */
 const MOMENT_MAX = 8.64e15;
 
@@ -145,12 +147,17 @@ function cleanLimit(raw: any): Limit|null {
   return { kind: raw.kind, resetsAt: Number.isFinite(at) && at > 0 && at <= MOMENT_MAX ? Math.round(at) : null };
 }
 
-function cleanFact(raw, moment) {
+/**
+ * @param raw one sheet as the collector sent it (not trusted, like the rest)
+ * @param moment moves a moment of the sender's clock onto the relay's; null for what is no moment
+ */
+function cleanFact(raw: any, moment: (value: unknown) => number|null): Fact|null {
   if (!raw || typeof raw !== 'object') return null;
   const id = text(raw.id, 160);
   const lastEventAt = moment(raw.lastEventAt);
   if (!id || lastEventAt === null || !PHASES.has(raw.phase) || (raw.role !== 'main' && raw.role !== 'sub')) return null;
-  const activities = (list, max) => (Array.isArray(list) ? list.slice(-max).map(item => cleanActivity(item, moment)).filter(Boolean) : []);
+  // (what is left of a list when `filter(Boolean)` has taken out the calls that were none: calls)
+  const activities = (list: unknown, max: number) => (Array.isArray(list) ? list.slice(-max).map(item => cleanActivity(item, moment)).filter(Boolean) as Activity[] : []);
   const retry = raw.apiRetry && typeof raw.apiRetry === 'object' ? raw.apiRetry : null;
   // a letter is written to an agent, not to a helper
   const letter = raw.role === 'main' && typeof raw.letter === 'string' && LETTER.test(raw.letter) ? raw.letter : null;
@@ -197,9 +204,9 @@ function cleanFact(raw, moment) {
  * @param work the record as it was sent (not trusted: every count is looked at)
  * @param sessions how many sessions it is the work of: nobody works more than a day in a day
  */
-function cleanWork(work: Record<string, any>, sessions: number) {
+function cleanWork(work: Record<string, any>, sessions: number): Work {
   const given = record(work.kinds);
-  const kinds = {};
+  const kinds: Work['kinds'] = {};
   for (const kind of KINDS) {
     const calls = Object.prototype.hasOwnProperty.call(given, kind) ? count(given[kind]) : null;
     if (calls) kinds[kind] = calls;
@@ -240,23 +247,24 @@ function cleanDay(raw: any): DayReport|null {
 function cleanFacts(raw: unknown, shift: number): Fact[]|null {
   if (!Number.isFinite(shift)) throw new TypeError('cleanFacts: the clock shift must be a finite number of milliseconds');
   if (!Array.isArray(raw)) return null;
-  const moment = value => (Number.isFinite(value) && value > 0 ? Math.round(value + shift) : null);
-  return raw.slice(0, LIMITS.agents).map(item => cleanFact(item, moment)).filter(Boolean);
+  const moment = (value: any): number|null => (Number.isFinite(value) && value > 0 ? Math.round(value + shift) : null);
+  // (what is left when `filter(Boolean)` has taken out the sheets that were none: sheets)
+  return raw.slice(0, LIMITS.agents).map(item => cleanFact(item, moment)).filter(Boolean) as Fact[];
 }
 
-const SKIES = new Set(['clear', 'cloudy', 'overcast', 'fog', 'rain', 'snow', 'storm']);
-const FALLING = new Set(['rain', 'snow', 'storm']);
+const SKIES: Set<Sky> = new Set(['clear', 'cloudy', 'overcast', 'fog', 'rain', 'snow', 'storm']);
+const FALLING: Set<Sky> = new Set(['rain', 'snow', 'storm']);
 
 /** A number put on the whole numbers between `min` and `max` (a zero without a minus); null for what is not a number. */
-const within = (value, min, max) => (Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) || 0 : null);
+const within = (value: any, min: number, max: number): number|null => (Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) || 0 : null);
 
 /**
  * Sunrise and sunset as hours of the place's day, to the half hour as a collector gives them (see
  * server/forecast.ts SUN_STEP_H): a day that begins and ends within the day, or nothing.
  */
-function cleanSun(raw) {
+function cleanSun(raw: unknown): Sun|null {
   const sun = record(raw);
-  const hour = value => (Number.isFinite(value) && value >= 0 && value <= 24 ? Math.round(value * 2) / 2 : null);
+  const hour = (value: any): number|null => (Number.isFinite(value) && value >= 0 && value <= 24 ? Math.round(value * 2) / 2 : null);
   const rise = hour(sun.rise);
   const set = hour(sun.set);
   const offsetMin = within(sun.offsetMin, -14 * 60, 14 * 60);

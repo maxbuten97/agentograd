@@ -213,7 +213,7 @@ const HAIRS = [pair('112', '223'), pair('210', '321'), pair('310', '521'), pair(
 const SHIRTS = [pair('611', '400'), pair('730', '510'), pair('751', '530'), pair('252', '031'), pair('155', '033'), pair('247', '125'), pair('526', '304'), pair('735', '513'), pair('667', '445'), pair('223', '112')];
 const TROUSERS = [pair('124', '012'), pair('334', '223'), pair('321', '210'), pair('231', '120'), pair('112', '001')];
 const SHOES = [c3('112'), c3('310'), c3('511'), c3('556')];
-const STYLES = ['short', 'long', 'spiky', 'bun', 'cap', 'short', 'long'];
+const STYLES: Array<keyof typeof HEADS> = ['short', 'long', 'spiky', 'bun', 'cap', 'short', 'long'];
 
 export const NAMES = [
   'БАЙТ', 'ПИКСЕЛЬ', 'КЕША', 'ГИТА', 'НОДА', 'ПАТЧ', 'ЛИНТ', 'ДЖЕЙСОН', 'РЕГЕКС', 'ПИНГ', 'РУБИ', 'АДА',
@@ -243,7 +243,7 @@ interface Look {
  */
 export function makeLook(id: string): Look {
   const h = hashString(id);
-  const pick = (list, shift) => list[(h >>> shift) % list.length];
+  const pick = <T>(list: T[], shift: number): T => list[(h >>> shift) % list.length];
   const shirtIndex = (h >>> 12) % SHIRTS.length;
   return {
     name: NAMES[h % NAMES.length],
@@ -327,7 +327,8 @@ const casts: Map<string, {characters: Map<string, Character>, bots: Map<string, 
 
 function castOf(machine: Machine) {
   if (!casts.has(machine.id)) casts.set(machine.id, { characters: new Map(), bots: new Map() });
-  return casts.get(machine.id);
+  // (there by now: put on the line above where it was not)
+  return casts.get(machine.id)!;
 }
 
 /** @param id agent id */

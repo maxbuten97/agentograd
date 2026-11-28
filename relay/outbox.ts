@@ -11,6 +11,7 @@
  */
 
 import { logTime } from './log.ts';
+import type { ApiFailure } from './bot.ts';
 
 const MAX_NOTIFICATIONS_PER_HOUR = 30;
 /**
@@ -30,10 +31,10 @@ const PACE = {
   keepMs: 10 * 60e3,
 };
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Telegram answered, and with a refusal that asking again does not change (the request itself is wrong). */
-const refusedForGood = err => err.code !== undefined && err.code !== 429 && err.code < 500;
+const refusedForGood = (err: ApiFailure) => err.code !== undefined && err.code !== 429 && err.code < 500;
 
 /**
  * @template Message what is queued: whatever its sender makes of a message (`direct`:
@@ -46,7 +47,7 @@ const refusedForGood = err => err.code !== undefined && err.code !== 429 && err.
  * @param deps.pace other waits than the usual ones
  */
 function createOutbox<Message extends {direct?: boolean}>({ deliver, wanted, blocked, pace }: {
-  deliver: (userId: string, message: Message) => Promise<any>;
+  deliver: (userId: string, message: Message) => Promise<unknown>;
   wanted: (userId: string) => boolean;
   blocked: (userId: string) => void;
   pace?: Partial<typeof PACE>;
@@ -54,15 +55,16 @@ function createOutbox<Message extends {direct?: boolean}>({ deliver, wanted, blo
   const timing = { ...PACE, ...pace };
   let stopped = false;
   /** userId -> { queue: {message: object, queuedAt: number}[], sending: boolean, sentAt: number[], full: boolean } */
-  const boxes = new Map();
+  const boxes: Map<string, {queue: Array<{message: Message, queuedAt: number}>, sending: boolean, sentAt: number[], full: boolean}> = new Map();
   /** whoever waits for everything to be sent (see `idle`) */
-  const waiting = [];
+  const waiting: Array<() => void> = [];
 
   const busy = () => [...boxes.values()].some(box => box.sending);
 
   /** Sends what is queued for a person, one by one. */
-  async function drain(userId) {
-    const box = boxes.get(userId);
+  async function drain(userId: string) {
+    // (asked for by `push` alone, which has made sure of the box)
+    const box = boxes.get(userId)!;
     if (box.sending) return;
     box.sending = true;
     let attempt = 0;
@@ -79,17 +81,18 @@ function createOutbox<Message extends {direct?: boolean}>({ deliver, wanted, blo
         box.queue.shift();
         attempt = 0;
       } catch (err) {
-        if (err.code === 403) {
+        // (`deliver` rejects the way a call of the Bot API does: relay/bot.ts `ApiFailure`)
+        if ((err as ApiFailure).code === 403) {
           // the person blocked the bot or never started it: nothing is written until they start it again
           blocked(userId);
           box.queue.length = 0;
-        } else if (refusedForGood(err) || Date.now() - next.queuedAt >= timing.keepMs) {
-          console.error(`[бот] ${logTime()} сообщение не отправлено: ${err.message}`);
+        } else if (refusedForGood(err as ApiFailure) || Date.now() - next.queuedAt >= timing.keepMs) {
+          console.error(`[бот] ${logTime()} сообщение не отправлено: ${(err as ApiFailure).message}`);
           box.queue.shift();
           attempt = 0;
         } else {
           // no answer, or "later": it stays first in the queue and is tried again
-          wait = err.retryAfter ? err.retryAfter * 1000 : timing.retryMs[Math.min(attempt, timing.retryMs.length - 1)];
+          wait = (err as ApiFailure).retryAfter ? (err as ApiFailure).retryAfter! * 1000 : timing.retryMs[Math.min(attempt, timing.retryMs.length - 1)];
           attempt++;
         }
       }

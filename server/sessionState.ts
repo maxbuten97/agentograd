@@ -44,18 +44,39 @@ import { createBook, accrue, turnBegins, requestStarts, turnWorks, callIssued, r
 import { noReport, hear, conclude } from './turnReport.ts';
 import { limitOf } from './limit.ts';
 import { letterOf, withoutQuote } from './letterText.ts';
-import type { Sheet, Identity, Activity, Phase, Ending, Limit, ApiRetry } from '../types/facts.ts';
+import type { Sheet, Identity, Activity, Phase, Ending, Limit, ApiRetry, Work } from '../types/facts.ts';
 import type { Entry } from './jsonl.ts';
+import type { Book } from './turnBook.ts';
 import type { Notes } from './turnReport.ts';
-
-/** What is read of a session's transcript, as far as it was read: see createState. */
-type State = ReturnType<typeof createState>;
 
 /** How a turn ended: see `end` of createState. */
 type End = {how: Ending, error: string|null, id: string|null, limit: Limit|null};
 
 /** A prompt the model has not taken up yet: see `prompt` of createState. */
 type Prompt = {at: number, letter: string|null};
+
+/** What is read of a session's transcript, as far as it was read: what each thing in it is, is said at `createState`. */
+export interface State {
+  customTitle: string|null;
+  aiTitle: string|null;
+  cwd: string|null;
+  branch: string|null;
+  model: string|null;
+  entrypoint: string|null;
+  phase: Phase;
+  end: End|null;
+  idleBefore: {end: End|null, turnStartedAt: number|null, told: Notes, letter: string|null, book: ReturnType<typeof kept>, prompt: Prompt|null}|null;
+  pending: Map<string, {activity: Activity, changes: string|null}>;
+  activity: Activity|null;
+  apiRetry: ApiRetry|null;
+  lastEventAt: number;
+  turnStartedAt: number|null;
+  recent: Activity[];
+  prompt: Prompt|null;
+  letter: string|null;
+  book: Book;
+  told: Notes;
+}
 
 const RECENT_MAX = 14;
 
@@ -64,7 +85,7 @@ const RECENT_MAX = 14;
  * report to report, so "is this still the question I was told about?" has an exact answer;
  * timestamps cannot give one, because a relay moves them onto its own clock on every report.
  */
-const callId = toolUseId => crypto.createHash('sha256').update(toolUseId).digest('base64url').slice(0, 12);
+const callId = (toolUseId: string) => crypto.createHash('sha256').update(toolUseId).digest('base64url').slice(0, 12);
 
 /** stop_reason values after which the harness runs no further request for this turn. */
 const TURN_ENDING_STOPS = new Set(['end_turn', 'stop_sequence', 'max_tokens', 'refusal']);
@@ -73,18 +94,18 @@ const TURN_ENDING_STOPS = new Set(['end_turn', 'stop_sequence', 'max_tokens', 'r
 const INTERRUPT_MARKER = /^\[Request interrupted by user/;
 
 const STATE_BEARING_TYPES = new Set(['api-request', 'assistant', 'user', 'system']);
-const isStateBearing = entry => STATE_BEARING_TYPES.has(entry.type);
+const isStateBearing = (entry: Entry) => STATE_BEARING_TYPES.has(entry.type);
 
-function createState() {
+function createState(): State {
   return {
-    customTitle: null as string|null,
-    aiTitle: null as string|null,
-    cwd: null as string|null,
-    branch: null as string|null,
-    model: null as string|null,
-    entrypoint: null as string|null,
+    customTitle: null,
+    aiTitle: null,
+    cwd: null,
+    branch: null,
+    model: null,
+    entrypoint: null,
     /** 'unknown' | 'thinking' (model generating) | 'tool' (tool calls running) | 'done' (turn over) */
-    phase: 'unknown' as Phase,
+    phase: 'unknown',
     /**
      * How the last turn ended, while the phase is 'done' (null while a turn runs, and before any was read):
      *   how    'completed' | 'interrupted' | 'error'
@@ -92,31 +113,31 @@ function createState() {
      *   id     a short name of the entry that ended the turn: tells one end of a turn from another
      *   limit  the limit of the account the turn ran into (server/limit.ts), when that is what broke it off
      */
-    end: null as End|null,
+    end: null,
     /**
      * What an idle session looked like when a model request started in it: restored if the request
      * turns out to be a compaction (see compact_boundary), dropped as soon as the model says anything.
      */
-    idleBefore: null as {end: End|null, turnStartedAt: number|null, told: Notes, letter: string|null, book: ReturnType<typeof kept>, prompt: Prompt|null}|null,
+    idleBefore: null,
     /**
      * tool_use id -> the call that has no result yet: its activity, and beside it the file it changes
      * (the whole path; null when it changes none: see changedFile of server/toolCatalog.ts)
      */
-    pending: new Map() as Map<string, {activity: Activity, changes: string|null}>,
+    pending: new Map(),
     /** the latest tool activity, running or finished */
-    activity: null as Activity|null,
-    apiRetry: null as ApiRetry|null,
+    activity: null,
+    apiRetry: null,
     lastEventAt: 0,
     /** when the prompt of the turn was given; null when the reading began inside the turn */
-    turnStartedAt: null as number|null,
-    recent: [] as Activity[],
+    turnStartedAt: null,
+    recent: [],
     /**
      * a prompt the model has not taken up yet: { at, letter }. `letter`: the name of the letter the
      * prompt is, when it is what a person wrote from Telegram (server/letterText.ts); null otherwise
      */
-    prompt: null as Prompt|null,
+    prompt: null,
     /** the letter the turn began with (the last turn, when none runs); null for a turn that began otherwise */
-    letter: null as string|null,
+    letter: null,
     /** what the turn and the day have done (server/turnBook.ts) */
     book: createBook(),
     /** what the agent wrote of the turn to say what came of it (server/turnReport.ts) */
@@ -152,7 +173,7 @@ function atWork(state: State, at: number, goesOn: boolean) {
   state.idleBefore = null;
 }
 
-const text = value => (typeof value === 'string' && value ? value : null);
+const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
 
 /** @returns the time of the entry; of the latest entry that had one, when it has none itself */
 function stamp(state: State, entry: Entry): number {
@@ -200,7 +221,8 @@ function applyAssistant(state: State, entry: Entry) {
   if (text(message.model) && message.model !== '<synthetic>') state.model = message.model;
   state.apiRetry = null;
 
-  const calls = (Array.isArray(message.content) ? message.content : []).filter(block => block && block.type === 'tool_use' && typeof block.id === 'string');
+  // (a block of the message is as little vouched for as the entry it is in: of any type until it is looked at)
+  const calls = (Array.isArray(message.content) ? message.content : []).filter((block: any) => block && block.type === 'tool_use' && typeof block.id === 'string');
   const issuedTool = calls.length > 0;
   const lastWords = !issuedTool && (entry.isApiErrorMessage === true || TURN_ENDING_STOPS.has(message.stop_reason));
   // whose work this is must be settled before it is counted
@@ -429,7 +451,7 @@ function toFact(state: State, identity: Identity): Sheet {
  * @returns the work of the session's latest day,
  *          null when nothing was counted
  */
-function toDayFact(state: State): {date: string, project: string|null, turns: number, workMs: number, calls: number, failed: number, files: number, kinds: Record<string, number>}|null {
+function toDayFact(state: State): {date: string, project: string|null, turns: number, workMs: number, calls: number, failed: number, files: number, kinds: Work['kinds']}|null {
   const day = dayOf(state.book);
   return day && { ...day, project: state.cwd ? baseName(state.cwd) : null };
 }

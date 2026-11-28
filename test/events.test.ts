@@ -3,13 +3,12 @@
 
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { pageModule } from '../testkit/modules.ts';
 
 let memoOf;
 let eventsSince;
 
 before(async () => {
-  ({ memoOf, eventsSince } = await pageModule('sim', 'events.ts'));
+  ({ memoOf, eventsSince } = await import('../public/js/sim/events.ts'));
 });
 
 const call = (id, kind = 'code', extra = {}) => ({ id, kind, tool: 'Edit', detail: 'app.js', detailType: 'file', at: 1, failed: false, ...extra });

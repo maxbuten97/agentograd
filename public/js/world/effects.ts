@@ -227,7 +227,8 @@ export function drawEffects(ctx: CanvasRenderingContext2D, effects: Effects, mac
     const shown = top === null ? 0 : presence(word, machine);
     if (!shown) continue;
     ctx.globalAlpha = shown;
-    drawText(ctx, word.text, word.x, top, word.color, { outline: c3('001'), align: 'center' });
+    // (a word that shows has its top: one still waiting to appear shows nothing, see above)
+    drawText(ctx, word.text, word.x, top!, word.color, { outline: c3('001'), align: 'center' });
   }
   ctx.globalAlpha = 1;
 }

@@ -13,7 +13,7 @@ import { makeCanvas, ctxOf, noise } from '../gfx/pixels.ts';
 import type { Air } from '../sim/weather.ts';
 import type { Machine } from '../gfx/machines.ts';
 
-const wrap = (value, period) => ((value % period) + period) % period;
+const wrap = (value: number, period: number) => ((value % period) + period) % period;
 
 /**
  * A plane of what falls: how fast the town passes behind it (1 is the town's own plane), how fast
@@ -54,7 +54,13 @@ interface FallView {
  */
 const MOST = 1500;
 
-function rain(ctx, { width, height, camX, time }, air, plane, stepped) {
+/**
+ * @param plane one of RAIN. (Its type, `typeof RAIN.far`, is not said, nor is that of the plane of `snow`:
+ *        with them, the call in `drawFall` does not pass the compiler, which cannot know that the table
+ *        and the painter picked there by the same question go together.)
+ * @param stepped the drops move in steps, all at one speed: how an 8-bit machine shows them
+ */
+function rain(ctx: CanvasRenderingContext2D, { width, height, camX, time }: FallView, air: Air, plane, stepped: boolean) {
   const slant = air.wind * SLANT;
   // a slanting drop enters the view from the windward side: there the field begins that much earlier
   const reach = Math.abs(slant) * height;
@@ -79,7 +85,11 @@ function rain(ctx, { width, height, camX, time }, air, plane, stepped) {
   }
 }
 
-function snow(ctx, { width, height, camX, time, drift }, air, plane, stepped) {
+/**
+ * @param plane one of SNOW (its type, `typeof SNOW.far`, is not said: see `rain`)
+ * @param stepped the flakes sway in steps: how an 8-bit machine shows them
+ */
+function snow(ctx: CanvasRenderingContext2D, { width, height, camX, time, drift }: FallView, air: Air, plane, stepped: boolean) {
   const span = width + 24;
   const count = Math.min(MOST, Math.round((plane.density * air.force * span * height) / 100));
   // (the drift is the wind added up over time: a change of the wind turns the flakes, it does not move them)
@@ -131,17 +141,18 @@ export function drawSplashes(ctx: CanvasRenderingContext2D, air: Air, { width, g
   }
 }
 
-let mesh = null;
+let mesh: CanvasPattern|null = null;
 
 /** A checkerboard of fog colour and nothing: how an 8-bit machine shows something half there. */
-function meshOf(ctx) {
+function meshOf(ctx: CanvasRenderingContext2D): CanvasPattern {
   if (!mesh) {
     const tile = makeCanvas(2, 2);
     const tileCtx = ctxOf(tile);
     tileCtx.fillStyle = '#f8f8f8';
     tileCtx.fillRect(0, 0, 1, 1);
     tileCtx.fillRect(1, 1, 1, 1);
-    mesh = ctx.createPattern(tile, 'repeat');
+    // (a pattern of a canvas is always made: there is none only of a picture that has not loaded)
+    mesh = ctx.createPattern(tile, 'repeat')!;
   }
   return mesh;
 }
@@ -149,9 +160,9 @@ function meshOf(ctx) {
 const FOG = '200, 206, 212';
 
 /** The paints of a soft mist, made once for a canvas and a height: context -> { height, veil, bank }. */
-const mists = new WeakMap();
+const mists: WeakMap<CanvasRenderingContext2D, {height: number, veil: CanvasGradient, bank: CanvasGradient}> = new WeakMap();
 
-function mistFor(ctx, height) {
+function mistFor(ctx: CanvasRenderingContext2D, height: number) {
   let mist = mists.get(ctx);
   if (!mist || mist.height !== height) {
     // a veil that thickens towards the ground, and the bank that drifts through it (drawn stretched, about its own middle)
@@ -220,9 +231,12 @@ export function flashAt(age: number): {level: number, bolt: boolean} {
   return { level: Math.max(0, 0.5 * (1 - (age - 0.24) / (STRIKE_SECONDS - 0.24))), bolt: false };
 }
 
+/** A point of the view: [x, y]. */
+type Point = [x: number, y: number];
+
 /** The path of a bolt: from the clouds down, in jagged steps, with one branch. */
-function boltPath(seed, x, bottom) {
-  const points = [[x, 0]];
+function boltPath(seed: number, x: number, bottom: number): Point[][] {
+  const points: Point[] = [[x, 0]];
   let y = 0;
   for (let i = 0; y < bottom; i++) {
     y = Math.min(bottom, y + 8 + noise(seed, i, 1) * 8);
@@ -238,7 +252,7 @@ function boltPath(seed, x, bottom) {
   return [points, branch];
 }
 
-function stroke(ctx, points, thick) {
+function stroke(ctx: CanvasRenderingContext2D, points: Point[], thick: number) {
   for (let i = 1; i < points.length; i++) {
     const [x0, y0] = points[i - 1];
     const [x1, y1] = points[i];

@@ -65,12 +65,12 @@ class Store {
     return Buffer.from(key, 'hex');
   }
 
-  get(userId) {
+  get(userId: string) {
     return this.users.get(userId) || null;
   }
 
   /** Registers a person on first contact. */
-  ensure(userId, now) {
+  ensure(userId: string, now: number) {
     let user = this.users.get(userId);
     if (!user) {
       user = { generation: 1, notify: true, started: false, createdAt: now };
@@ -80,7 +80,7 @@ class Store {
     return user;
   }
 
-  update(userId, changes) {
+  update(userId: string, changes: Partial<User>) {
     const user = this.users.get(userId);
     if (!user) return null;
     Object.assign(user, changes);
@@ -88,7 +88,7 @@ class Store {
     return user;
   }
 
-  remove(userId) {
+  remove(userId: string) {
     if (this.users.delete(userId)) this.scheduleSave();
   }
 
