@@ -1,12 +1,10 @@
-'use strict';
-
 /**
  * Files that several programs read and replace at the same time (the settings of this computer, the
  * letterbox, the settings of Claude Code): how they are replaced whole, and what is done while
  * Windows keeps one of them busy.
  */
 
-const fs = require('fs');
+import fs from 'fs';
 
 /** Windows refuses a file for a moment while another program has it open or is replacing it. */
 const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
@@ -41,4 +39,4 @@ function replaceFile(file, text, { mode = 0o600 } = {}) {
   }
 }
 
-module.exports = { BUSY, pause, whileBusy, replaceFile };
+export { BUSY, pause, whileBusy, replaceFile };

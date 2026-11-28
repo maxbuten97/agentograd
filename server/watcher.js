@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Finds the transcripts of recently active Claude Code sessions (and their subagents),
  * follows them as they grow and exposes the current fact sheet of every agent, and what every
@@ -11,13 +9,13 @@
  *   <projectsDir>/<project>/<sessionId>/subagents/agent-<id>.meta.json { agentType, description, finished }
  */
 
-const fs = require('fs');
-const path = require('path');
-const { readTail, readAppended, readForward, offsetAtTime } = require('./jsonl');
-const { createState, applyEntry, toFact, toDayFact, isStateBearing } = require('./sessionState');
-const { localDate, startOfDay, noWork, addWork } = require('./day');
+import fs from 'fs';
+import path from 'path';
+import { readTail, readAppended, readForward, offsetAtTime } from './jsonl.js';
+import { createState, applyEntry, toFact, toDayFact, isStateBearing } from './sessionState.js';
+import { localDate, startOfDay, noWork, addWork } from './day.js';
 
-/** @import { Sheet, DayReport } from '../types/facts' */
+/** @import { Sheet, DayReport } from '../types/facts.js' */
 
 /**
  * What a transcript did on the day of the book, as far as it was read: see `book` of SessionWatcher.
@@ -317,4 +315,4 @@ class SessionWatcher {
   }
 }
 
-module.exports = { SessionWatcher };
+export { SessionWatcher };

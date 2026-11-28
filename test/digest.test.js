@@ -1,5 +1,3 @@
-'use strict';
-
 // The gist of an agent's report, from the transcript to the message of the bot:
 //   server/digest.js        what the gist of a text is
 //   server/sessionState.js  which text of a turn it is the gist of (`report` of the fact sheet)
@@ -10,29 +8,29 @@
 // Nothing leaves this computer here: the collector is started in a home directory of its own, with
 // the relay played by a function.
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const { inWords } = require('../testkit/words');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { inWords } from '../testkit/words.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
-const serverConfig = require('../server/config');
-const { digestOf, DIGEST_MAX } = require('../server/digest');
-const { createState, applyEntry, toFact } = require('../server/sessionState');
-const { noReport, hear } = require('../server/turnReport');
-const { recapOf } = require('../server/toolCatalog');
-const { SessionWatcher } = require('../server/watcher');
-const { redactFacts, LEVELS } = require('../server/redact');
-const { cleanFacts } = require('../relay/sanitize');
-const { Hub } = require('../relay/hub');
-const { createNotifier } = require('../relay/notifier');
-const { loadTown } = require('../relay/town');
-const { ROOT } = require('../testkit/modules');
-const { wire } = require('../testkit/wire');
-const { REAL_SETTINGS, NOT_REDIRECTED, environment, snapshot } = require('../testkit/programs');
-const { SHOP, iso, prompt, request, call, says, thinks, result } = require('../testkit/transcript');
+import serverConfig from '../server/config.js';
+import { digestOf, DIGEST_MAX } from '../server/digest.js';
+import { createState, applyEntry, toFact } from '../server/sessionState.js';
+import { noReport, hear } from '../server/turnReport.js';
+import { recapOf } from '../server/toolCatalog.js';
+import { SessionWatcher } from '../server/watcher.js';
+import { redactFacts, LEVELS } from '../server/redact.js';
+import { cleanFacts } from '../relay/sanitize.js';
+import { Hub } from '../relay/hub.js';
+import { createNotifier } from '../relay/notifier.js';
+import { loadTown } from '../relay/town.js';
+import { ROOT } from '../testkit/modules.js';
+import { wire } from '../testkit/wire.js';
+import { REAL_SETTINGS, NOT_REDIRECTED, environment, snapshot } from '../testkit/programs.js';
+import { SHOP, iso, prompt, request, call, says, thinks, result } from '../testkit/transcript.js';
 
 const SEC = 1000;
 const MIN = 60 * SEC;

@@ -1,7 +1,5 @@
-'use strict';
-
-const os = require('os');
-const path = require('path');
+import os from 'os';
+import path from 'path';
 
 const positive = (value, fallback) => {
   const n = Number(value);
@@ -12,7 +10,7 @@ const env = process.env;
 const claudeHome = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const STALE_TURN_MS = 20 * 60e3;
 
-module.exports = {
+export default {
   host: '127.0.0.1',
   port: positive(env.PORT, 4747),
 

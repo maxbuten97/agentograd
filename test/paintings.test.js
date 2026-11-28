@@ -1,10 +1,8 @@
-'use strict';
-
 // public/js/gfx/paintings.js: the composition of a picture is pure, so it is checked here without a browser.
 
-const { test, before } = require('node:test');
-const assert = require('node:assert/strict');
-const { pageModule } = require('../testkit/modules');
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { pageModule } from '../testkit/modules.js';
 
 let composePainting;
 let PAINTING;

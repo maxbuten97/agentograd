@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Cutting text to a length without breaking it: strings here end up in JSON sent to browsers
  * and to the Telegram Bot API, which refuse half a character.
@@ -21,4 +19,4 @@ function cutAt(text, max) {
   return LEADING_HALF.test(cut) ? cut.slice(0, -1) : cut;
 }
 
-module.exports = { cutAt };
+export { cutAt };

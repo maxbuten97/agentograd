@@ -1,5 +1,3 @@
-'use strict';
-
 // What the services say, read (server/forecast.js, server/zone.js, server/whereabouts.js): the place
 // out of an answer of the weather service's geocoder, the weather out of an answer of its forecast,
 // the time zones of a computer and of a country, and whether an internet address can be believed.
@@ -7,13 +5,13 @@
 // No request leaves this computer here: the weather service and the address service are played by
 // functions (testkit/weather.js).
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { readWeather, placeIn, skyOf, cityOf, forecastUrl, geocodingUrl } = require('../server/forecast');
-const { cityOfZone, sameZone, zoneName, zonesOf, offsetOf, sameClock } = require('../server/zone');
-const { whereabouts, ADDRESS_URL } = require('../server/whereabouts');
-const { GEOCODING, BERLIN, FORECAST, REPORT, forecast, ADDRESS, POTSDAM, ADDRESS_ABROAD } = require('../testkit/weather');
+import { readWeather, placeIn, skyOf, cityOf, forecastUrl, geocodingUrl } from '../server/forecast.js';
+import { cityOfZone, sameZone, zoneName, zonesOf, offsetOf, sameClock } from '../server/zone.js';
+import { whereabouts, ADDRESS_URL } from '../server/whereabouts.js';
+import { GEOCODING, BERLIN, FORECAST, REPORT, forecast, ADDRESS, POTSDAM, ADDRESS_ABROAD } from '../testkit/weather.js';
 
 // ---------------------------------------------------------------------------------------------
 // The answers of the service

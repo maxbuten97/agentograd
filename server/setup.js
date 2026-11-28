@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Setting this computer up from the «Настройки» window of the town, for whoever would rather not
  * do it from a command line. What the window can do is what a person can do by hand:
@@ -22,23 +20,23 @@
  * anything is taken from the page of this very town only (see `guard`).
  */
 
-const crypto = require('crypto');
-const path = require('path');
-const { HttpError, sendJson, readJson } = require('./http');
-const { SettingsError, readSettings, saveSettings } = require('./settings');
-const { cityAsked } = require('./args');
-const { writeSecret } = require('./secrets');
-const { LEVELS } = require('./redact');
-const { failureReason } = require('./fetchFailure');
-const { placeOf, setLetters, setOwnWord, lettersNow, HooksError } = require('./letters');
-const { ROOT, SECRETS, environmentOf } = require('../keeper/programs');
-const { stateDir, ask } = require('../keeper/control');
-const { readConfig, ConfigError, isBotToken } = require('../relay/config');
-const { localAuthorization } = require('../relay/local');
+import crypto from 'crypto';
+import path from 'path';
+import { HttpError, sendJson, readJson } from './http.js';
+import { SettingsError, readSettings, saveSettings } from './settings.js';
+import { cityAsked } from './args.js';
+import { writeSecret } from './secrets.js';
+import { LEVELS } from './redact.js';
+import { failureReason } from './fetchFailure.js';
+import { placeOf, setLetters, setOwnWord, lettersNow, HooksError } from './letters.js';
+import { ROOT, SECRETS, environmentOf } from '../keeper/programs.js';
+import { stateDir, ask } from '../keeper/control.js';
+import { readConfig, ConfigError, isBotToken } from '../relay/config.js';
+import { localAuthorization } from '../relay/local.js';
 
 /**
- * @import { WeatherWatch } from './weather'
- * @import { SetupState } from '../types/setup'
+ * @import { WeatherWatch } from './weather.js'
+ * @import { SetupState } from '../types/setup.js'
  */
 
 /**
@@ -83,7 +81,7 @@ const shown = text => (typeof text === 'string' && text ? text : null);
  * @param {string} [options.root] the folder of the project
  * @param {typeof globalThis.fetch} [options.fetch]
  * @param {() => number} [options.clock]
- * @param {import('./letters').Place} [options.letters] where letters are turned on and off; the usual places when not said
+ * @param {import('./letters.js').Place} [options.letters] where letters are turned on and off; the usual places when not said
  */
 function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date.now, letters }) {
   /** what a request of the town's own page carries: told to the page with the state, and to nobody else */
@@ -501,4 +499,4 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
   return { handle, state, tend, stop: () => clearInterval(timer) };
 }
 
-module.exports = { createSetup };
+export { createSetup };

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Shortcuts of Windows in the person's own folders: the Startup folder, the desktop, the Start menu.
  * No administrator rights are needed, and nothing outside those folders is touched.
@@ -12,7 +10,7 @@
  * name another. (The tests run in a profile of their own.)
  */
 
-const { runScript } = require('./powershell');
+import { runScript } from './powershell.js';
 
 /** The places a shortcut can be put in, as Windows names them, and what each is called when a profile has none. */
 const PLACES = {
@@ -148,4 +146,4 @@ const read = (place, name) => powershell('read', place, name);
  */
 const remove = (place, name) => powershell('remove', place, name);
 
-module.exports = { PLACES, MINIMIZED, Unsupported, Failed, write, read, remove };
+export { PLACES, MINIMIZED, Unsupported, Failed, write, read, remove };

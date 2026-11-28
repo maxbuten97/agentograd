@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Letters on this computer, on or off: the one place that makes the hooks of Claude Code and the
  * letterbox agree with what the person chose. Whoever changes the choice (the collector at its
@@ -18,10 +16,10 @@
  * (`questions`: one hook more, server/asker.js): a part of the letters, on only while they are.
  */
 
-const config = require('./config');
-const { install, remove, installed, HooksError } = require('./claudeHooks');
-const { letterboxAt } = require('./letterbox');
-const { grant, withdraw, granted } = require('./lettersRule');
+import config from './config.js';
+import { install, remove, installed, HooksError } from './claudeHooks.js';
+import { letterboxAt } from './letterbox.js';
+import { grant, withdraw, granted } from './lettersRule.js';
 
 /**
  * @typedef {object} Place
@@ -101,4 +99,4 @@ function lettersNow({ claudeSettings, claudeRule, lettersDir, node, program }, {
   }
 }
 
-module.exports = { placeOf, setLetters, setOwnWord, lettersNow, HooksError };
+export { placeOf, setLetters, setOwnWord, lettersNow, HooksError };

@@ -1,15 +1,13 @@
-'use strict';
-
 /**
  * relay/sanitize.js: fact sheets arrive from programs on other people's computers.
  * Everything here is fed through JSON first, exactly as a request body would be.
  */
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { cleanFacts } = require('../relay/sanitize');
-const { wire } = require('../testkit/wire');
+import { cleanFacts } from '../relay/sanitize.js';
+import { wire } from '../testkit/wire.js';
 
 const T = 1800000000000;
 

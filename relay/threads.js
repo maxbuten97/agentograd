@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Which of the bot's messages was about which agent: so that a person can answer a message in
  * Telegram and have the answer go to the agent that message was about. The newest messages of every
@@ -12,8 +10,8 @@
  * cannot be read is no loss worth stopping for: the bot then asks whom a reply is for.
  */
 
-const fs = require('fs');
-const path = require('path');
+import fs from 'fs';
+import path from 'path';
 
 /** So many messages of one person are remembered. */
 const PER_PERSON = 80;
@@ -96,4 +94,4 @@ class Threads {
   }
 }
 
-module.exports = { Threads };
+export { Threads };

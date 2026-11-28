@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Who opened the Mini App. Telegram gives the page a signed query string (`initData`); the page
  * sends it with every request, and the signature proves which Telegram user it belongs to.
@@ -10,7 +8,7 @@
  *   data-check-string = all received fields except `hash`, sorted by name, "key=value", joined by "\n"
  */
 
-const crypto = require('crypto');
+import crypto from 'crypto';
 
 function signatureOf(fields, botToken) {
   const checkString = fields
@@ -61,4 +59,4 @@ function writeSignIn(user, botToken, issuedAtSec) {
   return params.toString();
 }
 
-module.exports = { readSignIn, writeSignIn };
+export { readSignIn, writeSignIn };

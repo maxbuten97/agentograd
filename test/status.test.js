@@ -1,12 +1,10 @@
-'use strict';
-
 // relay/status.js: the line the bot's /status gives about an agent, made with the town's own
 // reading of the facts and wording (the real modules of the browser side, as the relay uses them).
 
-const { test, before } = require('node:test');
-const assert = require('node:assert/strict');
-const { createStatusLine } = require('../relay/status');
-const { loadTown } = require('../relay/town');
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { createStatusLine } from '../relay/status.js';
+import { loadTown } from '../relay/town.js';
 
 const T0 = 1800000000000;
 const SEC = 1000;

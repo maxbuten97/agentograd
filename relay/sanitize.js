@@ -1,14 +1,12 @@
-'use strict';
-
 /**
  * Fact sheets arrive from programs on other people's computers: nothing in them is trusted.
  * This rebuilds every sheet from scratch, keeping only fields of the expected shape and size,
  * and moves all timestamps from the sender's clock to the relay's clock.
  */
 
-const { cutAt } = require('../server/text');
+import { cutAt } from '../server/text.js';
 
-/** @import { Fact, Activity, Question, Limit, DayReport, Weather } from '../types/facts' */
+/** @import { Fact, Activity, Question, Limit, DayReport, Weather } from '../types/facts.js' */
 
 const KINDS = new Set(['code', 'research', 'terminal', 'web', 'delegate', 'plan', 'ask', 'integration', 'report', 'other', 'compact']);
 const PHASES = new Set(['unknown', 'thinking', 'tool', 'done']);
@@ -319,4 +317,4 @@ function cleanPlace(raw) {
   return line ? cutAt(line, PLACE_MAX).trim() : null;
 }
 
-module.exports = { cleanFacts, cleanDay, cleanWeather, cleanPlace };
+export { cleanFacts, cleanDay, cleanWeather, cleanPlace };

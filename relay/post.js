@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The post of the relay: the letters people write to their agents in Telegram, on their way to the
  * computers the agents are on. A computer's collector asks for its letters (server/mailroom.js) and
@@ -11,7 +9,7 @@
  * whoever wrote one that was still on its way hears nothing of it and writes again.
  */
 
-const crypto = require('crypto');
+import crypto from 'crypto';
 
 /** A request for letters is held this long when there are none: the collector then asks again. */
 const HOLD_MS = 25e3;
@@ -27,7 +25,7 @@ const FINAL = new Set(['taken', 'nobody', 'expired']);
 
 const listOf = (value, max) => (Array.isArray(value) ? value.slice(0, max) : []);
 
-/** @import { LetterFate, QuestionAnswer, WireLetter } from '../types/wire' */
+/** @import { LetterFate, QuestionAnswer, WireLetter } from '../types/wire.js' */
 
 /**
  * A letter of a person, while it is on its way to the computer of its agent.
@@ -170,4 +168,4 @@ function createPost({ outcome, clock = Date.now, holdMs = HOLD_MS, keepMs = KEEP
   };
 }
 
-module.exports = { createPost };
+export { createPost };

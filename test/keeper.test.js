@@ -1,5 +1,3 @@
-'use strict';
-
 // The keeper: what the project runs on this computer, kept running (keeper.js and keeper/).
 //   server/lifeline.js     a program ends with whoever started it
 //   keeper/supervisor.js   starting, starting again, stopping
@@ -18,29 +16,29 @@
 //     the Start menu under the profile named in the environment (testkit/profile.js);
 //   - no browser is started: the folders a browser is looked for in are the tests' own.
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const http = require('node:http');
-const net = require('node:net');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn, spawnSync } = require('node:child_process');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 
-const { STOP } = require('../server/lifeline');
-const { Supervisor, REFUSED } = require('../keeper/supervisor');
-const { Journal } = require('../keeper/journal');
-const { pipeOf, ask, listen, NoAnswer } = require('../keeper/control');
-const { startInBackground } = require('../keeper/background');
-const { PROGRAMS, programsFor, UnknownProgram } = require('../keeper/programs');
-const { statusLines, when, codeWords } = require('../keeper/report');
-const autostart = require('../keeper/autostart');
-const desktop = require('../keeper/desktop');
-const { pack, unpack } = require('../keeper/pak');
-const icon = require('../server/icon');
-const { ROOT, pause, freePort, environment, start, removeFolder } = require('../testkit/programs');
-const { windows, foldersOf, inProfile, watchOwnShortcuts, computer, browserSeenFrom, assertNobodysProfileFrom } = require('../testkit/profile');
-const { makeJob } = require('../testkit/job');
+import { STOP } from '../server/lifeline.js';
+import { Supervisor, REFUSED } from '../keeper/supervisor.js';
+import { Journal } from '../keeper/journal.js';
+import { pipeOf, ask, listen, NoAnswer } from '../keeper/control.js';
+import { startInBackground } from '../keeper/background.js';
+import { PROGRAMS, programsFor, UnknownProgram } from '../keeper/programs.js';
+import { statusLines, when, codeWords } from '../keeper/report.js';
+import * as autostart from '../keeper/autostart.js';
+import * as desktop from '../keeper/desktop.js';
+import { pack, unpack } from '../keeper/pak.js';
+import * as icon from '../server/icon.js';
+import { ROOT, pause, freePort, environment, start, removeFolder } from '../testkit/programs.js';
+import { windows, foldersOf, inProfile, watchOwnShortcuts, computer, browserSeenFrom, assertNobodysProfileFrom } from '../testkit/profile.js';
+import { makeJob } from '../testkit/job.js';
 
 const LIFELINE = JSON.stringify(path.join(ROOT, 'server', 'lifeline.js'));
 

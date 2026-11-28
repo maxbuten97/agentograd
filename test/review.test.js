@@ -1,19 +1,17 @@
-'use strict';
-
 // Defects found by the review of the whole application: each test is the scenario that failed.
 
-const { test, before } = require('node:test');
-const assert = require('node:assert/strict');
-const { inWords } = require('../testkit/words');
-const path = require('node:path');
-const { createStaticHandler } = require('../server/static');
-const { createState, applyEntry, toFact } = require('../server/sessionState');
-const { cleanFacts } = require('../relay/sanitize');
-const { createNotifier } = require('../relay/notifier');
-const { createStatusLine } = require('../relay/status');
-const { loadTown } = require('../relay/town');
-const { pairingCommands } = require('../relay/pairing');
-const { pageModule } = require('../testkit/modules');
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { inWords } from '../testkit/words.js';
+import path from 'node:path';
+import { createStaticHandler } from '../server/static.js';
+import { createState, applyEntry, toFact } from '../server/sessionState.js';
+import { cleanFacts } from '../relay/sanitize.js';
+import { createNotifier } from '../relay/notifier.js';
+import { createStatusLine } from '../relay/status.js';
+import { loadTown } from '../relay/town.js';
+import { pairingCommands } from '../relay/pairing.js';
+import { pageModule } from '../testkit/modules.js';
 
 /** The town's reading and wording, as the relay loads them. */
 let town;
@@ -29,7 +27,7 @@ before(async () => {
 
 /** What a request for `pathname` is answered with: the status, or the error thrown instead of an answer. */
 function statusFor(pathname) {
-  const serve = createStaticHandler(path.join(__dirname, '..', 'public'));
+  const serve = createStaticHandler(path.join(import.meta.dirname, '..', 'public'));
   return new Promise(resolve => {
     const res = { writeHead: status => resolve(status), end() {} };
     try {

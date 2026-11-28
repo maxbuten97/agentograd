@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * relay/telegramAuth.js: who opened the Mini App.
  *
@@ -9,11 +7,11 @@
  * so a mistake shared by readSignIn and writeSignIn would still be caught.
  */
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 
-const { readSignIn, writeSignIn } = require('../relay/telegramAuth');
+import { readSignIn, writeSignIn } from '../relay/telegramAuth.js';
 
 const TOKEN = '7000000001:AAEtestTokenForAgentogradTests_0123456';
 const OTHER_TOKEN = '7000000002:AAEanotherTokenForAgentogradTests_654321';

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The hooks that let the sessions of Claude Code take letters: two entries in the settings file of
  * Claude Code (~/.claude/settings.json), put there when the person turns letters on and taken out
@@ -22,11 +20,11 @@
  * as it is: it is Claude Code's own, and a mistake in it is not ours to "repair".
  */
 
-const fs = require('fs');
-const path = require('path');
-const { whileBusy, replaceFile } = require('./files');
-const { WAIT_MS } = require('./waiter');
-const { HOLD_MS } = require('./asker');
+import fs from 'fs';
+import path from 'path';
+import { whileBusy, replaceFile } from './files.js';
+import { WAIT_MS } from './waiter.js';
+import { HOLD_MS } from './asker.js';
 
 /** What the program of Агентоград is started with to be a waiter; also how our hooks are known among others. */
 const WAIT = 'wait-for-letters';
@@ -270,4 +268,4 @@ function installed(file, how, also) {
   return has(read(file).settings, groupsFor(how, also));
 }
 
-module.exports = { install, remove, installed, hookFor, askHookFor, gitBash, HooksError, WAIT, EVENTS, ASK, ASK_EVENT, ASK_TOOL };
+export { install, remove, installed, hookFor, askHookFor, gitBash, HooksError, WAIT, EVENTS, ASK, ASK_EVENT, ASK_TOOL };

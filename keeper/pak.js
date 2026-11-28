@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The program as it travels to another computer: which of the project's files it is made of, and
  * one file that holds them all (a "pak": a list of names and sizes, then the files end to end,
@@ -11,9 +9,9 @@
  * somebody remembered to leave it out.
  */
 
-const fs = require('fs');
-const path = require('path');
-const zlib = require('zlib');
+import fs from 'fs';
+import path from 'path';
+import zlib from 'zlib';
 
 /** The parts of the program: files and folders of the project, by name. */
 const PARTS = ['keeper.js', 'server.js', 'relay.js', 'tunnel.js', 'collector.js', 'package.json', 'README.md', 'TELEGRAM.md', 'LICENSE.txt', 'keeper', 'server', 'relay', 'public'];
@@ -108,4 +106,4 @@ function unpack(pak, target) {
   return files.map(file => file.name);
 }
 
-module.exports = { PARTS, filesOf, pack, open, unpack, NotAPak };
+export { PARTS, filesOf, pack, open, unpack, NotAPak };

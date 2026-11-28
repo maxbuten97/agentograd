@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Starts a program that is to go on when whoever started it is gone.
  *
@@ -15,8 +13,8 @@
  * told which of the two it is, and why.
  */
 
-const { spawn } = require('child_process');
-const { runScript } = require('./powershell');
+import { spawn } from 'child_process';
+import { runScript } from './powershell.js';
 
 /**
  * Asks Windows to start a command line in a folder, without a window, with the environment it is
@@ -90,4 +88,4 @@ function startInBackground(command, args, { cwd, env = process.env }) {
   return { pid: child.pid, own: process.platform !== 'win32', why };
 }
 
-module.exports = { startInBackground };
+export { startInBackground };

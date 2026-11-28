@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The file of secrets of the project (.env beside the programs): lines of NAME=value, read by Node
  * when a program is started with --env-file. A person writes it by hand; the «Подключение» window
@@ -9,8 +7,8 @@
  * before what the file says: as it does for a program started with the file.
  */
 
-const fs = require('fs');
-const util = require('util');
+import fs from 'fs';
+import util from 'util';
 
 /** A line that sets a variable (commented out or not written at all, it sets nothing). */
 const setting = name => new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`);
@@ -58,4 +56,4 @@ function writeSecret(file, name, value) {
   }
 }
 
-module.exports = { readSecrets, writeSecret };
+export { readSecrets, writeSecret };

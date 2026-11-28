@@ -1,19 +1,17 @@
-'use strict';
-
 // The emblem of the town (server/icon.js): the drawing, the PNG and ICO files made of it, and how the
 // town's server hands them out. What a file is worth is asked of readers that are not this project's
 // own: node's zlib for the packing and the check sums, and Windows for the pictures themselves.
 
-const { describe, test, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const zlib = require('node:zlib');
-const { spawnSync } = require('node:child_process');
+import { describe, test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { spawnSync } from 'node:child_process';
 
-const icon = require('../server/icon');
-const { freePort, environment, start, removeFolder } = require('../testkit/programs');
+import * as icon from '../server/icon.js';
+import { freePort, environment, start, removeFolder } from '../testkit/programs.js';
 
 const windows = process.platform === 'win32';
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-icon-'));

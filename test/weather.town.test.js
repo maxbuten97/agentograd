@@ -1,19 +1,17 @@
-'use strict';
-
 // The weather on its way to the picture: checked at the relay (relay/sanitize.js, relay/hub.js) and
 // turned into the air and the clock of the town on the page (public/js/sim/weather.js,
 // public/js/ui/text.js, public/js/ui/clockline.js, public/js/sim/director.js).
 
-const { describe, test, before } = require('node:test');
-const assert = require('node:assert/strict');
+import { describe, test, before } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { readWeather } = require('../server/forecast');
-const { offsetOf } = require('../server/zone');
-const { cleanWeather, cleanPlace } = require('../relay/sanitize');
-const { Hub } = require('../relay/hub');
-const { pageModule } = require('../testkit/modules');
-const { wire } = require('../testkit/wire');
-const { BERLIN, FORECAST, REPORT } = require('../testkit/weather');
+import { readWeather } from '../server/forecast.js';
+import { offsetOf } from '../server/zone.js';
+import { cleanWeather, cleanPlace } from '../relay/sanitize.js';
+import { Hub } from '../relay/hub.js';
+import { pageModule } from '../testkit/modules.js';
+import { wire } from '../testkit/wire.js';
+import { BERLIN, FORECAST, REPORT } from '../testkit/weather.js';
 
 // ---------------------------------------------------------------------------------------------
 // On the way through the relay

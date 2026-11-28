@@ -1,8 +1,6 @@
-'use strict';
-
 /** Calendar days on this computer's clock: what "today" means for the day's totals. */
 
-/** @import { Work } from '../types/facts' */
+/** @import { Work } from '../types/facts.js' */
 
 const two = n => String(n).padStart(2, '0');
 
@@ -39,4 +37,4 @@ function addWork(total, work) {
   return total;
 }
 
-module.exports = { localDate, startOfDay, noWork, addWork };
+export { localDate, startOfDay, noWork, addWork };

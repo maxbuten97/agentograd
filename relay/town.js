@@ -1,18 +1,16 @@
-'use strict';
-
 /**
  * The town's own reading of fact sheets and its wording, for the relay: what an agent is doing, what
  * stands in its way, what to call it. These are the page's modules (ES modules in ./public), so the
  * bot and the town can never say different things about the same sheet. Loaded once, when the relay starts.
  */
 
-const path = require('path');
-const { pathToFileURL } = require('url');
+import path from 'path';
+import { pathToFileURL } from 'url';
 
-const PAGE = path.join(__dirname, '..', 'public', 'js');
+const PAGE = path.join(import.meta.dirname, '..', 'public', 'js');
 const load = (...parts) => import(pathToFileURL(path.join(PAGE, ...parts)).href);
 
-/** @import { Town } from '../types/town' */
+/** @import { Town } from '../types/town.js' */
 
 /**
  * @returns {Promise<Town>}
@@ -26,4 +24,4 @@ async function loadTown() {
   return { presence, text, weather, daybook, tiers: config.TIERS.live };
 }
 
-module.exports = { loadTown };
+export { loadTown };

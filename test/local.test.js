@@ -1,5 +1,3 @@
-'use strict';
-
 // The relay and the computer it runs on (relay/local.js): the key by which the program that sets the
 // computer up speaks to the relay, the word a link to the bot carries, and the tying of the computer
 // to whoever presses Start by that link.
@@ -7,14 +5,14 @@
 // The last part runs a relay with its bot for real; Telegram is played by a function loaded into
 // the relay (testkit/programs.js), so nothing leaves this computer.
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const { createLocal, localAuthorization } = require('../relay/local');
-const { pause, botRelay, removeFolder } = require('../testkit/programs');
+import { createLocal, localAuthorization } from '../relay/local.js';
+import { pause, botRelay, removeFolder } from '../testkit/programs.js';
 
 const TOKEN = '4242:token-of-a-bot-of-the-tests';
 

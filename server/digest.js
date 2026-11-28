@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The gist of what an agent wrote at the end of its turn: a few sentences of plain text, for a
  * notification.
@@ -11,7 +9,7 @@
  * is what is given here instead of the report: see server/sessionState.js.)
  */
 
-const { cutAt } = require('./text');
+import { cutAt } from './text.js';
 
 /** As much as is read at a glance. */
 const DIGEST_MAX = 400;
@@ -146,4 +144,4 @@ function digestOf(report, max = DIGEST_MAX) {
   return /[\p{L}\p{N}]/u.test(gist) ? gist : null;
 }
 
-module.exports = { digestOf, DIGEST_MAX };
+export { digestOf, DIGEST_MAX };

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Why a fetch() got no answer, in a few words for a log line. fetch itself reports every network
  * failure as "fetch failed" and keeps the reason (ECONNRESET, ENOTFOUND, …) in `cause`.
@@ -17,4 +15,4 @@ function failureReason(err) {
   return (cause && (cause.code || cause.message)) || err.message;
 }
 
-module.exports = { failureReason };
+export { failureReason };

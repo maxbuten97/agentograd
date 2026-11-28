@@ -1,5 +1,3 @@
-'use strict';
-
 /** Reading the command line of the programs a person starts by hand: the local server and the collector. */
 
 /** A mistake in how a program was started: explained to the person, not a crash. */
@@ -63,4 +61,4 @@ const CITY_HELP = `  --city <город>     погода в городке — 
                      --city auto — определить город заново
   --no-city          без погоды: ничего и ни у кого не запрашивается`;
 
-module.exports = { UsageError, readFlags, CITY_FLAGS, cityAsked, CITY_HELP };
+export { UsageError, readFlags, CITY_FLAGS, cityAsked, CITY_HELP };

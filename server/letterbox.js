@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The letterbox of this computer: a folder where the collector puts the letters people wrote to
  * their agents from Telegram, and where the waiters of the sessions (server/waiter.js) take them
@@ -30,12 +28,12 @@
  * withdraws one nobody took, one gets it; and that it was taken is known by its mark, not by its absence.
  */
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
-const { whileBusy, replaceFile } = require('./files');
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { whileBusy, replaceFile } from './files.js';
 
-/** @import { Question, QuestionItem } from '../types/facts' */
+/** @import { Question, QuestionItem } from '../types/facts.js' */
 
 /** What a session is called: the name of its transcript, which is the name of a folder here. */
 const SESSION = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
@@ -377,4 +375,4 @@ function letterboxAt(root, { clock = Date.now, isAlive = alive } = {}) {
   };
 }
 
-module.exports = { letterboxAt, alive, HANDING_MS, LETTER_MAX_AGE_MS };
+export { letterboxAt, alive, HANDING_MS, LETTER_MAX_AGE_MS };

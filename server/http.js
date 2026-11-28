@@ -1,8 +1,6 @@
-'use strict';
-
 /** What the servers of the project (the local town, the relay) share in answering requests that carry JSON. */
 
-const { send, MIME } = require('./static');
+import { send, MIME } from './static.js';
 
 /** An answer other than success, with the status the client should get. */
 class HttpError extends Error {
@@ -49,4 +47,4 @@ function readJson(req, limit) {
   });
 }
 
-module.exports = { HttpError, sendJson, readJson };
+export { HttpError, sendJson, readJson };

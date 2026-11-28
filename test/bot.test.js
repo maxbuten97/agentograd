@@ -1,18 +1,16 @@
-'use strict';
-
 // The Telegram bot of the relay, driven through a stand-in for the Bot API: no network involved.
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { createBot } = require('../relay/bot');
-const { Store } = require('../relay/store');
-const { Hub } = require('../relay/hub');
-const { cleanDay } = require('../relay/sanitize');
-const { createCodes } = require('../relay/codes');
-const { createLocal } = require('../relay/local');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { createBot } from '../relay/bot.js';
+import { Store } from '../relay/store.js';
+import { Hub } from '../relay/hub.js';
+import { cleanDay } from '../relay/sanitize.js';
+import { createCodes } from '../relay/codes.js';
+import { createLocal } from '../relay/local.js';
 
 const LIMITS = { offlineMs: 45e3, keepMs: 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 };
 

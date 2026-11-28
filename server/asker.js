@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The asker: the part of Агентоград that Claude Code starts when an agent asks its person a question
  * with variants to choose from (the tool AskUserQuestion), as a hook of the event PermissionRequest
@@ -33,11 +31,11 @@
  * nowhere but in Telegram.
  */
 
-const fs = require('fs');
-const { letterboxAt, alive } = require('./letterbox');
-const { readInput, HOSTS } = require('./waiter');
+import fs from 'fs';
+import { letterboxAt, alive } from './letterbox.js';
+import { readInput, HOSTS } from './waiter.js';
 
-/** @import { QuestionItem } from '../types/facts' */
+/** @import { QuestionItem } from '../types/facts.js' */
 
 /** How often an asker looks for its answer. */
 const LOOK_MS = 400;
@@ -342,4 +340,4 @@ async function main({ lettersDir, env = process.env }) {
   setTimeout(() => process.exit(0), 5000);
 }
 
-module.exports = { main, hold, followerOf, itemsOf, answersTo, decisionOf, HOLD_MS };
+export { main, hold, followerOf, itemsOf, answersTo, decisionOf, HOLD_MS };

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The modules together, in the order the data travels:
  *   transcripts -> SessionWatcher -> redactFacts -> (JSON) -> cleanFacts -> Hub -> notifier
@@ -7,23 +5,23 @@
  * transcript files, so these tests show what the relay does with what a real collector sends.
  */
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const { inWords } = require('../testkit/words');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { inWords } from '../testkit/words.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const serverConfig = require('../server/config');
-const { SessionWatcher } = require('../server/watcher');
-const { classifyTool } = require('../server/toolCatalog');
-const { redactFacts, LEVELS } = require('../server/redact');
-const { outgoing } = require('../server/collector');
-const { cleanFacts } = require('../relay/sanitize');
-const { Hub } = require('../relay/hub');
-const { createNotifier } = require('../relay/notifier');
-const { loadTown } = require('../relay/town');
-const { wire } = require('../testkit/wire');
+import serverConfig from '../server/config.js';
+import { SessionWatcher } from '../server/watcher.js';
+import { classifyTool } from '../server/toolCatalog.js';
+import { redactFacts, LEVELS } from '../server/redact.js';
+import { outgoing } from '../server/collector.js';
+import { cleanFacts } from '../relay/sanitize.js';
+import { Hub } from '../relay/hub.js';
+import { createNotifier } from '../relay/notifier.js';
+import { loadTown } from '../relay/town.js';
+import { wire } from '../testkit/wire.js';
 
 const SEC = 1000;
 const MIN = 60 * SEC;

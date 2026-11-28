@@ -1,5 +1,3 @@
-'use strict';
-
 // Keeping the weather of the town current (server/weather.js WeatherWatch): asking the weather
 // service again and again, finding the place by itself when the person named none (by the internet
 // address, or by the time zone), and what the command line says about the city (server/args.js).
@@ -7,13 +5,13 @@
 // No request leaves this computer here: the weather service and the address service are played by
 // functions (testkit/weather.js).
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { REFRESH_MS, STALE_MS, ADDRESS_EVERY_MS } = require('../server/weather');
-const { ADDRESS_URL } = require('../server/whereabouts');
-const { UsageError, readFlags, CITY_FLAGS, cityAsked } = require('../server/args');
-const { GEOCODING, BERLIN, FORECAST, REPORT, ADDRESS, POTSDAM, ADDRESS_ABROAD, ok, unreachable, service, watchOver, watchByItself } = require('../testkit/weather');
+import { REFRESH_MS, STALE_MS, ADDRESS_EVERY_MS } from '../server/weather.js';
+import { ADDRESS_URL } from '../server/whereabouts.js';
+import { UsageError, readFlags, CITY_FLAGS, cityAsked } from '../server/args.js';
+import { GEOCODING, BERLIN, FORECAST, REPORT, ADDRESS, POTSDAM, ADDRESS_ABROAD, ok, unreachable, service, watchOver, watchByItself } from '../testkit/weather.js';
 
 // ---------------------------------------------------------------------------------------------
 // Keeping the weather current

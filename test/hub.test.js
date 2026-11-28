@@ -1,14 +1,12 @@
-'use strict';
-
 /**
  * relay/hub.js: the switchboard. The property that matters most is that a watcher of one person
  * is never called with anything of another person, whatever the order of events.
  */
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { Hub } = require('../relay/hub');
+import { Hub } from '../relay/hub.js';
 
 const LIMITS = { offlineMs: 45e3, keepMs: 12 * 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 };
 const T = 1800000000000;

@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-'use strict';
-
 /**
  * Агентоград — the keeper: what the project runs on this computer, kept running.
  *
@@ -21,22 +19,22 @@
  * by itself, and what it prints goes into a journal of its own under data/keeper/logs.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { ROOT, PROGRAMS, programsFor, UnknownProgram } = require('./keeper/programs');
-const { startInBackground } = require('./keeper/background');
-const { Supervisor } = require('./keeper/supervisor');
-const { Journal } = require('./keeper/journal');
-const { stateDir, ask, listen, NoAnswer } = require('./keeper/control');
-const { statusLines, programLines, codeWords } = require('./keeper/report');
-const { Unsupported, Failed } = require('./keeper/shortcut');
-const autostart = require('./keeper/autostart');
-const desktop = require('./keeper/desktop');
-const { show } = require('./keeper/window');
-const installer = require('./keeper/installer');
-const icon = require('./server/icon');
-const { port: townPort } = require('./server/config');
-const { placeOf, setLetters, HooksError } = require('./server/letters');
+import fs from 'fs';
+import path from 'path';
+import { ROOT, PROGRAMS, programsFor, UnknownProgram } from './keeper/programs.js';
+import { startInBackground } from './keeper/background.js';
+import { Supervisor } from './keeper/supervisor.js';
+import { Journal } from './keeper/journal.js';
+import { stateDir, ask, listen, NoAnswer } from './keeper/control.js';
+import { statusLines, programLines, codeWords } from './keeper/report.js';
+import { Unsupported, Failed } from './keeper/shortcut.js';
+import * as autostart from './keeper/autostart.js';
+import * as desktop from './keeper/desktop.js';
+import { show } from './keeper/window.js';
+import * as installer from './keeper/installer.js';
+import * as icon from './server/icon.js';
+import config from './server/config.js';
+import { placeOf, setLetters, HooksError } from './server/letters.js';
 
 const HELP = `Агентоград, смотритель: держит запущенными городок, Telegram-часть и сборщик на этом компьютере.
 
@@ -68,12 +66,12 @@ const TOWN_MS = 20000;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /** The address of the town on this computer (the port is the one server.js takes: server/config.js). */
-const townUrl = () => `http://localhost:${townPort}`;
+const townUrl = () => `http://localhost:${config.port}`;
 
 /** Whether the town answers at its address: its own answer to "health", not that of whatever else may hold the port. */
 async function townAnswers() {
   try {
-    const response = await fetch(`http://127.0.0.1:${townPort}/api/health`, { signal: AbortSignal.timeout(2000) });
+    const response = await fetch(`http://127.0.0.1:${config.port}/api/health`, { signal: AbortSignal.timeout(2000) });
     return response.ok && typeof /** @type {{trackedTranscripts?: unknown}} */ (await response.json()).trackedTranscripts === 'number';
   } catch (err) {
     return false; // (nobody there, or not the town)
@@ -183,7 +181,7 @@ async function start(names) {
     return 0;
   }
   // of its own: it has no window, and goes on whatever becomes of this program and of whoever started this program
-  const { own, why } = startInBackground(process.execPath, [__filename, 'run', ...names], { cwd: ROOT });
+  const { own, why } = startInBackground(process.execPath, [import.meta.filename, 'run', ...names], { cwd: ROOT });
   for (const deadline = Date.now() + START_MS; Date.now() < deadline;) {
     await pause(200);
     const status = await ask(dir, 'status').catch(() => null);
@@ -233,7 +231,7 @@ async function status() {
 async function switchAutostart(to, names) {
   if (to === 'on') {
     programsFor(names);
-    const { link } = autostart.enable(autostart.shortcutFor({ node: process.execPath, script: __filename, cwd: ROOT, names }));
+    const { link } = autostart.enable(autostart.shortcutFor({ node: process.execPath, script: import.meta.filename, cwd: ROOT, names }));
     console.log(`Автозапуск включён: при входе в Windows Агентоград запустится в фоне. Ярлык: ${link}`);
     if (!(await ask(stateDir(), 'status'))) console.log('Сейчас в фоне ничего не работает. Запустить, не дожидаясь входа: node keeper.js start');
     return 0;
@@ -262,7 +260,7 @@ async function open() {
         return 1;
       }
       if (town && town.state !== 'running') {
-        console.error(`Городок не запускается${town.exitCode === null ? '' : ` (код ${codeWords(town.exitCode)})`}: возможно, его порт ${townPort} занят другой программой. Что он написал: ${path.join(status.logs, 'server.log')}`);
+        console.error(`Городок не запускается${town.exitCode === null ? '' : ` (код ${codeWords(town.exitCode)})`}: возможно, его порт ${config.port} занят другой программой. Что он написал: ${path.join(status.logs, 'server.log')}`);
         return 1;
       }
       if (Date.now() >= deadline) {
@@ -294,7 +292,7 @@ async function switchShortcuts(to) {
   if (to === 'on') {
     fs.mkdirSync(stateDir(), { recursive: true });
     fs.writeFileSync(emblemFile(), icon.ico());
-    const made = desktop.enable(desktop.shortcutFor({ node: process.execPath, script: __filename, cwd: ROOT, icon: emblemFile() }));
+    const made = desktop.enable(desktop.shortcutFor({ node: process.execPath, script: import.meta.filename, cwd: ROOT, icon: emblemFile() }));
     console.log('Ярлыки «Агентоград» готовы: они открывают городок в собственном окне и сами запускают его, если он не запущен.');
     for (const { place, link } of made) console.log(`  ${place}: ${link}`);
     return 0;

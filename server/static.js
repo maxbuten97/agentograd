@@ -1,9 +1,7 @@
-'use strict';
-
 /** Static files for the local server and the relay: one folder, nothing outside it. */
 
-const fs = require('fs');
-const path = require('path');
+import fs from 'fs';
+import path from 'path';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -45,4 +43,4 @@ function createStaticHandler(rootDir, { index = 'index.html', headers = {} } = {
   };
 }
 
-module.exports = { createStaticHandler, send, MIME };
+export { createStaticHandler, send, MIME };

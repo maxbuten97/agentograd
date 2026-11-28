@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Keeps programs running: starts each, hands on what it prints, starts it again when it ends without
  * having been told to (it stopped by itself, or was ended from outside), and stops them all in good
@@ -13,11 +11,11 @@
  *     soon after it starts, and is short again once it has stayed up for a while.
  */
 
-const { spawn } = require('child_process');
-const readline = require('readline');
-const { STOP } = require('../server/lifeline');
-const { codeWords } = require('./report');
-const { leftOut } = require('./programs');
+import { spawn } from 'child_process';
+import readline from 'readline';
+import { STOP } from '../server/lifeline.js';
+import { codeWords } from './report.js';
+import { leftOut } from './programs.js';
 
 const PACE = {
   /** the pause before a program that stopped is started again; doubled after every early stop, up to… */
@@ -229,4 +227,4 @@ class Supervisor {
   }
 }
 
-module.exports = { Supervisor, REFUSED };
+export { Supervisor, REFUSED };

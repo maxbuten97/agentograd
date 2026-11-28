@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The weather service and the address service, played for tests: what they answer (the shape of
  * real answers, the numbers made up), and functions that stand in for them, so that no request
@@ -8,7 +6,7 @@
  * (The kit is kept outside test/: the test runner takes every file of that folder for a test.)
  */
 
-const { WeatherWatch } = require('../server/weather');
+import { WeatherWatch } from '../server/weather.js';
 
 const GEOCODING = {
   results: [
@@ -83,4 +81,4 @@ function watchOver(net, options = {}) {
 /** The same in a computer whose clock is in the time zone of Berlin and whose owner named no city. */
 const watchByItself = (net, options = {}) => watchOver(net, { city: 'Berlin', zone: 'Europe/Berlin', ...options });
 
-module.exports = { GEOCODING, BERLIN, FORECAST, REPORT, forecast, ADDRESS, POTSDAM, ADDRESS_ABROAD, ok, unreachable, service, watchOver, watchByItself };
+export { GEOCODING, BERLIN, FORECAST, REPORT, forecast, ADDRESS, POTSDAM, ADDRESS_ABROAD, ok, unreachable, service, watchOver, watchByItself };

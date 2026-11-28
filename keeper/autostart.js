@@ -1,12 +1,10 @@
-'use strict';
-
 /**
  * Starting with Windows: a shortcut in the person's own Startup folder — the one Windows lists under
  * "Автозагрузка", where they can see it and switch it off — that starts the keeper in the background
  * when they log on. (How a shortcut is made: keeper/shortcut.js.)
  */
 
-const shortcut = require('./shortcut');
+import * as shortcut from './shortcut.js';
 
 const PLACE = 'Startup';
 const LINK_NAME = 'Агентоград.lnk';
@@ -35,4 +33,4 @@ const disable = () => shortcut.remove(PLACE, LINK_NAME);
 /** @returns {{link: string, target: string, args: string, cwd: string, window: number, icon: string}|null} the shortcut as it is; null when there is none */
 const read = () => shortcut.read(PLACE, LINK_NAME);
 
-module.exports = { shortcutFor, enable, disable, read, LINK_NAME };
+export { shortcutFor, enable, disable, read, LINK_NAME };

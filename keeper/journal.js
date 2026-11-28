@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The journals of the keeper: what every program it runs has printed, a file to a program, each
  * line with the moment it was written. A file that has reached its measure is put aside as
@@ -7,8 +5,8 @@
  * than twice its measure.
  */
 
-const fs = require('fs');
-const path = require('path');
+import fs from 'fs';
+import path from 'path';
 
 /** The measure of one journal file. */
 const MAX_BYTES = 1024 * 1024;
@@ -47,4 +45,4 @@ class Journal {
   }
 }
 
-module.exports = { Journal, MAX_BYTES };
+export { Journal, MAX_BYTES };

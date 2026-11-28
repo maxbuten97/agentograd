@@ -1,5 +1,3 @@
-'use strict';
-
 // The program on its way to another computer:
 //   keeper/pak.js         which files it is made of, and the one file that holds them
 //   keeper/installer.js   the .exe that carries it (made by IExpress, which Windows comes with)
@@ -9,21 +7,21 @@
 // folder for programs, a port — and no browsers (testkit/profile.js). Before anything is run there it
 // is made sure, by looking only, that this is what a program started by the test would see.
 
-const { describe, test, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const zlib = require('node:zlib');
-const { spawnSync } = require('node:child_process');
+import { describe, test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { spawnSync } from 'node:child_process';
 
-const pak = require('../keeper/pak');
-const installer = require('../keeper/installer');
-const { ask } = require('../keeper/control');
-const { ROOT, freePort, environment, removeFolder } = require('../testkit/programs');
-const { windows, LINK_NAME, foldersOf, inProfile, watchOwnShortcuts, computer, browserSeenFrom, assertNobodysProfileFrom } = require('../testkit/profile');
-const desktop = require('../keeper/desktop');
-const autostart = require('../keeper/autostart');
+import * as pak from '../keeper/pak.js';
+import * as installer from '../keeper/installer.js';
+import { ask } from '../keeper/control.js';
+import { ROOT, freePort, environment, removeFolder } from '../testkit/programs.js';
+import { windows, LINK_NAME, foldersOf, inProfile, watchOwnShortcuts, computer, browserSeenFrom, assertNobodysProfileFrom } from '../testkit/profile.js';
+import * as desktop from '../keeper/desktop.js';
+import * as autostart from '../keeper/autostart.js';
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-installer-'));
 let folders = 0;
@@ -191,11 +189,15 @@ describe('the installer: one file that carries the program to another computer',
     unpacked = folder('unpacked');
     const run = spawnSync(setup, ['/Q', '/C', `/T:${unpacked}`], { timeout: 60000, windowsHide: true });
     assert.equal(run.status, 0);
-    assert.deepEqual(fs.readdirSync(unpacked).sort(), ['app.pak', 'pak.js', 'setup.cmd', 'setup.js']);
+    assert.deepEqual(fs.readdirSync(unpacked).sort(), ['app.pak', 'package.json', 'pak.js', 'setup.cmd', 'setup.js']);
     assert.ok(fs.readFileSync(path.join(unpacked, 'app.pak')).equals(pak.pack(ROOT)), 'the program, as keeper/pak.js packs it');
-    for (const [name, from] of [['pak.js', ['keeper', 'pak.js']], ['setup.js', ['keeper', 'setup', 'setup.js']]]) {
-      assert.ok(fs.readFileSync(path.join(unpacked, name)).equals(fs.readFileSync(path.join(ROOT, ...from))), name);
-    }
+    assert.ok(fs.readFileSync(path.join(unpacked, 'pak.js')).equals(fs.readFileSync(path.join(ROOT, 'keeper', 'pak.js'))), 'pak.js');
+    // the setup script is the project's own, but for the one line that names pak.js: here the two lie side by side
+    const ours = fs.readFileSync(path.join(ROOT, 'keeper', 'setup', 'setup.js'), 'utf8');
+    const staged = fs.readFileSync(path.join(unpacked, 'setup.js'), 'utf8');
+    assert.equal(staged, installer.stagedSetup(ours));
+    assert.deepEqual([ours.split('\n').length, staged.split('\n').filter((line, index) => line !== ours.split('\n')[index])], [staged.split('\n').length, ["import { PARTS, unpack } from './pak.js';"]]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(unpacked, 'package.json'), 'utf8')), { type: 'module' }, 'the two scripts are ES modules, and it is said beside them');
     const command = fs.readFileSync(path.join(unpacked, 'setup.cmd'), 'utf8');
     assert.equal(command.replace(/\r\n/g, '\n'), fs.readFileSync(path.join(ROOT, 'keeper', 'setup', 'setup.cmd'), 'utf8').replace(/\r\n/g, '\n'));
     assert.equal(/[^\r]\n/.test(command), false, 'its lines end the way Windows ends them');
@@ -211,6 +213,13 @@ describe('the installer: one file that carries the program to another computer',
     assert.deepEqual(told.filter(line => /^FILE\d+=/.test(line)), ['FILE0="app.pak"', 'FILE1="pak.js"', 'FILE2="setup.cmd"', 'FILE3="setup.js"']);
     assert.deepEqual(told.filter(line => /^%FILE\d+%=$/.test(line)), ['%FILE0%=', '%FILE1%=', '%FILE2%=', '%FILE3%=']);
     assert.equal(/^[\x20-\x7e\r\n]+$/.test(told.join('\r\n')), true, 'plain text, as the packer reads it');
+  });
+
+  test('the setup script of an installer names pak.js beside it; a script that names it otherwise is not guessed at', () => {
+    assert.equal(installer.stagedSetup("import fs from 'fs';\nimport { PARTS, unpack } from '../pak.js';\nmain();\n"), "import fs from 'fs';\nimport { PARTS, unpack } from './pak.js';\nmain();\n");
+    for (const odd of ['main();\n', "import { unpack } from './pak.js';\n", "import a from '../pak.js';\nimport b from '../pak.js';\n"]) {
+      assert.throws(() => installer.stagedSetup(odd), /the setup script is expected to name pak\.js once/, odd);
+    }
   });
 
   test('a Node.js goes inside only with the licence of its own version beside it; what is no Node.js does not go inside at all', () => {
@@ -349,7 +358,7 @@ describe('the installer: one file that carries the program to another computer',
     fs.writeFileSync(setupWithNode, made);
     const carried = folder('unpacked');
     assert.equal(spawnSync(setupWithNode, ['/Q', '/C', `/T:${carried}`], { timeout: 120000, windowsHide: true }).status, 0);
-    assert.deepEqual(fs.readdirSync(carried).sort(), ['NODE-LICENSE.txt', 'app.pak', 'node.exe', 'pak.js', 'setup.cmd', 'setup.js']);
+    assert.deepEqual(fs.readdirSync(carried).sort(), ['NODE-LICENSE.txt', 'app.pak', 'node.exe', 'package.json', 'pak.js', 'setup.cmd', 'setup.js']);
     assert.ok(fs.readFileSync(path.join(carried, 'node.exe')).equals(fs.readFileSync(process.execPath)), 'the Node.js that made the installer');
     assert.equal(fs.readFileSync(path.join(carried, 'NODE-LICENSE.txt'), 'utf8'), licence);
 
@@ -387,7 +396,7 @@ describe('the installer: one file that carries the program to another computer',
     assert.equal(run.status, 1);
     assert.match(run.stderr, /^Этот установщик рассчитан на Windows\.\r?\n$/);
     assert.match(run.stdout, /Установка не доведена до конца: что помешало, написано выше\./);
-    assert.deepEqual(fs.readdirSync(unpacked).sort(), ['app.pak', 'pak.js', 'setup.cmd', 'setup.js'], 'nothing was put anywhere');
+    assert.deepEqual(fs.readdirSync(unpacked).sort(), ['app.pak', 'package.json', 'pak.js', 'setup.cmd', 'setup.js'], 'nothing was put anywhere');
   });
 
   test('a computer without a Node.js: said, with where to get one, and nothing is installed', () => {

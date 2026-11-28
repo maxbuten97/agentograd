@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * A profile of Windows for tests of what writes into a person's own folders (the Startup folder,
  * the desktop, the Start menu).
@@ -12,15 +10,15 @@
  * (Kept outside test/: the test runner takes every file of that folder for a test.)
  */
 
-const { before, beforeEach, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const shortcut = require('../keeper/shortcut');
-const { BROWSERS, findBrowser } = require('../keeper/window');
-const { ROOT, snapshot } = require('./programs');
+import { before, beforeEach, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import * as shortcut from '../keeper/shortcut.js';
+import { BROWSERS, findBrowser } from '../keeper/window.js';
+import { ROOT, snapshot } from './programs.js';
 
 const windows = process.platform === 'win32';
 
@@ -210,7 +208,7 @@ function assertNobodysProfileFrom(env) {
   assert.deepEqual(seen, Object.fromEntries(Object.entries(shortcut.PLACES).map(([place, words]) => [place, `у этого пользователя Windows нет ${words}`])), 'the profile a program of the test would work in is not a profile of the tests');
 }
 
-module.exports = {
+export {
   windows, LINK_NAME, PROGRAM_FOLDERS, foldersOf, noFolder, inProfile, assertNobodysProfile, assertNobodysProfileFrom, ownProfile, watchOwnShortcuts,
   computer, noBrowsers, browserSeenFrom,
 };

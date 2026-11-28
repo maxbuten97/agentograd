@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * What the keeper keeps running on this computer: the programs of the project, by name.
  *
@@ -16,11 +14,11 @@
  * listens is said in its file of secrets, or is where a relay listens when nothing is said.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { readSecrets } = require('../server/secrets');
+import fs from 'fs';
+import path from 'path';
+import { readSecrets } from '../server/secrets.js';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 
 /** The file of secrets of the project: the settings of its Telegram side. */
 const SECRETS = '.env';
@@ -73,4 +71,4 @@ function programsFor(names, { root = ROOT, node = process.execPath } = {}) {
   });
 }
 
-module.exports = { ROOT, SECRETS, PROGRAMS, programsFor, environmentOf, leftOut, UnknownProgram };
+export { ROOT, SECRETS, PROGRAMS, programsFor, environmentOf, leftOut, UnknownProgram };

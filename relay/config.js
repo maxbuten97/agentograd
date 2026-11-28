@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Settings of the relay, from the command line and the environment.
  *
@@ -13,7 +11,7 @@
  *   --dev                    no Telegram at all: a fixed test token, no bot, loopback only
  */
 
-const path = require('path');
+import path from 'path';
 
 /** The token used in --dev mode. Known to everybody: it must never guard real data. */
 const DEV_TOKEN = '1:agentograd-development-token';
@@ -57,7 +55,7 @@ function readConfig(argv, env) {
     miniAppReady: publicUrl.startsWith('https://'),
     botEnabled: !dev,
     // test people of --dev mode never mix with real ones
-    dataDir: path.resolve(env.AGENTOGRAD_DATA_DIR || path.join(__dirname, '..', 'data', dev ? 'dev' : 'relay')),
+    dataDir: path.resolve(env.AGENTOGRAD_DATA_DIR || path.join(import.meta.dirname, '..', 'data', dev ? 'dev' : 'relay')),
     allowUsers: allow.length ? new Set(allow) : null,
     maxUsers: positive(env.AGENTOGRAD_MAX_USERS, 500),
 
@@ -75,4 +73,4 @@ function readConfig(argv, env) {
   };
 }
 
-module.exports = { readConfig, ConfigError, isBotToken };
+export { readConfig, ConfigError, isBotToken };

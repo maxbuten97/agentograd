@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The questions agents put to their people through the bot. An agent asks with variants to choose
  * from (and several things at once, sometimes); its computer holds the question for Telegram
@@ -14,7 +12,7 @@
  * it announced as well, and announces the questions that still wait again.
  */
 
-const crypto = require('crypto');
+import crypto from 'crypto';
 
 /** A question nobody has answered for this long is not waited for any more (its asker holds it no longer: server/asker.js). */
 const KEEP_MS = 24 * 3600e3;
@@ -151,4 +149,4 @@ function own(ask, item, text) {
 /** Whether every part of the question has its answer. */
 const complete = ask => ask.answers.every(answer => answer !== null);
 
-module.exports = { createAsks, choose, toggle, settle, own, complete, OWN_MAX };
+export { createAsks, choose, toggle, settle, own, complete, OWN_MAX };

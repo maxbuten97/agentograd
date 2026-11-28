@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The switchboard of the relay: the latest report of every person's computers, and who is
  * watching. Everything is keyed by Telegram user id, and a watcher only ever receives the
@@ -7,9 +5,9 @@
  * Held in memory only.
  */
 
-const { noWork, addWork } = require('../server/day');
+import { noWork, addWork } from '../server/day.js';
 
-/** @import { Fact, DayReport, Weather } from '../types/facts' */
+/** @import { Fact, DayReport, Weather } from '../types/facts.js' */
 
 /**
  * What is kept of one computer of a person: its latest report.
@@ -241,4 +239,4 @@ class Hub {
   }
 }
 
-module.exports = { Hub };
+export { Hub };

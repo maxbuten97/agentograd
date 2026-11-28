@@ -1,5 +1,3 @@
-'use strict';
-
 // Setting a computer up from the «Подключение» window of the town:
 //   server/secrets.js    the file of secrets of the project (.env), read and written
 //   keeper/programs.js   which environment a program of the keeper's finds itself in
@@ -13,20 +11,20 @@
 // itself, which holds the pipe a keeper is asked over. Nothing leaves this computer, and neither the
 // settings nor the secrets of whoever runs the tests are touched: that is checked at the end.
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const http = require('node:http');
-const os = require('node:os');
-const path = require('node:path');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 
-const { readSecrets, writeSecret } = require('../server/secrets');
-const { PROGRAMS, programsFor, environmentOf, leftOut } = require('../keeper/programs');
-const { listen } = require('../keeper/control');
-const { localAuthorization } = require('../relay/local');
-const { pack, unpack } = require('../keeper/pak');
-const { GEOCODING, FORECAST } = require('../testkit/weather');
-const { ROOT, SETTINGS_NAME, REAL_SETTINGS, pause, freePort, environment, start, snapshot, removeFolder, botRelay } = require('../testkit/programs');
+import { readSecrets, writeSecret } from '../server/secrets.js';
+import { PROGRAMS, programsFor, environmentOf, leftOut } from '../keeper/programs.js';
+import { listen } from '../keeper/control.js';
+import { localAuthorization } from '../relay/local.js';
+import { pack, unpack } from '../keeper/pak.js';
+import { GEOCODING, FORECAST } from '../testkit/weather.js';
+import { ROOT, SETTINGS_NAME, REAL_SETTINGS, pause, freePort, environment, start, snapshot, removeFolder, botRelay } from '../testkit/programs.js';
 
 let sandbox;
 let folders = 0;

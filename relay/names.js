@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * What the bot calls a person's agents. One owner, so that a message about an agent, the button that
  * chooses it, the line of /status about it and the word on what became of a letter to it all say the
@@ -38,7 +36,7 @@ function beginningsOf(ids) {
   return new Map(ids.map(id => [id, id.slice(0, length)]));
 }
 
-/** @import { Fact } from '../types/facts' */
+/** @import { Fact } from '../types/facts.js' */
 
 /**
  * @param {Fact[]} agents the fact sheets of one person: all of them, so that a name is the same
@@ -88,4 +86,4 @@ function namesOf(agents) {
   };
 }
 
-module.exports = { namesOf };
+export { namesOf };

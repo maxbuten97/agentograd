@@ -1,11 +1,9 @@
-'use strict';
-
 // The two machines the town is shown on: their colours (gfx/palette.js), how they finish flat art
 // (gfx/finish.js) and what they say they can do (gfx/machines.js). All pure: no browser needed.
 
-const { test, before } = require('node:test');
-const assert = require('node:assert/strict');
-const { pageModule } = require('../testkit/modules');
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { pageModule } from '../testkit/modules.js';
 
 let palette;
 let finish;

@@ -1,11 +1,9 @@
-'use strict';
-
 /**
  * Byte-level JSONL reading for transcripts that can be hundreds of megabytes:
  * read only the tail on first sight, then only what was appended.
  */
 
-const fs = require('fs');
+import fs from 'fs';
 
 /**
  * An entry of a transcript: one line of it, parsed. Another program writes it (Claude Code), and what
@@ -215,4 +213,4 @@ function readForward(file, offset, size, each) {
   }
 }
 
-module.exports = { readTail, readAppended, readForward, offsetAtTime };
+export { readTail, readAppended, readForward, offsetAtTime };

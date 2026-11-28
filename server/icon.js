@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The emblem of Агентоград, and the files it is handed out in: a PNG of the size asked for (the page's
  * icon, the icon of its window) and an ICO that holds several sizes (the shortcut on the desktop).
@@ -9,7 +7,7 @@
  * The files are written here as well, byte by byte: the project brings no library to do it.
  */
 
-const zlib = require('zlib');
+import zlib from 'zlib';
 
 /** The side of the drawing, in its own pixels. */
 const GRID = 16;
@@ -210,4 +208,4 @@ function fileAt(pathname) {
   return file;
 }
 
-module.exports = { GRID, ICO_SIZES, PNG_SIZES, drawable, rgba, png, ico, fileAt };
+export { GRID, ICO_SIZES, PNG_SIZES, drawable, rgba, png, ico, fileAt };

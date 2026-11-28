@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Where this computer is, as far as its internet address tells.
  *
@@ -14,8 +12,8 @@
  * all the year round. (See server/zone.js for why the name of the zone alone will not do.)
  */
 
-const { cutAt } = require('./text');
-const { sameZone, zonesOf, sameClock } = require('./zone');
+import { cutAt } from './text.js';
+import { sameZone, zonesOf, sameClock } from './zone.js';
 
 const ADDRESS_SOURCE = 'ipwho.is';
 /** (only what is read below is asked for: the answer does not even repeat the address) */
@@ -56,4 +54,4 @@ function whereabouts(body, zone, now = Date.now()) {
   return { place: { name, latitude: Math.round(latitude * 100) / 100, longitude: Math.round(longitude * 100) / 100 } };
 }
 
-module.exports = { whereabouts, ADDRESS_URL, ADDRESS_SOURCE };
+export { whereabouts, ADDRESS_URL, ADDRESS_SOURCE };

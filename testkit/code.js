@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * A rough reading of JavaScript sources, for tests that check the sources themselves: the code of a
  * file with everything that is not code left out, and the names a file requires or imports at its
@@ -124,4 +122,4 @@ function unusedNames(source) {
   return names.filter(name => uses(name) <= 1);
 }
 
-module.exports = { codeOf, unusedNames };
+export { codeOf, unusedNames };

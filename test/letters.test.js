@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Letters to the agents, on the computer the agents are on: what a letter looks like to its agent
  * (server/letterText.js), the letterbox (server/letterbox.js), the waiter Claude Code starts in every
@@ -12,27 +10,27 @@
  * file is in a folder of the test's own.
  */
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn, spawnSync } = require('node:child_process');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 
-const { write, letterOf, withoutQuote, QUOTE_HEAD, SWITCH, RULE_TITLE } = require('../server/letterText');
-const { grant, withdraw, granted, ruleText } = require('../server/lettersRule');
-const { letterboxAt, HANDING_MS, LETTER_MAX_AGE_MS } = require('../server/letterbox');
-const { wait, QUIET, HAND_OVER, WAIT_MS, HOSTS } = require('../server/waiter');
-const { install, remove, installed, hookFor, gitBash, HooksError, WAIT, EVENTS } = require('../server/claudeHooks');
-const { buildCollector } = require('../relay/bundle');
-const { placeOf, setLetters, setOwnWord, lettersNow } = require('../server/letters');
-const { createState, applyEntry, toFact } = require('../server/sessionState');
-const { redactFacts, LEVELS } = require('../server/redact');
-const { digestOf } = require('../server/digest');
-const { createMailroom } = require('../server/mailroom');
-const { createPost } = require('../relay/post');
-const { ROOT, environment, removeFolder, pause } = require('../testkit/programs');
-const { NOON, prompt, handed, request, says, call, result, compacted } = require('../testkit/transcript');
+import { write, letterOf, withoutQuote, QUOTE_HEAD, SWITCH, RULE_TITLE } from '../server/letterText.js';
+import { grant, withdraw, granted, ruleText } from '../server/lettersRule.js';
+import { letterboxAt, HANDING_MS, LETTER_MAX_AGE_MS } from '../server/letterbox.js';
+import { wait, QUIET, HAND_OVER, WAIT_MS, HOSTS } from '../server/waiter.js';
+import { install, remove, installed, hookFor, gitBash, HooksError, WAIT, EVENTS } from '../server/claudeHooks.js';
+import { buildCollector } from '../relay/bundle.js';
+import { placeOf, setLetters, setOwnWord, lettersNow } from '../server/letters.js';
+import { createState, applyEntry, toFact } from '../server/sessionState.js';
+import { redactFacts, LEVELS } from '../server/redact.js';
+import { digestOf } from '../server/digest.js';
+import { createMailroom } from '../server/mailroom.js';
+import { createPost } from '../relay/post.js';
+import { ROOT, environment, removeFolder, pause } from '../testkit/programs.js';
+import { NOON, prompt, handed, request, says, call, result, compacted } from '../testkit/transcript.js';
 
 const SESSION = '0a1b2c3d-1111-4222-8333-444455556666';
 const OTHER = 'ffffffff-1111-4222-8333-444455556666';

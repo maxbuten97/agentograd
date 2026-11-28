@@ -1,17 +1,15 @@
-'use strict';
-
 /**
  * relay/notifier.js: which changes in a person's town deserve a Telegram message.
  * The notifier is given the real functions of the browser side, as the relay will do.
  */
 
-const { describe, test, before } = require('node:test');
-const assert = require('node:assert/strict');
-const { inWords } = require('../testkit/words');
+import { describe, test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { inWords } from '../testkit/words.js';
 
-const { createNotifier } = require('../relay/notifier');
-const { loadTown } = require('../relay/town');
-const { cleanFacts } = require('../relay/sanitize');
+import { createNotifier } from '../relay/notifier.js';
+import { loadTown } from '../relay/town.js';
+import { cleanFacts } from '../relay/sanitize.js';
 
 const T0 = 1800000000000;
 const SEC = 1000;

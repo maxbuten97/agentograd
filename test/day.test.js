@@ -1,27 +1,25 @@
-'use strict';
-
 // The score of a turn and the totals of a day: counted from the transcript (server/sessionState.js),
 // read from where the day begins (server/jsonl.js, server/watcher.js), checked on arrival
 // (relay/sanitize.js, relay/hub.js) and summed up for showing (public/js/sim/daybook.js).
 
-const { test, before } = require('node:test');
-const assert = require('node:assert/strict');
-const { inWords } = require('../testkit/words');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { createState, applyEntry, toFact, toDayFact } = require('../server/sessionState');
-const { readForward, offsetAtTime } = require('../server/jsonl');
-const { SessionWatcher } = require('../server/watcher');
-const serverConfig = require('../server/config');
-const { localDate, startOfDay, noWork, addWork } = require('../server/day');
-const { redactDay } = require('../server/redact');
-const { cleanFacts, cleanDay } = require('../relay/sanitize');
-const { Hub } = require('../relay/hub');
-const { createNotifier } = require('../relay/notifier');
-const { createDayLines } = require('../relay/status');
-const { loadTown } = require('../relay/town');
-const { wire } = require('../testkit/wire');
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { inWords } from '../testkit/words.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createState, applyEntry, toFact, toDayFact } from '../server/sessionState.js';
+import { readForward, offsetAtTime } from '../server/jsonl.js';
+import { SessionWatcher } from '../server/watcher.js';
+import serverConfig from '../server/config.js';
+import { localDate, startOfDay, noWork, addWork } from '../server/day.js';
+import { redactDay } from '../server/redact.js';
+import { cleanFacts, cleanDay } from '../relay/sanitize.js';
+import { Hub } from '../relay/hub.js';
+import { createNotifier } from '../relay/notifier.js';
+import { createDayLines } from '../relay/status.js';
+import { loadTown } from '../relay/town.js';
+import { wire } from '../testkit/wire.js';
 
 /** The town's reading and wording, as the relay loads them. */
 let town;

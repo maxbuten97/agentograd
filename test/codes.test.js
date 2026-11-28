@@ -1,15 +1,13 @@
-'use strict';
-
 /**
  * relay/codes.js: personal codes for collectors, ag1.<user id, base 36>.<generation>.<signature>.
  * A code is the only thing that ties a report to a person, so the checks here are about forgery.
  */
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 
-const { createCodes } = require('../relay/codes');
+import { createCodes } from '../relay/codes.js';
 
 const KEY = crypto.createHash('sha256').update('agentograd: key of the relay under test').digest();
 const OTHER_KEY = crypto.createHash('sha256').update('agentograd: key of some other relay').digest();

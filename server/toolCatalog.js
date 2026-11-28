@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Domain table: what kind of work a Claude Code tool call is, and the short detail
  * (file name, command description, query…) that identifies it. Only this module knows tool names.
@@ -21,9 +19,9 @@
  *   text – free text written by the user or the model: commands, queries, patterns, questions, addresses
  */
 
-const { cutAt } = require('./text');
+import { cutAt } from './text.js';
 
-/** @import { Kind } from '../types/facts' */
+/** @import { Kind } from '../types/facts.js' */
 
 /**
  * The input of a tool call as the transcript has it: what the model called the tool with. A record
@@ -178,4 +176,4 @@ function recapOf(name, input) {
   return typeof input.recap === 'string' && input.recap.trim() ? input.recap : null;
 }
 
-module.exports = { classifyTool, changedFile, recapOf, baseName, clip };
+export { classifyTool, changedFile, recapOf, baseName, clip };

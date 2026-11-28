@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * relay/bundle.js: the collector packed into one file that the relay hands out.
  *
@@ -8,16 +6,17 @@
  * settings of whoever runs the tests; the real ~/.agentograd.json is checked all the same.
  */
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const vm = require('node:vm');
-const { spawnSync } = require('node:child_process');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { isBuiltin } from 'node:module';
+import { spawnSync } from 'node:child_process';
 
-const { buildCollector } = require('../relay/bundle');
-const { ROOT, SETTINGS_NAME, REAL_SETTINGS, environment, snapshot } = require('../testkit/programs');
+import { buildCollector, collectorSources } from '../relay/bundle.js';
+import { ROOT, SETTINGS_NAME, REAL_SETTINGS, environment, snapshot } from '../testkit/programs.js';
 
 const SERVER = 'https://relay.example.test:8443';
 const USAGE_FLAGS = ['--code', '--server', '--detail', '--forget', '--help'];
@@ -47,6 +46,20 @@ const spawnOptions = home => ({ env: environment(home), encoding: 'utf8', timeou
 function runPacked(source, args, home) {
   return spawnSync(process.execPath, ['-', ...args], { ...spawnOptions(home), input: source, cwd: path.join(sandbox, 'elsewhere') });
 }
+
+/** Starts the packed collector as whoever has saved it does: from a file of its own, in a folder that is no project. */
+function runSaved(source, args, home) {
+  const file = path.join(sandbox, 'elsewhere', 'saved-collector.js');
+  fs.writeFileSync(file, source);
+  try {
+    return spawnSync(process.execPath, [file, ...args], { ...spawnOptions(home), cwd: path.join(sandbox, 'elsewhere') });
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+}
+
+/** The modules a packed program holds, by their names, in the order they are held in. */
+const packedNames = packed => [...packed.matchAll(/^"([\w-]+\.js)": \[$/gm)].map(match => match[1]);
 
 /** Starts collector.js of the project. */
 function runOriginal(args, home) {
@@ -86,14 +99,20 @@ describe('buildCollector: the text', () => {
   });
 
   test('holds every module it asks for, so it needs nothing but Node', () => {
-    const packed = buildCollector(SERVER);
-    const defined = new Set([...packed.matchAll(/^"(\.\/[\w-]+)": function \(module, exports, require\) \{$/gm)].map(match => match[1]));
-    const asked = new Set([...packed.matchAll(/\b(?:require|load)\((['"])(\.[^'"]*)\1\)/g)].map(match => match[2]));
-    assert.ok(defined.size >= 5, `modules found in the bundle: ${[...defined].join(', ')}`);
-    assert.ok(asked.has('./collector'));
-    for (const name of asked) assert.ok(defined.has(name), `${name} is required but not packed`);
-    const builtIn = new Set([...packed.matchAll(/\brequire\((['"])([^.'"][^'"]*)\1\)/g)].map(match => match[2]));
-    for (const name of builtIn) assert.ok(require('node:module').isBuiltin(name), `${name} is not part of Node`);
+    const held = packedNames(buildCollector(SERVER));
+    const sources = collectorSources(path.join(ROOT, 'server'));
+    assert.deepEqual(held, [...sources.keys()], 'what is packed is what was found, in that order');
+    assert.ok(held.length >= 5 && held.includes('collector.js'), `modules found in the bundle: ${held.join(', ')}`);
+    let asked = 0;
+    for (const [name, source] of sources) {
+      // (as the project writes them: a statement ends with the name of what it imports; a part that is loaded later is named where it is)
+      for (const [, later, imported] of source.matchAll(/\bimport\('([^']+)'\)|\bfrom '([^']+)';$/gm)) {
+        const what = later || imported;
+        asked++;
+        assert.ok(what.startsWith('.') ? held.includes(what.slice(2)) : isBuiltin(what), `${name} asks for ${what}, which is neither packed nor a part of Node`);
+      }
+    }
+    assert.ok(asked > 50, `only ${asked} imports were found: the search is looking for the wrong thing`);
   });
 
   test('a hostile address cannot change the program', () => {
@@ -197,56 +216,63 @@ describe('buildCollector: the program, started with `node - --help`', () => {
 });
 
 describe('buildCollector: what it is made of', () => {
-  const packedNames = packed => [...packed.matchAll(/^"\.\/([\w-]+)": function \(module, exports, require\) \{$/gm)].map(match => match[1]);
   let folders = 0;
 
-  /** A folder of modules of the test's own: name -> source. */
+  /** A folder of modules of the test's own: name of the file -> source. */
   function modules(files) {
     const dir = path.join(sandbox, `modules-${++folders}`);
     fs.mkdirSync(dir);
-    for (const [name, source] of Object.entries(files)) fs.writeFileSync(path.join(dir, `${name}.js`), source);
+    for (const [name, source] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), source);
     return dir;
   }
 
   test('nobody keeps a list: whatever the entry reaches is packed, and nothing else of its folder', () => {
     const dir = modules({
-      program: "exports.run = (args, options) => { console.log(require('./first').name, require('node:path').sep.length, JSON.stringify(args), options.defaultServer); };",
-      first: 'const second = require("./second");\nconst os = require(\'os\');\nexports.name = `first+${second.name}+${typeof os.homedir}`;',
-      second: "exports.name = require( './third' ).name + '!';",
-      third: "exports.name = 'third';",
-      unused: "throw new Error('a module nobody asked for was loaded');",
+      'program.js': "import { name } from './first.js';\nimport path from 'node:path';\nexport function run(args, options) {\n  console.log(name, path.sep.length, JSON.stringify(args), options.defaultServer, import.meta.url);\n}\n",
+      'first.js': 'import {\n  name as second,\n} from "./second.js";\nimport os from \'os\';\nexport const name = `first+${second}+${typeof os.homedir}`;\n',
+      // (a part that is asked for where it is needed, and not at the top)
+      'second.js': "const third = await import( './third.js' );\nexport const name = third.name + '!';\n",
+      'third.js': "export const name = 'third';\n",
+      'unused.js': "throw new Error('a module nobody asked for was loaded');\n",
     });
     const packed = buildCollector(SERVER, { dir });
-    assert.deepEqual(packedNames(packed), ['program', 'first', 'second', 'third']);
-    const result = runPacked(packed, ['--flag', 'значение'], freshHome());
-    assert.equal(result.status, 0, describeRun(result));
-    assert.equal(result.stdout.trim(), `first+third!+function 1 ["--flag","значение"] ${SERVER}`);
+    assert.deepEqual(packedNames(packed), ['program.js', 'first.js', 'second.js', 'third.js']);
+    for (const run of [runPacked(packed, ['--flag', 'значение'], freshHome()), runSaved(packed, ['--flag', 'значение'], freshHome())]) {
+      assert.equal(run.status, 0, describeRun(run));
+      assert.equal(run.stderr, '', 'nothing is said beside what the program says: no warning of Node either');
+      assert.equal(run.stdout.trim(), `first+third!+function 1 ["--flag","значение"] ${SERVER} agentograd-collector:///program.js`, 'the modules are loaded from the program itself, as modules');
+    }
   });
 
   test('the collector of the project: every module of server/ it reaches, each once, and none it has no use for', () => {
     const names = packedNames(buildCollector(SERVER));
-    assert.equal(names[0], 'program');
+    assert.equal(names[0], 'program.js');
     assert.equal(new Set(names).size, names.length, names.join(' '));
     for (const name of ['collector', 'watcher', 'sessionState', 'turnBook', 'turnReport', 'limit', 'digest', 'redact', 'weather', 'zone', 'settings', 'args',
-      // (what lets the agents of the computer take letters: the collector's part of it, and the waiter Claude Code starts)
-      'waiter', 'letterbox', 'letterText', 'mailroom', 'letters', 'claudeHooks', 'files']) {
-      assert.ok(names.includes(name), `${name} is not packed: ${names.join(' ')}`);
+      // (what lets the agents of the computer take letters and be asked: the collector's part of it, and what Claude Code starts)
+      'waiter', 'asker', 'letterbox', 'letterText', 'mailroom', 'letters', 'claudeHooks', 'files']) {
+      assert.ok(names.includes(`${name}.js`), `${name} is not packed: ${names.join(' ')}`);
     }
-    for (const name of names) assert.ok(fs.existsSync(path.join(ROOT, 'server', `${name}.js`)), `${name} is no module of server/`);
-    assert.ok(!names.includes('static'), 'what only the local server uses is not handed out');
+    for (const name of names) assert.ok(fs.existsSync(path.join(ROOT, 'server', name)), `${name} is no module of server/`);
+    assert.ok(!names.includes('static.js'), 'what only the local server uses is not handed out');
   });
 
   test('a module that asks for what the packed program could not load is refused when the relay starts, by name', () => {
-    const entry = asked => modules({ program: "exports.run = () => require('./part');", part: `module.exports = require(${JSON.stringify(asked)});` });
-    for (const asked of ['../relay/config', './deeper/part', './part.js', 'left-pad', '@scope/package', '/etc/passwd']) {
+    const entry = asked => modules({ 'program.js': "export const run = () => import('./part.js');\n", 'part.js': `export * from ${JSON.stringify(asked)};\n` });
+    for (const asked of ['../relay/config.js', './deeper/part.js', './part', 'left-pad', '@scope/package', '/etc/passwd']) {
       assert.throws(() => buildCollector(SERVER, { dir: entry(asked) }), error => {
         assert.ok(error.message.includes('part.js asks for') && error.message.includes(`"${asked}"`), error.message);
         return true;
       }, asked);
     }
-    assert.throws(() => buildCollector(SERVER, { dir: entry('./missing') }), /part\.js asks for \.\/missing, and there is no missing\.js beside it/);
-    assert.throws(() => buildCollector(SERVER, { dir: modules({ other: '' }) }), /asks for \.\/program/);
+    assert.throws(() => buildCollector(SERVER, { dir: entry('./missing.js') }), /part\.js asks for \.\/missing\.js, and there is no missing\.js beside it/);
+    assert.throws(() => buildCollector(SERVER, { dir: modules({ 'other.js': '' }) }), /the relay asks for \.\/program\.js/);
+    // what is named only when the program runs cannot be found beforehand: said, and not left to fail on somebody's computer
+    assert.throws(() => buildCollector(SERVER, { dir: modules({ 'program.js': "export const run = name => import(name);\n" }) }), /program\.js asks for a module it names only when it runs: import\(name\)/);
     // what Node itself has is fine, by either name
     for (const builtIn of ['fs', 'node:fs', 'node:child_process', 'path']) assert.doesNotThrow(() => buildCollector(SERVER, { dir: entry(builtIn) }), builtIn);
+    // and a comment asks for nothing, whatever it mentions
+    const commented = modules({ 'program.js': "/**\n * (see import('../relay/config.js') and import(name))\n */\n// import('left-pad')\nexport const run = () => {};\n" });
+    assert.deepEqual(packedNames(buildCollector(SERVER, { dir: commented })), ['program.js']);
   });
 });

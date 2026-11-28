@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Whether files of the project have changed in nothing but their comments since a commit: the check
  * of the first stage of the move to TypeScript, in which types are written and corrected in comments
@@ -14,17 +12,19 @@
  * Ends with code 1 when the code of some file has changed, and says of each where it first differs.
  */
 
-const { execFileSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
+import { execFileSync } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import { createRequire } from 'module';
 
 const [compiler, since = 'main'] = process.argv.slice(2);
 if (!compiler) {
   console.error('usage: node testkit/sameCode.js <path to typescript.js of a classic TypeScript (5 or 6)> [<commit>]');
   process.exit(2);
 }
-const ts = require(path.resolve(compiler));
-const root = path.join(__dirname, '..');
+// (the compiler is a CommonJS program, named by where it lies on this computer)
+const ts = createRequire(import.meta.url)(path.resolve(compiler));
+const root = path.join(import.meta.dirname, '..');
 const git = (...args) => execFileSync('git', ['-c', 'core.quotepath=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });

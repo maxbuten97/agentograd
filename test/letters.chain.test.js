@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Letters to the agents, the whole way: a person answers a message of the bot in Telegram, and the
  * session the message was about is handed what they wrote; what the agent answers comes back to
@@ -18,17 +16,17 @@
  * it is checked against the program itself, by hand: see the notes in server/waiter.js.)
  */
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn, spawnSync } = require('node:child_process');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 
-const { letterOf, QUOTE_HEAD, SWITCH } = require('../server/letterText');
-const { granted } = require('../server/lettersRule');
-const { WAIT, EVENTS, ASK, ASK_EVENT, ASK_TOOL, gitBash } = require('../server/claudeHooks');
-const { ROOT, environment, start, removeFolder, botRelay, pause } = require('../testkit/programs');
+import { letterOf, QUOTE_HEAD, SWITCH } from '../server/letterText.js';
+import { granted } from '../server/lettersRule.js';
+import { WAIT, EVENTS, ASK, ASK_EVENT, ASK_TOOL, gitBash } from '../server/claudeHooks.js';
+import { ROOT, environment, start, removeFolder, botRelay, pause } from '../testkit/programs.js';
 
 const SESSION = '0a1b2c3d-1111-4222-8333-444455556666';
 

@@ -1,13 +1,11 @@
-'use strict';
-
 // The machine being switched on (public/js/ui/boot.js, and how main.js shows it): for a moment its
 // own screen, then the town. The page is the real one, run on a stand-in (testkit/page.js): what is
 // checked is what a person would read on the screen, and when.
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
-const { standInPage } = require('../testkit/page');
-const { pageUrl } = require('../testkit/modules');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { standInPage } from '../testkit/page.js';
+import { pageUrl } from '../testkit/modules.js';
 
 describe('the machine is switched on: for a moment its own screen, then the town', () => {
   const { open, read, Canvas } = standInPage();

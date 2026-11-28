@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * What the bot says to people, on its way to their chats: queued for each chat and sent one by one,
  * in the order it was said, no faster than Telegram allows; tried again while Telegram cannot be
@@ -12,7 +10,7 @@
  * person.
  */
 
-const { logTime } = require('./log');
+import { logTime } from './log.js';
 
 const MAX_NOTIFICATIONS_PER_HOUR = 30;
 /**
@@ -140,4 +138,4 @@ function createOutbox({ deliver, wanted, blocked, pace }) {
   };
 }
 
-module.exports = { createOutbox };
+export { createOutbox };

@@ -2,6 +2,7 @@
   "name": "agentograd",
   "version": "1.1.0",
   "private": true,
+  "type": "module",
   "license": "MIT",
   "description": "Пиксельный городок, в котором видно, чем сейчас заняты ИИ-агенты Claude Code",
   "scripts": {

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * A limit of the Claude account that a turn ran into: which one, and when it will be lifted.
  *
@@ -19,7 +17,7 @@
  *                                                (five of the nine say nothing of when it is lifted)
  */
 
-/** @import { Limit } from '../types/facts' */
+/** @import { Limit } from '../types/facts.js' */
 
 /**
  * `rateLimitType` of the API -> the kind of limit the town speaks of, for the allowances of the whole account.
@@ -71,4 +69,4 @@ function limitOf(entry) {
   return { kind: ofModel ? 'model' : KINDS.get(type) || 'other', resetsAt };
 }
 
-module.exports = { limitOf };
+export { limitOf };

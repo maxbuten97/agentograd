@@ -1,22 +1,20 @@
-'use strict';
-
 // Where the town stands, kept from run to run (server/settings.js, and server/weather.js openWeather
 // which reads and writes it): the programs are really started here, each in a temporary home
 // directory, with the services played by functions loaded into them before they start.
 //
 // The settings of whoever runs the tests are never touched: that is checked at the end.
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 
-const { whereabouts } = require('../server/whereabouts');
-const { ROOT } = require('../testkit/modules');
-const { GEOCODING, BERLIN, FORECAST, REPORT, ADDRESS, POTSDAM, ADDRESS_ABROAD } = require('../testkit/weather');
-const { SETTINGS_NAME, REAL_SETTINGS, NOT_REDIRECTED, snapshot, environment } = require('../testkit/programs');
+import { whereabouts } from '../server/whereabouts.js';
+import { ROOT } from '../testkit/modules.js';
+import { GEOCODING, BERLIN, FORECAST, REPORT, ADDRESS, POTSDAM, ADDRESS_ABROAD } from '../testkit/weather.js';
+import { SETTINGS_NAME, REAL_SETTINGS, NOT_REDIRECTED, snapshot, environment } from '../testkit/programs.js';
 
 // ---------------------------------------------------------------------------------------------
 // The settings file and the programs that use it, in a home directory of their own
@@ -93,7 +91,6 @@ describe('the settings file and the programs that keep the city in it', () => {
       out.done = true;
       print();
     `;
-    const { spawn } = require('node:child_process');
     const run = field => new Promise(resolve => {
       const child = spawn(process.execPath, ['-e', writer(field), home], { env: environment(home), cwd: ROOT, windowsHide: true });
       let stdout = '';

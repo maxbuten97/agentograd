@@ -1,5 +1,3 @@
-'use strict';
-
 // The name of the town's city on its way to the page, through the real programs: the local server
 // (server.js) tells it to its own page, and a relay (relay.js) passes on what a collector sent.
 //
@@ -7,14 +5,14 @@
 // server before it starts; the server runs in a home directory of its own; the relay runs in its
 // --dev mode (no Telegram, loopback only) with a data directory of its own.
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const { ROOT, SETTINGS_NAME, REAL_SETTINGS, NOT_REDIRECTED, pause, freePort, environment, start, getJson, snapshot, devRelay } = require('../testkit/programs');
-const { BERLIN, FORECAST, REPORT } = require('../testkit/weather');
+import { ROOT, SETTINGS_NAME, REAL_SETTINGS, NOT_REDIRECTED, pause, freePort, environment, start, getJson, snapshot, devRelay } from '../testkit/programs.js';
+import { BERLIN, FORECAST, REPORT } from '../testkit/weather.js';
 
 describe('the name of the city from the computer to the page', () => {
   let sandbox;

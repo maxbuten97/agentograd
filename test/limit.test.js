@@ -1,5 +1,3 @@
-'use strict';
-
 // A limit of the Claude account, from the transcript to the town and to the bot:
 //   server/limit.js              which limit an entry of the transcript tells of
 //   server/sessionState.js       which turn it broke off (`limit` of the fact sheet)
@@ -13,25 +11,25 @@
 //
 // Nothing leaves this computer here: the page is a stand-in, the relay runs in its --dev mode.
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const { inWords } = require('../testkit/words');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { inWords } from '../testkit/words.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const { limitOf } = require('../server/limit');
-const { createState, applyEntry, toFact } = require('../server/sessionState');
-const { redactFacts, LEVELS } = require('../server/redact');
-const { cleanFacts } = require('../relay/sanitize');
-const { createNotifier } = require('../relay/notifier');
-const { createStatusLine } = require('../relay/status');
-const { loadTown } = require('../relay/town');
-const { pageModule } = require('../testkit/modules');
-const { standInPage, START } = require('../testkit/page');
-const { devRelay, botRelay } = require('../testkit/programs');
-const { NOON, SHOP, MODEL, prompt, request, lineOf, call, says, result, compacted, LIMIT_REFUSALS, OTHER_REFUSALS } = require('../testkit/transcript');
-const { wire } = require('../testkit/wire');
+import { limitOf } from '../server/limit.js';
+import { createState, applyEntry, toFact } from '../server/sessionState.js';
+import { redactFacts, LEVELS } from '../server/redact.js';
+import { cleanFacts } from '../relay/sanitize.js';
+import { createNotifier } from '../relay/notifier.js';
+import { createStatusLine } from '../relay/status.js';
+import { loadTown } from '../relay/town.js';
+import { pageModule } from '../testkit/modules.js';
+import { standInPage, START } from '../testkit/page.js';
+import { devRelay, botRelay } from '../testkit/programs.js';
+import { NOON, SHOP, MODEL, prompt, request, lineOf, call, says, result, compacted, LIMIT_REFUSALS, OTHER_REFUSALS } from '../testkit/transcript.js';
+import { wire } from '../testkit/wire.js';
 
 const SEC = 1000;
 const MIN = 60 * SEC;

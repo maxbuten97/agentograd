@@ -1,10 +1,8 @@
-'use strict';
-
 // relay/tunnel.js: reading the temporary public address out of what the tunnel service prints.
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const { addressIn, sshArguments } = require('../relay/tunnel');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { addressIn, sshArguments } from '../relay/tunnel.js';
 
 test('the line that announces a tunnel gives its https address', () => {
   assert.equal(

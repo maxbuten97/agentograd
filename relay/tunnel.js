@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * A temporary public https address through localhost.run: what to start, and how to read the
  * address out of what the service prints. Used by tunnel.js in the project folder.
@@ -49,4 +47,4 @@ function sshArguments({ port, knownHostsFile }) {
   return [...Object.entries(options).flatMap(([name, value]) => ['-o', `${name}=${value}`]), '-R', `80:127.0.0.1:${port}`, SERVICE];
 }
 
-module.exports = { addressIn, sshArguments };
+export { addressIn, sshArguments };

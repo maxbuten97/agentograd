@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The book of a session's work: what the turn that runs (or ran last) has done, and what the
  * session has done on the latest calendar day it worked on — calls issued, calls that failed, files
@@ -15,8 +13,8 @@
  *   - counting moves on to a new day when the entries do, and never back.
  */
 
-const { staleTurnMs } = require('./config');
-const { localDate, startOfDay } = require('./day');
+import config from './config.js';
+import { localDate, startOfDay } from './day.js';
 
 /** What has been done over some stretch of work: calls issued, calls that failed, files changed. */
 const newTally = () => ({ calls: 0, failed: 0, files: new Set() });
@@ -57,7 +55,7 @@ function accrue(book, at) {
   // (a turn that began yesterday works today from midnight)
   if (day) {
     const worked = at - Math.max(book.workFrom, day.from);
-    if (worked <= staleTurnMs) day.workMs += worked;
+    if (worked <= config.staleTurnMs) day.workMs += worked;
   }
   book.workFrom = at;
 }
@@ -158,6 +156,9 @@ function putBack(book, was) {
 
 const publicTally = tally => ({ calls: tally.calls, failed: tally.failed, files: tally.files.size });
 
+/** What the last turn has done, in counts. */
+const turnOf = book => publicTally(book.turn);
+
 /**
  * @returns {{date: string, turns: number, workMs: number, calls: number, failed: number, files: number,
  *            kinds: Record<string, number>}|null} the work of the latest day, null when nothing was counted
@@ -168,7 +169,7 @@ function dayOf(book) {
   return { date: day.date, turns: day.turns, workMs: day.workMs, ...publicTally(day), kinds: { ...day.kinds } };
 }
 
-module.exports = {
+export {
   createBook, accrue, turnBegins, requestStarts, turnWorks, callIssued, resultCame, turnEnds, kept, putBack,
-  turnOf: book => publicTally(book.turn), dayOf,
+  turnOf, dayOf,
 };

@@ -1,14 +1,12 @@
-'use strict';
-
 /**
  * What the weather service says, read: the place out of an answer of its geocoder, the weather out
  * of an answer of its forecast, and the addresses both are asked at. Open-Meteo (open-meteo.com:
  * free, no key, no account). Pure: nothing is asked from here; server/weather.js does the asking.
  */
 
-const { sameZone } = require('./zone');
+import { sameZone } from './zone.js';
 
-/** @import { Weather } from '../types/facts' */
+/** @import { Weather } from '../types/facts.js' */
 
 const SOURCE = 'open-meteo.com';
 const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -204,4 +202,4 @@ function readWeather(body, place) {
   };
 }
 
-module.exports = { SOURCE, readWeather, placeIn, skyOf, cityOf, samePlace, usablePlace, forecastUrl, geocodingUrl };
+export { SOURCE, readWeather, placeIn, skyOf, cityOf, samePlace, usablePlace, forecastUrl, geocodingUrl };

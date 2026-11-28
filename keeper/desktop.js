@@ -1,12 +1,10 @@
-'use strict';
-
 /**
  * The town as a program of the computer: a shortcut «Агентоград» on the desktop and one in the Start
  * menu, each with the town's emblem. Opening one shows the town in a window of its own, and starts
  * it first when it is not running (`node keeper.js open`). (How a shortcut is made: keeper/shortcut.js.)
  */
 
-const shortcut = require('./shortcut');
+import * as shortcut from './shortcut.js';
 
 /** Where the shortcuts are put, and what each place is called to a person. */
 const PLACES = { DesktopDirectory: 'на рабочем столе', Programs: 'в меню «Пуск»' };
@@ -42,4 +40,4 @@ const read = () => Object.keys(PLACES).flatMap(/** @param {keyof typeof PLACES} 
   return found ? [{ place: PLACES[place], ...found }] : [];
 });
 
-module.exports = { shortcutFor, enable, disable, read, LINK_NAME };
+export { shortcutFor, enable, disable, read, LINK_NAME };

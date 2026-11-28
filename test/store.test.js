@@ -1,17 +1,15 @@
-'use strict';
-
 /**
  * relay/store.js: what the relay remembers between restarts.
  * Every test works in its own temporary directory, removed afterwards.
  */
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const { Store } = require('../relay/store');
+import { Store } from '../relay/store.js';
 
 /**
  * A fresh directory for one test. Stores opened through `open` are flushed before the directory

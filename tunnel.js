@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-'use strict';
-
 /**
  * Агентоград — the Telegram Mini App from this computer, without a server of your own:
  *
@@ -17,13 +15,13 @@
  * To have it run in the background, and start with Windows, leave it to the keeper (keeper.js).
  */
 
-const { spawn } = require('child_process');
-const path = require('path');
-const readline = require('readline');
-const { readConfig, ConfigError } = require('./relay/config');
-const { addressIn, sshArguments } = require('./relay/tunnel');
-const { logTime } = require('./relay/log');
-const { endWithStarter, STOP } = require('./server/lifeline');
+import { spawn } from 'child_process';
+import path from 'path';
+import readline from 'readline';
+import { readConfig, ConfigError } from './relay/config.js';
+import { addressIn, sshArguments } from './relay/tunnel.js';
+import { logTime } from './relay/log.js';
+import { endWithStarter, STOP } from './server/lifeline.js';
 
 /** Pause before a tunnel that closed, or a relay that stopped by itself, is started again. */
 const RETRY_MS = 5000;
@@ -83,7 +81,7 @@ function main() {
      * (the process of the relay; and, noted on it, that it was asked to stop: see stopRelay)
      * @type {import('child_process').ChildProcess & {askedToStop?: boolean}}
      */
-    const child = spawn(process.execPath, [path.join(__dirname, 'relay.js')], {
+    const child = spawn(process.execPath, [path.join(import.meta.dirname, 'relay.js')], {
       env: { ...process.env, PUBLIC_URL: url },
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
       // (no window of its own: this program may run where there is no console to share)
@@ -143,7 +141,7 @@ function main() {
   function openTunnel() {
     const sshArgs = sshArguments({ port: config.port, knownHostsFile: path.join(config.dataDir, 'tunnel_known_hosts') });
     // ssh runs on a leash (see above); the channel to the leash is what tells it that this program is gone
-    const child = spawn(process.execPath, [__filename, '--leash', ...sshArgs], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
+    const child = spawn(process.execPath, [import.meta.filename, '--leash', ...sshArgs], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
     ssh = child;
 
     /** what this connection has printed: shown when it fails to do its job, as the reason */

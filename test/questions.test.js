@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The questions agents ask their people with variants to choose from, put to them in Telegram as
  * well as in the window of the session, and the first answer taken:
@@ -14,30 +12,30 @@
  * Nothing here touches the settings of Claude Code or the home of whoever runs the tests.
  */
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn, spawnSync } = require('node:child_process');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 
-const { letterboxAt } = require('../server/letterbox');
-const { hold, followerOf, itemsOf, answersTo, decisionOf, HOLD_MS } = require('../server/asker');
-const { install, remove, installed, hookFor, askHookFor, HooksError, WAIT, EVENTS, ASK, ASK_EVENT, ASK_TOOL } = require('../server/claudeHooks');
-const { setLetters, lettersNow } = require('../server/letters');
-const { createMailroom } = require('../server/mailroom');
-const { outgoing } = require('../server/collector');
-const { createPost } = require('../relay/post');
-const { cleanFacts } = require('../relay/sanitize');
-const { createNotifier } = require('../relay/notifier');
-const { loadTown } = require('../relay/town');
-const { createAsks, choose, toggle, settle, own, complete, OWN_MAX } = require('../relay/asks');
-const { createBot } = require('../relay/bot');
-const { Threads } = require('../relay/threads');
-const { Hub } = require('../relay/hub');
-const { Store } = require('../relay/store');
-const { createCodes } = require('../relay/codes');
-const { ROOT, environment, removeFolder, pause } = require('../testkit/programs');
+import { letterboxAt } from '../server/letterbox.js';
+import { hold, followerOf, itemsOf, answersTo, decisionOf, HOLD_MS } from '../server/asker.js';
+import { install, remove, installed, hookFor, askHookFor, HooksError, WAIT, EVENTS, ASK, ASK_EVENT, ASK_TOOL } from '../server/claudeHooks.js';
+import { setLetters, lettersNow } from '../server/letters.js';
+import { createMailroom } from '../server/mailroom.js';
+import { outgoing } from '../server/collector.js';
+import { createPost } from '../relay/post.js';
+import { cleanFacts } from '../relay/sanitize.js';
+import { createNotifier } from '../relay/notifier.js';
+import { loadTown } from '../relay/town.js';
+import { createAsks, choose, toggle, settle, own, complete, OWN_MAX } from '../relay/asks.js';
+import { createBot } from '../relay/bot.js';
+import { Threads } from '../relay/threads.js';
+import { Hub } from '../relay/hub.js';
+import { Store } from '../relay/store.js';
+import { createCodes } from '../relay/codes.js';
+import { ROOT, environment, removeFolder, pause } from '../testkit/programs.js';
 
 const SESSION = '0a1b2c3d-1111-4222-8333-444455556666';
 const OTHER = 'ffffffff-1111-4222-8333-444455556666';

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The Telegram bot of the relay: registers people, hands out the command that connects their
  * computer, answers a few commands and delivers notifications. It receives updates by long polling,
@@ -24,12 +22,12 @@
  * delays a message, and does not lose it.
  */
 
-const { failureReason } = require('../server/fetchFailure');
-const { pairingCommands } = require('./pairing');
-const { createOutbox } = require('./outbox');
-const { namesOf } = require('./names');
-const { createAsks, choose, toggle, settle, own, complete, OWN_MAX } = require('./asks');
-const { logTime, span } = require('./log');
+import { failureReason } from '../server/fetchFailure.js';
+import { pairingCommands } from './pairing.js';
+import { createOutbox } from './outbox.js';
+import { namesOf } from './names.js';
+import { createAsks, choose, toggle, settle, own, complete, OWN_MAX } from './asks.js';
+import { logTime, span } from './log.js';
 
 const POLL_SECONDS = 30;
 /** As much of a text as goes into one message: Telegram takes 4096 characters, counted after its own reading of them. */
@@ -139,14 +137,14 @@ function telegramApi(token) {
 }
 
 /**
- * @import { Store } from './store'
- * @import { Hub } from './hub'
- * @import { Threads } from './threads'
- * @import { createCodes } from './codes'
- * @import { createLocal } from './local'
- * @import { createPost } from './post'
- * @import { createStatusLine, createDayLines } from './status'
- * @import { Ask } from './asks'
+ * @import { Store } from './store.js'
+ * @import { Hub } from './hub.js'
+ * @import { Threads } from './threads.js'
+ * @import { createCodes } from './codes.js'
+ * @import { createLocal } from './local.js'
+ * @import { createPost } from './post.js'
+ * @import { createStatusLine, createDayLines } from './status.js'
+ * @import { Ask } from './asks.js'
  */
 
 /**
@@ -363,7 +361,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   /**
    * A part of a question as a message: who asks, what, and what each variant means. Where it would
    * not go into one message, the meanings are left out: the buttons name the variants all the same.
-   * @param {import('./asks').Ask} ask
+   * @param {import('./asks.js').Ask} ask
    * @param {number} item which of the things asked
    */
   function askHtml(ask, item) {
@@ -806,4 +804,4 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   };
 }
 
-module.exports = { createBot, telegramApi, partsOf };
+export { createBot, telegramApi, partsOf };

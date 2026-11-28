@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * What this computer remembers between runs: one JSON file in the home directory, shared by the
  * local server and the collector. Each of them writes its own fields and leaves the others alone.
@@ -12,10 +10,10 @@
  * is replaced whole (written beside it, then renamed over it): it is never half written.
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { BUSY, pause, whileBusy, replaceFile } = require('./files');
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { BUSY, pause, whileBusy, replaceFile } from './files.js';
 
 const SETTINGS_FILE = path.join(os.homedir(), '.agentograd.json');
 const LOCK_FILE = `${SETTINGS_FILE}.lock`;
@@ -92,4 +90,4 @@ function forgetSettings() {
   underLock(() => whileBusy(() => fs.rmSync(SETTINGS_FILE, { force: true })));
 }
 
-module.exports = { SETTINGS_FILE, SettingsError, readSettings, saveSettings, forgetSettings };
+export { SETTINGS_FILE, SettingsError, readSettings, saveSettings, forgetSettings };

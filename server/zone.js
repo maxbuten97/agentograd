@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Time zones as a hint of where a computer is: every computer has one, and it says no more than
  * its clock already does. "Asia/Tomsk" names a city, and bounds the part of the world the computer
@@ -110,4 +108,4 @@ function cityOfZone(zone) {
   return RENAMED.get(city) || city;
 }
 
-module.exports = { systemZone, zoneName, sameZone, zonesOf, offsetOf, sameClock, cityOfZone };
+export { systemZone, zoneName, sameZone, zonesOf, offsetOf, sameClock, cityOfZone };

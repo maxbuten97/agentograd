@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Decides which changes in a person's town deserve a Telegram message:
  *   - an agent needs the person (asked a question, waits for approval),
@@ -27,7 +25,7 @@
  * Neither is the naming of the agents: relay/names.js.
  */
 
-const { namesOf } = require('./names');
+import { namesOf } from './names.js';
 
 /**
  * The relay moves the moments of every report onto its own clock, each time by the delay that report
@@ -54,14 +52,14 @@ const ASK_GRACE_MS = 4000;
 const LIMIT_WORDS = { hours: 'пятичасовой лимит', week: 'недельный лимит', other: 'лимит' };
 
 /**
- * @import { Fact, Weather } from '../types/facts'
- * @import { Town, Presence, LimitNow } from '../types/town'
+ * @import { Fact, Weather } from '../types/facts.js'
+ * @import { Town, Presence, LimitNow } from '../types/town.js'
  */
 
 /**
  * A piece of news (see the top of the file): something to say about an agent or of the whole town,
  * or the word that a question put to the person is over.
- * @typedef {{text: string, agent: string|null, reply: boolean, direct: boolean, ask?: import('../types/facts').Question & {name: string}}} Said
+ * @typedef {{text: string, agent: string|null, reply: boolean, direct: boolean, ask?: import('../types/facts.js').Question & {name: string}}} Said
  * @typedef {{agent: string, askOver: string}} AskOver
  * @typedef {Said | AskOver} News
  */
@@ -364,4 +362,4 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
   return { review, due, forget: userId => memory.delete(userId) };
 }
 
-module.exports = { createNotifier };
+export { createNotifier };

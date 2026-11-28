@@ -1,15 +1,13 @@
-'use strict';
-
 /**
  * What the bot calls a person's agents (relay/names.js): by their project, and where several
  * sessions are in projects of one name, so that a person can tell which of their windows a message
  * is about.
  */
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { namesOf } = require('../relay/names');
+import { namesOf } from '../relay/names.js';
 
 const CATALOG = '59799a45-1111-4222-8333-444455556666';
 const HANDOVER = '6d55d857-1111-4222-8333-444455556666';

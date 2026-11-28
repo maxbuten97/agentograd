@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Агентоград — local server.
  *   GET /             the pixel town (static files from ./public)
@@ -16,18 +14,18 @@
  * (see server/weather.js). On this computer it speaks to the keeper and to the relay, when there are such.
  */
 
-const http = require('http');
-const path = require('path');
-const config = require('./server/config');
-const { SessionWatcher } = require('./server/watcher');
-const { createStaticHandler, send, MIME } = require('./server/static');
-const { UsageError, readFlags, CITY_FLAGS, cityAsked, CITY_HELP } = require('./server/args');
-const { SettingsError } = require('./server/settings');
-const { openWeather } = require('./server/weather');
-const { cityOf } = require('./server/forecast');
-const { endWithStarter } = require('./server/lifeline');
-const { createSetup } = require('./server/setup');
-const icon = require('./server/icon');
+import http from 'http';
+import path from 'path';
+import config from './server/config.js';
+import { SessionWatcher } from './server/watcher.js';
+import { createStaticHandler, send, MIME } from './server/static.js';
+import { UsageError, readFlags, CITY_FLAGS, cityAsked, CITY_HELP } from './server/args.js';
+import { SettingsError } from './server/settings.js';
+import { openWeather } from './server/weather.js';
+import { cityOf } from './server/forecast.js';
+import { endWithStarter } from './server/lifeline.js';
+import { createSetup } from './server/setup.js';
+import * as icon from './server/icon.js';
 
 const HELP = `Агентоград: городок, в котором видно, чем заняты агенты Claude Code на этом компьютере.
 
@@ -71,7 +69,7 @@ function main(argv) {
     return;
   }
 
-  const serveStatic = createStaticHandler(path.join(__dirname, 'public'), { headers: PAGE_HEADERS });
+  const serveStatic = createStaticHandler(path.join(import.meta.dirname, 'public'), { headers: PAGE_HEADERS });
   const watcher = new SessionWatcher(config);
   const streams = new Set();
   let lastDiscovery = 0;

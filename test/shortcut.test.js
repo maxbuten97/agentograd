@@ -1,5 +1,3 @@
-'use strict';
-
 // The town as a program of the computer:
 //   keeper/shortcut.js    a shortcut in one of the person's own folders: made, read, removed
 //   keeper/autostart.js   the one that starts the keeper when they log on
@@ -12,19 +10,19 @@
 // computer that has none, and where one is needed, a program of Windows that does nothing with what
 // it is told stands in for it.
 
-const { describe, test, after } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { describe, test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const shortcut = require('../keeper/shortcut');
-const autostart = require('../keeper/autostart');
-const desktop = require('../keeper/desktop');
-const { BROWSERS, findBrowser, windowArgs, show } = require('../keeper/window');
-const icon = require('../server/icon');
-const { removeFolder } = require('../testkit/programs');
-const { windows, LINK_NAME, noFolder, ownProfile, watchOwnShortcuts, computer, noBrowsers } = require('../testkit/profile');
+import * as shortcut from '../keeper/shortcut.js';
+import * as autostart from '../keeper/autostart.js';
+import * as desktop from '../keeper/desktop.js';
+import { BROWSERS, findBrowser, windowArgs, show } from '../keeper/window.js';
+import * as icon from '../server/icon.js';
+import { removeFolder } from '../testkit/programs.js';
+import { windows, LINK_NAME, noFolder, ownProfile, watchOwnShortcuts, computer, noBrowsers } from '../testkit/profile.js';
 
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-shortcut-'));
 let folders = 0;

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * A program of the project that another one started lives as long as its starter does. (The keeper
  * starts the town, the tunnel and the collector; the tunnel starts the relay.) Windows does not end
@@ -21,4 +19,4 @@ function endWithStarter(stop) {
   process.on('disconnect', stop);
 }
 
-module.exports = { endWithStarter, STOP };
+export { endWithStarter, STOP };

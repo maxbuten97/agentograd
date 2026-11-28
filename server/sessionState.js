@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Reduces Claude Code transcript entries into "what is this agent doing right now".
  *
@@ -40,16 +38,16 @@
  *   server/limit.js        the limit of the account that cut the turn short
  */
 
-const crypto = require('crypto');
-const { classifyTool, changedFile, baseName } = require('./toolCatalog');
-const { createBook, accrue, turnBegins, requestStarts, turnWorks, callIssued, resultCame, turnEnds, kept, putBack, turnOf, dayOf } = require('./turnBook');
-const { noReport, hear, conclude } = require('./turnReport');
-const { limitOf } = require('./limit');
-const { letterOf, withoutQuote } = require('./letterText');
+import crypto from 'crypto';
+import { classifyTool, changedFile, baseName } from './toolCatalog.js';
+import { createBook, accrue, turnBegins, requestStarts, turnWorks, callIssued, resultCame, turnEnds, kept, putBack, turnOf, dayOf } from './turnBook.js';
+import { noReport, hear, conclude } from './turnReport.js';
+import { limitOf } from './limit.js';
+import { letterOf, withoutQuote } from './letterText.js';
 
-/** @import { Sheet, Identity, Activity, Phase, Ending, Limit, ApiRetry } from '../types/facts' */
-/** @import { Entry } from './jsonl' */
-/** @import { Notes } from './turnReport' */
+/** @import { Sheet, Identity, Activity, Phase, Ending, Limit, ApiRetry } from '../types/facts.js' */
+/** @import { Entry } from './jsonl.js' */
+/** @import { Notes } from './turnReport.js' */
 
 /**
  * What is read of a session's transcript, as far as it was read: see createState.
@@ -489,4 +487,4 @@ function toDayFact(state) {
   return day && { ...day, project: state.cwd ? baseName(state.cwd) : null };
 }
 
-module.exports = { createState, applyEntry, toFact, toDayFact, isStateBearing };
+export { createState, applyEntry, toFact, toDayFact, isStateBearing };

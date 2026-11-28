@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The town in a window of its own: no address bar, no tabs, its emblem on the taskbar. That is how a
  * browser of the Chromium family shows the page it is started with as `--app=<address>`; Windows
@@ -9,9 +7,9 @@
  * told so, and shows the address to the person instead.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { spawn } = require('child_process');
+import fs from 'fs';
+import path from 'path';
+import { spawn } from 'child_process';
 
 /**
  * The browsers that can do it, and where each is kept: under the folders of Windows that the
@@ -75,4 +73,4 @@ function show(url, env = process.env) {
   });
 }
 
-module.exports = { BROWSERS, findBrowser, windowArgs, show };
+export { BROWSERS, findBrowser, windowArgs, show };

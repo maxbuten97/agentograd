@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The rule by which a letter is the person's own word.
  *
@@ -24,12 +22,12 @@
  * an agent that had the rule then would not take even a task from it: tried on Claude Code 2.1.332.)
  */
 
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
-const { HooksError } = require('./claudeHooks');
-const { whileBusy, replaceFile } = require('./files');
-const { SWITCH, RULE_TITLE } = require('./letterText');
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { HooksError } from './claudeHooks.js';
+import { whileBusy, replaceFile } from './files.js';
+import { SWITCH, RULE_TITLE } from './letterText.js';
 
 /** How a file is known to be this rule, whoever has changed its words since: by what it begins with. */
 const OURS = '<!-- agentograd:letters-rule';
@@ -154,4 +152,4 @@ function withdraw(file) {
   }
 }
 
-module.exports = { grant, withdraw, granted, ruleText };
+export { grant, withdraw, granted, ruleText };

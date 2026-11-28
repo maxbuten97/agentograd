@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The types the project documents agree with its code: the compiler says so (npm run typecheck).
  * Kept among the tests so that whoever runs them hears of a disagreement — a layer that takes a
@@ -9,13 +7,13 @@
  * installed): where it is not there, these tests are skipped, and say why.
  */
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'child_process';
+import fs from 'fs';
+import path from 'path';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 const COMPILER = path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 const skip = !fs.existsSync(COMPILER) && 'the compiler is a tool of development: "npm install" brings it';
 

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The installer: one .exe that carries the program to another computer, unpacks itself there and
  * runs keeper/setup/setup.cmd. It is made with IExpress, the packer Windows comes with: nothing is
@@ -15,13 +13,13 @@
  * The files of an installer lie side by side, without folders: so the program travels as one file (a pak).
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const { pack } = require('./pak');
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { spawnSync } from 'child_process';
+import { pack } from './pak.js';
 
-const SETUP_DIR = path.join(__dirname, 'setup');
+const SETUP_DIR = path.join(import.meta.dirname, 'setup');
 /**
  * The licences of Node.js, a file for each version (v24.14.1.txt): the text goes wherever its program
  * goes, and it is the text of that very version (the list of what a Node.js is built of changes).
@@ -83,6 +81,21 @@ function directives(staging, files, target) {
   ].join('\r\n');
 }
 
+/** How the setup script names pak.js in the project, where it is kept a folder below it, and in an installer, where the two lie side by side. */
+const PAK_ABOVE = "from '../pak.js';";
+const PAK_BESIDE = "from './pak.js';";
+
+/**
+ * The setup script as it lies in an installer: with pak.js beside it.
+ * @param {string} source the script as the project keeps it (keeper/setup/setup.js)
+ * @returns {string}
+ */
+function stagedSetup(source) {
+  const parts = source.split(PAK_ABOVE);
+  if (parts.length !== 2) throw new Error(`the setup script is expected to name pak.js once, as: ${PAK_ABOVE}`);
+  return parts.join(PAK_BESIDE);
+}
+
 /**
  * Makes the installer.
  * @param {object} what
@@ -107,8 +120,10 @@ function build({ root, node = null, tmp = os.tmpdir(), licences = LICENCES_DIR }
     const staging = path.join(work, 'files');
     fs.mkdirSync(staging);
     fs.writeFileSync(path.join(staging, 'app.pak'), pack(root));
-    fs.copyFileSync(path.join(__dirname, 'pak.js'), path.join(staging, 'pak.js'));
-    fs.copyFileSync(path.join(SETUP_DIR, 'setup.js'), path.join(staging, 'setup.js'));
+    fs.copyFileSync(path.join(import.meta.dirname, 'pak.js'), path.join(staging, 'pak.js'));
+    fs.writeFileSync(path.join(staging, 'setup.js'), stagedSetup(fs.readFileSync(path.join(SETUP_DIR, 'setup.js'), 'utf8')));
+    // (the two are ES modules, like the files of the program: said beside them, as the program's own package.json says it)
+    fs.writeFileSync(path.join(staging, 'package.json'), `${JSON.stringify({ type: 'module' })}\n`);
     // (a command file of Windows wants its lines ended the way Windows ends them, however this project keeps it)
     fs.writeFileSync(path.join(staging, 'setup.cmd'), fs.readFileSync(path.join(SETUP_DIR, 'setup.cmd'), 'utf8').replace(/\r?\n/g, '\r\n'));
     if (node) {
@@ -129,4 +144,4 @@ function build({ root, node = null, tmp = os.tmpdir(), licences = LICENCES_DIR }
   }
 }
 
-module.exports = { build, directives, CannotBuild, LICENCES_DIR, LICENCE };
+export { build, directives, stagedSetup, CannotBuild, LICENCES_DIR, LICENCE };

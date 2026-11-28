@@ -1,5 +1,3 @@
-'use strict';
-
 // The «Подключение» window of the local town, as a person meets it:
 //   public/js/ui/setuptext.js   what it says of how the computer is set up, and which parts it shows
 //   public/js/ui/setup.js       the sheet itself: what it asks of the town, shows, and sends
@@ -8,10 +6,13 @@
 // No browser, and no town: the sheet is given elements that remember what is made of them, and a
 // `fetch` that answers as the town would (what the town really answers: test/setup.test.js).
 
-const { describe, test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const { pageModule } = require('../testkit/modules');
-const { standInPage } = require('../testkit/page');
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { SWITCH } from '../server/letterText.js';
+import { pageModule } from '../testkit/modules.js';
+import { standInPage } from '../testkit/page.js';
 
 /** How the letters to the agents stand where nobody has turned them on. */
 const NO_LETTERS = { wanted: false, on: false, trouble: null, ownWord: false };
@@ -655,7 +656,7 @@ describe('the window is opened from the town', () => {
   });
 
   test('where the controls of the window stand: each button by what it acts on, and the one that shuts the window by itself', () => {
-    const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'index.html'), 'utf8');
     const sheet = html.slice(html.indexOf('<section id="setup"'), html.indexOf('</section>'));
     const at = text => {
       const index = sheet.indexOf(text);
@@ -694,13 +695,12 @@ describe('the window is opened from the town', () => {
     // the switch that makes a letter the person's own word stands with the letters, after the switch that turns them on,
     // and says what it is called: the agents name it to the person by these very words (server/letterText.js)
     assert.ok(at('<h2>Сообщения агентам</h2>') < at('data-part="letters"') && at('data-part="letters"') < at('data-part="ownWord"'));
-    const { SWITCH } = require('../server/letterText');
     assert.ok(sheet.slice(at('data-part="ownWord"')).startsWith(`data-part="ownWord"> ${SWITCH}:`), 'the switch is called as the letters call it');
     assert.match(sheet, /<h1 id="setup-title">Настройки<\/h1>/);
   });
 
   test('the forms have a dress for each machine: the 8-bit one is told apart by the mark of the page', () => {
-    const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'forms.css'), 'utf8');
+    const css = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'forms.css'), 'utf8');
     const dendy = css.split('\n').filter(line => line.includes('body[data-machine="dendy"] .sheet'));
     assert.ok(dendy.length >= 10, 'the card, the headings, the fields, the buttons, the lines that say how things stand');
     // (no bevels on the flat machine; and the page marks no machine but the two it has)

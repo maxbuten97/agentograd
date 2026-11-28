@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * A notifier whose news is read as texts alone. What the notifier makes is pieces of news: a text,
  * and which agent it is about (relay/notifier.js). Most tests are about what is said and when, and
@@ -7,7 +5,7 @@
  */
 
 /**
- * @param {ReturnType<import('../relay/notifier').createNotifier>} notifier
+ * @param {ReturnType<import('../relay/notifier.js').createNotifier>} notifier
  * @returns {{review: (...args: any[]) => string[], due: (now: number) => Array<[string, string[]]>, forget: (userId: string) => void}}
  */
 function inWords(notifier) {
@@ -18,4 +16,4 @@ function inWords(notifier) {
   };
 }
 
-module.exports = { inWords };
+export { inWords };

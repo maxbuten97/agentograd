@@ -1,15 +1,13 @@
-'use strict';
-
 /**
  * server/toolCatalog.js: what kind of work a tool call is, and the short detail that goes with it.
  * The detail type decides what the collector may send at the "names" level, so a file detail must
  * be a bare name, never a path.
  */
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { classifyTool } = require('../server/toolCatalog');
+import { classifyTool } from '../server/toolCatalog.js';
 
 /** Kinds listed in the header of the module. */
 const KINDS = ['code', 'research', 'terminal', 'web', 'delegate', 'plan', 'ask', 'integration', 'report', 'other'];

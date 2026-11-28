@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * What a turn has to tell of itself when it is done: the gist of what the agent wrote at its end.
  *
@@ -12,11 +10,11 @@
  * the notes of an earlier moment (server/sessionState.js does, over a compaction) keeps them as they were.
  */
 
-const { recapOf } = require('./toolCatalog');
-const { digestOf } = require('./digest');
-const { cutAt } = require('./text');
+import { recapOf } from './toolCatalog.js';
+import { digestOf } from './digest.js';
+import { cutAt } from './text.js';
 
-/** @import { Input } from './toolCatalog' */
+/** @import { Input } from './toolCatalog.js' */
 
 /** As much of an agent's last words as is kept to give the gist of: the gist is in their beginning. */
 const WORDS_MAX = 6000;
@@ -97,4 +95,4 @@ function conclude(told, completed) {
   return { ...told, report: completed && said ? digestOf(said.text) : null, answer: completed && told.words ? told.words.text : null };
 }
 
-module.exports = { noReport, hear, conclude };
+export { noReport, hear, conclude };

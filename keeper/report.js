@@ -1,11 +1,9 @@
-'use strict';
-
 /**
  * What the keeper says of itself and of the programs it keeps, in words: the answer to
  * "node keeper.js status". Pure text.
  */
 
-/** @import { Standing } from './supervisor' */
+/** @import { Standing } from './supervisor.js' */
 
 const two = n => String(n).padStart(2, '0');
 
@@ -68,4 +66,4 @@ function statusLines(status, now) {
   ];
 }
 
-module.exports = { statusLines, programLines, when, codeWords };
+export { statusLines, programLines, when, codeWords };

@@ -1,12 +1,10 @@
-'use strict';
-
 // The signs of work over the heads of the agents (public/js/world/effects.js): words that rise and
 // fade. What is checked is that every word can be read: no two are ever drawn over each other,
 // however many things an agent got done at one moment.
 
-const { describe, test, before } = require('node:test');
-const assert = require('node:assert/strict');
-const { pageModule } = require('../testkit/modules');
+import { describe, test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { pageModule } from '../testkit/modules.js';
 
 describe('words over the heads of the agents', () => {
   let Effects;

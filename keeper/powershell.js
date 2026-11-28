@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * PowerShell, for what only Windows itself can do: a shortcut is a COM object of Windows, and a
  * program that is to belong to nobody is started by WMI. Node has no way to either.
@@ -9,7 +7,7 @@
  * can be taken for a piece of the script.
  */
 
-const { spawnSync } = require('child_process');
+import { spawnSync } from 'child_process';
 
 /** A script as PowerShell takes it whole: its UTF-16 text in base64. */
 const encoded = lines => Buffer.from(lines.join('\n'), 'utf16le').toString('base64');
@@ -26,4 +24,4 @@ function runScript(lines, { env, input }) {
   return spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded(lines)], { env, input, encoding: 'utf8', windowsHide: true, timeout: 60000 });
 }
 
-module.exports = { runScript };
+export { runScript };

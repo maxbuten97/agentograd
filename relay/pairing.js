@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The command that connects a computer to a person's town: it fetches the collector from this
  * relay and starts it with the person's code. Shown by the bot and by the Mini App alike.
@@ -19,4 +17,4 @@ function pairingCommands(publicUrl, code) {
   };
 }
 
-module.exports = { pairingCommands };
+export { pairingCommands };

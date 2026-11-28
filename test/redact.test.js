@@ -1,15 +1,13 @@
-'use strict';
-
 /**
  * server/redact.js: what may leave the computer.
  * Every name and every free text in the sample carries a marker, so a leak shows up as a marker
  * in the output, wherever it hides.
  */
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { redactFacts, LEVELS } = require('../server/redact');
+import { redactFacts, LEVELS } from '../server/redact.js';
 
 const T = 1800000000000;
 

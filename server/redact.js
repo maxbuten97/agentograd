@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * What may leave the computer when fact sheets are sent to a relay.
  * The level is chosen by the person who runs the collector, and applied before anything is sent.
@@ -20,7 +18,7 @@
  * collector's `--letters`), and then at any level: an answer is of no use anywhere but where it was asked for.
  */
 
-/** @import { Sheet, Activity, DayReport } from '../types/facts' */
+/** @import { Sheet, Activity, DayReport } from '../types/facts.js' */
 
 const LEVELS = ['none', 'names', 'full'];
 
@@ -109,4 +107,4 @@ function redactDay(day, level) {
   return { ...day, sessions: day.sessions.map(row => ({ ...row, project: null })) };
 }
 
-module.exports = { LEVELS, redactFacts, redactDay };
+export { LEVELS, redactFacts, redactDay };

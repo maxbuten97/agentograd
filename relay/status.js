@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * What the bot answers to /status and /today: a line about an agent, and the totals of a day. The
  * reading of the facts and the wording are the town's own (relay/town.js); here they are only put
@@ -7,8 +5,8 @@
  */
 
 /**
- * @import { Fact, DayReport } from '../types/facts'
- * @import { Town } from '../types/town'
+ * @import { Fact, DayReport } from '../types/facts.js'
+ * @import { Town } from '../types/town.js'
  */
 
 /**
@@ -69,4 +67,4 @@ function createDayLines({ presence: { sessionsAtWork }, text: { duration }, dayb
   };
 }
 
-module.exports = { createStatusLine, createDayLines };
+export { createStatusLine, createDayLines };

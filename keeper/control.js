@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * How a keeper that runs in the background is spoken to: over a local pipe that it alone holds.
  * (A program without a window cannot be stopped with Ctrl+C, and on Windows it cannot be sent a
@@ -13,12 +11,12 @@
  * one such folder (`stateDir`), and by it the programs of the copy find their own keeper.
  */
 
-const net = require('net');
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+import net from 'net';
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
 
-/** @import { Standing } from './supervisor' */
+/** @import { Standing } from './supervisor.js' */
 
 /**
  * What a keeper answers, by what it is asked (the answers are made in keeper.js, `run`):
@@ -47,7 +45,7 @@ const QUESTION_MAX = 1024;
  * data/keeper in the folder of the program, unless the environment names another folder (another
  * folder: another keeper).
  */
-const stateDir = () => path.resolve(process.env.AGENTOGRAD_KEEPER_DIR || path.join(__dirname, '..', 'data', 'keeper'));
+const stateDir = () => path.resolve(process.env.AGENTOGRAD_KEEPER_DIR || path.join(import.meta.dirname, '..', 'data', 'keeper'));
 
 /** Somebody holds the pipe of a keeper and does not answer as a keeper does: not in time, not in words, or not to the end. */
 class NoAnswer extends Error {}
@@ -166,4 +164,4 @@ async function listen(dir, answer, answered = () => {}) {
   return server;
 }
 
-module.exports = { stateDir, pipeOf, ask, listen, NoAnswer };
+export { stateDir, pipeOf, ask, listen, NoAnswer };

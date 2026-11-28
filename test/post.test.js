@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Letters to the agents, on the relay: the post that carries them to people's computers
  * (relay/post.js), what the bot remembers its messages to be about (relay/threads.js), where an
@@ -8,21 +6,21 @@
  * through a stand-in for the Bot API: no network involved.
  */
 
-const { describe, test, before } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
+import { describe, test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const { createPost } = require('../relay/post');
-const { Threads } = require('../relay/threads');
-const { Hub } = require('../relay/hub');
-const { Store } = require('../relay/store');
-const { createCodes } = require('../relay/codes');
-const { createBot, partsOf } = require('../relay/bot');
-const { createNotifier } = require('../relay/notifier');
-const { loadTown } = require('../relay/town');
-const { cleanFacts } = require('../relay/sanitize');
+import { createPost } from '../relay/post.js';
+import { Threads } from '../relay/threads.js';
+import { Hub } from '../relay/hub.js';
+import { Store } from '../relay/store.js';
+import { createCodes } from '../relay/codes.js';
+import { createBot, partsOf } from '../relay/bot.js';
+import { createNotifier } from '../relay/notifier.js';
+import { loadTown } from '../relay/town.js';
+import { cleanFacts } from '../relay/sanitize.js';
 
 const LIMITS = { offlineMs: 45e3, keepMs: 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 };
 const PACE = { gapMs: 1, retryMs: [2, 4], keepMs: 60e3, pollRetryMs: 2, pollRetryMaxMs: 8 };

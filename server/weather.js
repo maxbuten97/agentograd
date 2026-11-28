@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The weather of the place the town stands in.
  *
@@ -18,11 +16,11 @@
  * the person said so (the collector's `--show-city`); the coordinates go nowhere else.
  */
 
-const { failureReason } = require('./fetchFailure');
-const { readSettings, saveSettings } = require('./settings');
-const { systemZone, cityOfZone } = require('./zone');
-const { whereabouts, ADDRESS_URL, ADDRESS_SOURCE } = require('./whereabouts');
-const { SOURCE, readWeather, placeIn, samePlace, usablePlace, forecastUrl, geocodingUrl } = require('./forecast');
+import { failureReason } from './fetchFailure.js';
+import { readSettings, saveSettings } from './settings.js';
+import { systemZone, cityOfZone } from './zone.js';
+import { whereabouts, ADDRESS_URL, ADDRESS_SOURCE } from './whereabouts.js';
+import { SOURCE, readWeather, placeIn, samePlace, usablePlace, forecastUrl, geocodingUrl } from './forecast.js';
 
 /** The service renews its "current" values every fifteen minutes. */
 const REFRESH_MS = 10 * 60e3;
@@ -36,8 +34,8 @@ const ADDRESS_EVERY_MS = 3 * 3600e3;
 /** The weather does not wait long for the address service: without its answer the place is found the other way. */
 const ADDRESS_TIMEOUT_MS = 5000;
 
-/** @import { Weather } from '../types/facts' */
-/** @typedef {import('./forecast').Place} Place */
+/** @import { Weather } from '../types/facts.js' */
+/** @typedef {import('./forecast.js').Place} Place */
 
 /**
  * How a place was found: 'city' — by the name the person gave; 'address' — by the computer's
@@ -298,4 +296,4 @@ function openWeather(asked, { fetch = globalThis.fetch, log = console.log, zone 
   }).start();
 }
 
-module.exports = { openWeather, WeatherWatch, REFRESH_MS, STALE_MS, ADDRESS_EVERY_MS };
+export { openWeather, WeatherWatch, REFRESH_MS, STALE_MS, ADDRESS_EVERY_MS };

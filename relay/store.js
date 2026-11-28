@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * What the relay remembers between restarts: who registered, and its signing key.
  * Agent activity is never written to disk. (Beside this, the relay writes down which of the bot's
@@ -9,9 +7,9 @@
  *   <dataDir>/secret.key   key that signs collector codes
  */
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
 
 class Store {
   constructor(dataDir) {
@@ -94,4 +92,4 @@ class Store {
   }
 }
 
-module.exports = { Store };
+export { Store };

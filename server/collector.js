@@ -1,28 +1,26 @@
-'use strict';
-
 /**
  * The collector: reads the Claude Code session logs of this computer (exactly like the local
  * server does) and sends the fact sheets, reduced to the chosen level of detail, to a relay.
  * It only makes outgoing requests; nothing on this computer is opened to the network.
  */
 
-const crypto = require('crypto');
-const config = require('./config');
-const { SessionWatcher } = require('./watcher');
-const { LEVELS, redactFacts, redactDay } = require('./redact');
-const { failureReason } = require('./fetchFailure');
-const { UsageError, readFlags, CITY_FLAGS, cityAsked, CITY_HELP } = require('./args');
-const { SETTINGS_FILE, SettingsError, readSettings, saveSettings, forgetSettings } = require('./settings');
-const { openWeather } = require('./weather');
-const { cityOf } = require('./forecast');
-const { endWithStarter } = require('./lifeline');
-const { placeOf, setLetters, setOwnWord, lettersNow, HooksError } = require('./letters');
-const { letterboxAt } = require('./letterbox');
-const { createMailroom } = require('./mailroom');
+import crypto from 'crypto';
+import config from './config.js';
+import { SessionWatcher } from './watcher.js';
+import { LEVELS, redactFacts, redactDay } from './redact.js';
+import { failureReason } from './fetchFailure.js';
+import { UsageError, readFlags, CITY_FLAGS, cityAsked, CITY_HELP } from './args.js';
+import { SETTINGS_FILE, SettingsError, readSettings, saveSettings, forgetSettings } from './settings.js';
+import { openWeather } from './weather.js';
+import { cityOf } from './forecast.js';
+import { endWithStarter } from './lifeline.js';
+import { placeOf, setLetters, setOwnWord, lettersNow, HooksError } from './letters.js';
+import { letterboxAt } from './letterbox.js';
+import { createMailroom } from './mailroom.js';
 
 /**
- * @import { Sheet, Fact, Question } from '../types/facts'
- * @import { Reported } from '../types/wire'
+ * @import { Sheet, Fact, Question } from '../types/facts.js'
+ * @import { Reported } from '../types/wire.js'
  */
 
 /** Sent even when nothing changed, so the relay knows this computer is still there. */
@@ -329,4 +327,4 @@ async function main(argv, defaults = {}) {
   endWithStarter(() => process.exit(0));
 }
 
-module.exports = { main, outgoing };
+export { main, outgoing };

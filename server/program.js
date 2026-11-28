@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The program a computer runs to be seen in a town of Telegram, in both of its forms (collector.js
  * of the project folder, and the single file a relay hands out): what it is started as.
@@ -13,7 +11,7 @@
  * nothing of the collector: each part is asked for only when it is the one to run.
  */
 
-const { WAIT, ASK } = require('./claudeHooks');
+import { WAIT, ASK } from './claudeHooks.js';
 
 /**
  * @param {string[]} argv command-line arguments
@@ -21,14 +19,20 @@ const { WAIT, ASK } = require('./claudeHooks');
  *        from, when it is a file (it is what a hook has to name to start a waiter); `defaultServer`: set
  *        by the relay when it hands out this program
  */
-function run(argv, defaults = {}) {
+async function run(argv, defaults = {}) {
   if (argv[0] === WAIT) {
-    const config = require('./config');
-    const { granted } = require('./lettersRule');
-    return require('./waiter').main({ lettersDir: config.lettersDir, word: () => granted(config.lettersRule) });
+    const { default: config } = await import('./config.js');
+    const { granted } = await import('./lettersRule.js');
+    const { main } = await import('./waiter.js');
+    return main({ lettersDir: config.lettersDir, word: () => granted(config.lettersRule) });
   }
-  if (argv[0] === ASK) return require('./asker').main({ lettersDir: require('./config').lettersDir });
-  return require('./collector').main(argv, defaults);
+  if (argv[0] === ASK) {
+    const { default: config } = await import('./config.js');
+    const { main } = await import('./asker.js');
+    return main({ lettersDir: config.lettersDir });
+  }
+  const { main } = await import('./collector.js');
+  return main(argv, defaults);
 }
 
-module.exports = { run };
+export { run };

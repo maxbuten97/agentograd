@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * A stand-in page for tests: public/js/main.js with everything it draws, run without a browser.
  * Its canvas paints nothing but remembers every piece of text drawn on it, so a test can check what
@@ -9,9 +7,9 @@
  * (Kept outside test/: the test runner takes every file of that folder for a test.)
  */
 
-const { before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const { pageUrl } = require('./modules');
+import { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { pageUrl } from './modules.js';
 
 /** Every character the town writes with (the font has no lower case). */
 const ALPHABET = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:;!?-+=/\\()[]{}<>\'"`_*#%&@$~^°|·…►◄▲▼→←✓♥●⚙';
@@ -378,4 +376,4 @@ function standInPage() {
   };
 }
 
-module.exports = { standInPage, START };
+export { standInPage, START };

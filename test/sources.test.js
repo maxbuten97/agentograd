@@ -1,16 +1,14 @@
-'use strict';
-
 // What the sources say must be seen. A character nobody can see (a mark that turns the direction of
 // the text around, a zero-width one, a control, a line separator that is no line break) reads as
 // nothing and means something: where one is needed, in a test of how such characters are handled,
 // it is written as an escape.
 
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = path.join(import.meta.dirname, '..');
 /** Folders that are not the project's own text: what the programs write, and what tools keep there. */
 const NOT_SOURCES = new Set(['node_modules', 'data', '.git', '.claude', 'graphify-out']);
 const TEXT = /\.(?:js|mjs|cjs|json|html|css|md)$/;
@@ -48,7 +46,7 @@ test('no source holds a character that cannot be seen', () => {
 // What a module asks for, it uses
 // ---------------------------------------------------------------------------------------------
 
-const { codeOf, unusedNames } = require('../testkit/code');
+import { codeOf, unusedNames } from '../testkit/code.js';
 
 test('the reading of the sources tells code from what is not code', () => {
   const sample = [

@@ -1,5 +1,3 @@
-'use strict';
-
 // The page itself: public/js/main.js with everything it draws, run without a browser on a stand-in
 // page. Its canvas paints nothing but remembers every piece of text drawn on it, so what is checked
 // here is what a person would read on the screen: the clock of the town with its city and the
@@ -8,9 +6,9 @@
 // The clock is moved by hand, the stream of states is fed by the test, and nothing leaves this
 // computer: the page's `fetch` is a function of the test.
 
-const { describe, test } = require('node:test');
-const assert = require('node:assert/strict');
-const { standInPage, START } = require('../testkit/page');
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { standInPage, START } from '../testkit/page.js';
 
 const SKY_WORDS = ['ЯСНО', 'ОБЛАЧНО', 'ПАСМУРНО', 'ТУМАН', 'ДОЖДИК', 'ДОЖДЬ', 'ЛИВЕНЬ', 'СНЕЖОК', 'СНЕГ', 'СНЕГОПАД', 'ГРОЗА'];
 

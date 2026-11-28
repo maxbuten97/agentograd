@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The programs of the project, started for a test: the local server, a relay in its --dev mode, a
  * collector. Each runs in a home directory of its own, so that even a faulty one could not touch
@@ -8,13 +6,13 @@
  * (The kit is kept outside test/: the test runner takes every file of that folder for a test.)
  */
 
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const net = require('node:net');
-const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { ROOT } = require('./modules');
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import net from 'node:net';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { ROOT } from './modules.js';
 
 const SETTINGS_NAME = '.agentograd.json';
 /** The settings of whoever runs the tests: never to be touched. */
@@ -291,4 +289,4 @@ async function botRelay(sandbox) {
   };
 }
 
-module.exports = { ROOT, SETTINGS_NAME, REAL_SETTINGS, NOT_REDIRECTED, pause, freePort, environment, start, getJson, snapshot, removeFolder, devRelay, botRelay };
+export { ROOT, SETTINGS_NAME, REAL_SETTINGS, NOT_REDIRECTED, pause, freePort, environment, start, getJson, snapshot, removeFolder, devRelay, botRelay };

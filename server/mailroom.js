@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The mailroom of the collector: brings the letters people wrote to their agents from the relay to
  * the letterbox of this computer (server/letterbox.js), and tells the relay what became of each.
@@ -25,11 +23,11 @@
  * held any more: the person answered in the window of the session first, or the session is gone).
  */
 
-const { failureReason } = require('./fetchFailure');
+import { failureReason } from './fetchFailure.js';
 
 /**
- * @import { letterboxAt } from './letterbox'
- * @import { LetterOutcome } from '../types/wire'
+ * @import { letterboxAt } from './letterbox.js'
+ * @import { LetterOutcome } from '../types/wire.js'
  */
 
 /** The relay holds a request for letters this long at most (relay/post.js); a request that takes much longer has failed. */
@@ -250,4 +248,4 @@ function createMailroom({ server, code, machine, box, fetch = globalThis.fetch, 
   };
 }
 
-module.exports = { createMailroom };
+export { createMailroom };

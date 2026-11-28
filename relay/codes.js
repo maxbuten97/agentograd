@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Personal codes for collectors. A code says whose reports these are and proves it with a
  * signature made with the relay's own key, so no code has to be stored anywhere:
@@ -9,7 +7,7 @@
  * A person gets a new generation when they ask for a new code; older codes then stop working.
  */
 
-const crypto = require('crypto');
+import crypto from 'crypto';
 
 const PREFIX = 'ag1';
 
@@ -42,4 +40,4 @@ function createCodes(key) {
   };
 }
 
-module.exports = { createCodes };
+export { createCodes };

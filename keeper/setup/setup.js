@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Агентоград: what the installer does on the computer it is started on, once it has unpacked itself
  * into a temporary folder (setup.cmd beside this file starts it, with a Node.js it has found).
@@ -16,11 +14,12 @@
  * it carries a Node.js of its own, node.exe with its licence.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { spawnSync } = require('child_process');
-// (in the project this file is kept a folder below pak.js; an installer puts the two side by side)
-const { PARTS, unpack } = require(fs.existsSync(path.join(__dirname, 'pak.js')) ? './pak' : '../pak');
+import fs from 'fs';
+import path from 'path';
+import { spawnSync } from 'child_process';
+// (in the project this file is kept a folder below pak.js; an installer puts the two side by side, and
+// in its copy of this file names pak.js as the file beside it: keeper/installer.js `stagedSetup`)
+import { PARTS, unpack } from '../pak.js';
 
 const FOLDER = 'Agentograd';
 /** The oldest Node.js the program runs on: it reads its file of secrets the way Node itself does, which came with that one. */
@@ -41,7 +40,7 @@ function main() {
 
   const target = path.join(process.env.LOCALAPPDATA, 'Programs', FOLDER);
   const keeper = path.join(target, 'keeper.js');
-  const carried = path.join(__dirname, 'node.exe');
+  const carried = path.join(import.meta.dirname, 'node.exe');
   const node = fs.existsSync(carried) ? path.join(target, 'node.exe') : process.execPath;
   console.log(`Агентоград: ставлю в ${target}`);
 
@@ -49,10 +48,10 @@ function main() {
   if (fs.existsSync(keeper)) spawnSync(process.execPath, [keeper, 'stop'], { cwd: target, stdio: 'ignore' });
   fs.mkdirSync(target, { recursive: true });
   for (const part of PARTS) fs.rmSync(path.join(target, part), { recursive: true, force: true });
-  const files = unpack(fs.readFileSync(path.join(__dirname, 'app.pak')), target);
+  const files = unpack(fs.readFileSync(path.join(import.meta.dirname, 'app.pak')), target);
   if (fs.existsSync(carried)) {
     fs.copyFileSync(carried, node);
-    fs.copyFileSync(path.join(__dirname, LICENCE), path.join(target, LICENCE));
+    fs.copyFileSync(path.join(import.meta.dirname, LICENCE), path.join(target, LICENCE));
   }
   // how the person takes it off this computer again: a file to open, in the folder of the program
   fs.writeFileSync(path.join(target, 'uninstall.cmd'), [

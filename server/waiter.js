@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The waiter: the part of Агентоград that Claude Code itself starts in every session, as a hook
  * (server/claudeHooks.js), at the start of the session and whenever a turn ends. It waits for a
@@ -24,8 +22,8 @@
  *   - a session that its host closes stays for about half a minute, and then ends the hook itself.
  */
 
-const { letterboxAt, alive } = require('./letterbox');
-const { write } = require('./letterText');
+import { letterboxAt, alive } from './letterbox.js';
+import { write } from './letterText.js';
 
 /** How often a waiter looks into the box. */
 const LOOK_MS = 700;
@@ -147,4 +145,4 @@ async function main({ lettersDir, word, env = process.env }) {
   setTimeout(() => process.exit(outcome.code), 5000);
 }
 
-module.exports = { main, wait, readInput, WAIT_MS, QUIET, HAND_OVER, HOSTS };
+export { main, wait, readInput, WAIT_MS, QUIET, HAND_OVER, HOSTS };

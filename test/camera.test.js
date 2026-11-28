@@ -1,12 +1,10 @@
-'use strict';
-
 // What the page does besides staging the town, in the parts that need no browser:
 //   public/js/ui/camera.js    whom the camera watches and where it stands
 //   public/js/ui/notices.js   the scene in words, the notice of an empty town, the help about the weather
 
-const { describe, test, before } = require('node:test');
-const assert = require('node:assert/strict');
-const { pageModule } = require('../testkit/modules');
+import { describe, test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { pageModule } from '../testkit/modules.js';
 
 describe('the camera of the town', () => {
   let Camera;

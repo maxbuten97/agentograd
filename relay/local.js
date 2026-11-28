@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The relay and the computer it runs on.
  *
@@ -17,7 +15,7 @@
  * need nothing else in common; and whoever has the token can sign in as anybody anyway.
  */
 
-const crypto = require('crypto');
+import crypto from 'crypto';
 
 /** How a request says that it is one of this computer's: "Authorization: Local <key>". */
 const SCHEME = 'Local ';
@@ -81,4 +79,4 @@ function createLocal({ botToken }) {
   };
 }
 
-module.exports = { createLocal, localAuthorization };
+export { createLocal, localAuthorization };

@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * A letter as the agent gets it. A letter is what a person wrote to one of their agents from
  * Telegram; it is handed to the session by a hook (server/waiter.js), and Claude Code shows the
@@ -116,4 +114,4 @@ function withoutQuote(words) {
   return lines.slice(at).join('\n');
 }
 
-module.exports = { write, letterOf, withoutQuote, QUOTE_HEAD, SWITCH, RULE_TITLE };
+export { write, letterOf, withoutQuote, QUOTE_HEAD, SWITCH, RULE_TITLE };

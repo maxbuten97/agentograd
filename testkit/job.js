@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * A job of Windows, for a test. An application that starts programs (a terminal that came from the
  * Store, an editor, an agent's shell) keeps them in a job, and when it is closed or updated Windows
@@ -12,8 +10,8 @@
  * (Kept outside test/: the test runner takes every file of that folder for a test.)
  */
 
-const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 
 /** What the PowerShell that holds the job does: one line asked, one line answered. (Plain ASCII: nothing else comes its way.) */
 const HOLDER = `
@@ -117,4 +115,4 @@ async function makeJob(env) {
   };
 }
 
-module.exports = { makeJob };
+export { makeJob };

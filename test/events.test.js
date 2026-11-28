@@ -1,11 +1,9 @@
-'use strict';
-
 // public/js/sim/events.js: what happened to an agent between two looks at its fact sheet.
 // Pure, so it is checked here without a browser.
 
-const { test, before } = require('node:test');
-const assert = require('node:assert/strict');
-const { pageModule } = require('../testkit/modules');
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { pageModule } from '../testkit/modules.js';
 
 let memoOf;
 let eventsSince;

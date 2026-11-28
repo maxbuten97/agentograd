@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-'use strict';
-
 /**
  * Агентоград — relay: the public server behind the Telegram Mini App.
  *
@@ -24,26 +22,26 @@
  *         node relay.js --dev                  (no Telegram: test sign-ins, loopback only)
  */
 
-const http = require('http');
-const path = require('path');
-const { readConfig, ConfigError } = require('./relay/config');
-const { loadTown } = require('./relay/town');
-const { Store } = require('./relay/store');
-const { Hub } = require('./relay/hub');
-const { createCodes } = require('./relay/codes');
-const { cleanFacts, cleanDay, cleanWeather, cleanPlace } = require('./relay/sanitize');
-const { readSignIn, writeSignIn } = require('./relay/telegramAuth');
-const { createNotifier } = require('./relay/notifier');
-const { createStatusLine, createDayLines } = require('./relay/status');
-const { pairingCommands } = require('./relay/pairing');
-const { createBot, telegramApi } = require('./relay/bot');
-const { createLocal } = require('./relay/local');
-const { createPost } = require('./relay/post');
-const { Threads } = require('./relay/threads');
-const { buildCollector } = require('./relay/bundle');
-const { createStaticHandler, send, MIME } = require('./server/static');
-const { HttpError, sendJson, readJson } = require('./server/http');
-const { endWithStarter } = require('./server/lifeline');
+import http from 'http';
+import path from 'path';
+import { readConfig, ConfigError } from './relay/config.js';
+import { loadTown } from './relay/town.js';
+import { Store } from './relay/store.js';
+import { Hub } from './relay/hub.js';
+import { createCodes } from './relay/codes.js';
+import { cleanFacts, cleanDay, cleanWeather, cleanPlace } from './relay/sanitize.js';
+import { readSignIn, writeSignIn } from './relay/telegramAuth.js';
+import { createNotifier } from './relay/notifier.js';
+import { createStatusLine, createDayLines } from './relay/status.js';
+import { pairingCommands } from './relay/pairing.js';
+import { createBot, telegramApi } from './relay/bot.js';
+import { createLocal } from './relay/local.js';
+import { createPost } from './relay/post.js';
+import { Threads } from './relay/threads.js';
+import { buildCollector } from './relay/bundle.js';
+import { createStaticHandler, send, MIME } from './server/static.js';
+import { HttpError, sendJson, readJson } from './server/http.js';
+import { endWithStarter } from './server/lifeline.js';
 
 /**
  * The page runs inside Telegram: scripts only from here and from telegram.org (the Mini App
@@ -84,7 +82,7 @@ async function main() {
   const statusOf = createStatusLine(town);
   const dayLines = createDayLines(town);
   const collectorProgram = buildCollector(config.publicUrl);
-  const serveStatic = createStaticHandler(path.join(__dirname, 'public'), { index: 'tg.html', headers: PAGE_HEADERS });
+  const serveStatic = createStaticHandler(path.join(import.meta.dirname, 'public'), { index: 'tg.html', headers: PAGE_HEADERS });
   const streams = new Set();
   const lastReportAt = new Map();
   /** which message of the bot was about which agent: an answer to one is a letter to that agent */

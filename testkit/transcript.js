@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * Lines of a Claude Code transcript, as tests write them: a turn that begins with a prompt, calls
  * tools and says its last words — or is refused by the API. Shaped after real transcripts (CLI 2.1).
@@ -109,4 +107,4 @@ const OTHER_REFUSALS = {
   tooFast: ms => refusal(ms, { error: 'rate_limit', errorDetails: DETAILS }, 'API Error: Rate limit reached'),
 };
 
-module.exports = { NOON, SHOP, MODEL, iso, prompt, handed, request, lineOf, call, says, thinks, result, compacted, refusal, LIMIT_REFUSALS, OTHER_REFUSALS };
+export { NOON, SHOP, MODEL, iso, prompt, handed, request, lineOf, call, says, thinks, result, compacted, refusal, LIMIT_REFUSALS, OTHER_REFUSALS };
