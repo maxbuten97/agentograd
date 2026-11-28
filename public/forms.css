@@ -269,7 +269,7 @@
 
 /*
  * On the 8-bit machine the forms are as flat as its picture: black, with a white frame, the few
- * colours that machine has, and no bevels. (The page says which machine it is shown on: main.js.)
+ * colours that machine has, and no bevels. (The page says which machine it is shown on: main.ts.)
  */
 body[data-machine="dendy"] .sheet {
   background: rgba(0, 0, 0, 0.88);

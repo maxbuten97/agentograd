@@ -6,17 +6,17 @@
   "license": "MIT",
   "description": "Пиксельный городок, в котором видно, чем сейчас заняты ИИ-агенты Claude Code",
   "scripts": {
-    "start": "node server.js",
-    "relay": "node --env-file=.env relay.js",
-    "relay:dev": "node relay.js --dev",
-    "tunnel": "node --env-file=.env tunnel.js",
-    "keeper": "node keeper.js",
+    "start": "node server.ts",
+    "relay": "node --env-file=.env relay.ts",
+    "relay:dev": "node relay.ts --dev",
+    "tunnel": "node --env-file=.env tunnel.ts",
+    "keeper": "node keeper.ts",
     "test": "node --test",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.page.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.page.json && tsc -p tsconfig.test.json",
     "check": "npm run typecheck && npm test"
   },
   "engines": {
-    "node": ">=20.12"
+    "node": ">=22.18"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

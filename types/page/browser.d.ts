@@ -8,7 +8,7 @@
  * take the shapes they share with the page from the folder above (tsconfig.json).
  */
 
-/** The Mini App of Telegram, as far as the page uses it (tg/miniapp.js; https://core.telegram.org/bots/webapps). */
+/** The Mini App of Telegram, as far as the page uses it (tg/miniapp.ts; https://core.telegram.org/bots/webapps). */
 interface TelegramWebApp {
   /** the signed launch data; '' when the page was opened outside Telegram */
   initData: string;

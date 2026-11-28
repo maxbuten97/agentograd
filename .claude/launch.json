@@ -5,7 +5,7 @@
       "name": "agentograd",
       "runtimeExecutable": "node",
       "runtimeArgs": [
-        "server.js"
+        "server.ts"
       ],
       "port": 4747
     },
@@ -13,7 +13,7 @@
       "name": "relay-dev",
       "runtimeExecutable": "node",
       "runtimeArgs": [
-        "relay.js",
+        "relay.ts",
         "--dev"
       ],
       "port": 4848

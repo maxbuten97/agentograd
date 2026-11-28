@@ -11,15 +11,15 @@
 <body>
 <script type="module">
 // Developer page: every sprite, the font and the static scenery, magnified.
-import { makeCanvas, ctxOf, blit } from './js/gfx/pixels.js';
-import { drawText } from './js/gfx/font.js';
-import { characterFor, botFor } from './js/gfx/characters.js';
-import { ICONS, HELD, CHAIR, PLANT, TALL_PLANT, PIGEON, makeTree, makeBush, makeCloud, makeDish } from './js/gfx/props.js';
-import { buildScenery, MARGIN, LAYER_H } from './js/world/scenery.js';
-import { WORLD } from './js/world/map.js';
-import { machineOf } from './js/gfx/machines.js';
-import { quantizerFor } from './js/gfx/palette.js';
-import { airOf } from './js/sim/weather.js';
+import { makeCanvas, ctxOf, blit } from './js/gfx/pixels.ts';
+import { drawText } from './js/gfx/font.ts';
+import { characterFor, botFor } from './js/gfx/characters.ts';
+import { ICONS, HELD, CHAIR, PLANT, TALL_PLANT, PIGEON, makeTree, makeBush, makeCloud, makeDish } from './js/gfx/props.ts';
+import { buildScenery, MARGIN, LAYER_H } from './js/world/scenery.ts';
+import { WORLD } from './js/world/map.ts';
+import { machineOf } from './js/gfx/machines.ts';
+import { quantizerFor } from './js/gfx/palette.ts';
+import { airOf } from './js/sim/weather.ts';
 
 const params = new URLSearchParams(location.search);
 const zoom = Number(params.get('zoom')) || 3;
@@ -78,7 +78,7 @@ if (view === 'sprites') {
   drawText(ctx, 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ', 4, 4, '0');
   drawText(ctx, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789', 4, 14, '0');
   drawText(ctx, '.,:;!?-+=/\\()[]{}<>\'"`_*#%&@$~^| ·…►◄▲▼→✓♥●', 4, 24, '0');
-  drawText(ctx, 'Пишет код: server.js · Думает… · ждёт вас', 4, 34, '7', { shadow: '#000' });
+  drawText(ctx, 'Пишет код: server.ts · Думает… · ждёт вас', 4, 34, '7', { shadow: '#000' });
   drawText(ctx, 'АГЕНТОГРАД', 250, 4, 'Y', { outline: '#000', scale: 2 });
   const ids = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet'];
   const names = ['stand', 'stand2', 'walk1', 'walk2', 'walk3', 'walk4', 'reach1', 'reach2', 'up1', 'up2', 'sip', 'sit', 'type1', 'type2', 'sitsip'];
@@ -112,8 +112,8 @@ if (view === 'sprites') {
   show(onMachine(trees));
 } else if (view === 'paintings') {
   // what the residents paint: finished pictures with their easel thumbnails, and one picture stroke by stroke
-  const { paintingAt, PAINTING } = await import('./js/gfx/paintings.js');
-  const { hashString } = await import('./js/gfx/pixels.js');
+  const { paintingAt, PAINTING } = await import('./js/gfx/paintings.ts');
+  const { hashString } = await import('./js/gfx/pixels.ts');
   const from = Number(params.get('from') || 0);
   const columns = 8;
   const rows = 3;
@@ -143,11 +143,11 @@ if (view === 'sprites') {
   document.body.append(titles.join(' · '));
 } else if (view === 'stage') {
   // every spot of the town occupied at once: checks poses, seats and things in hand
-  const { Renderer } = await import('./js/render.js');
-  const { Director } = await import('./js/sim/director.js');
-  const { Actor } = await import('./js/sim/actor.js');
-  const { TIERS } = await import('./js/config.js');
-  const { SPOTS } = await import('./js/world/map.js');
+  const { Renderer } = await import('./js/render.ts');
+  const { Director } = await import('./js/sim/director.ts');
+  const { Actor } = await import('./js/sim/actor.ts');
+  const { TIERS } = await import('./js/config.ts');
+  const { SPOTS } = await import('./js/world/map.ts');
   const from = Number(params.get('x') || 0);
   const canvas = makeCanvas(1, 1);
   const renderer = new Renderer(canvas, machine);
