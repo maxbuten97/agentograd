@@ -87,7 +87,7 @@ class Threads {
 
   /** Writes the file at once (also called on shutdown). It is replaced, never half-written. */
   flush() {
-    clearTimeout(this.saveTimer);
+    if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
     const temporary = `${this.file}.tmp`;
     try {

@@ -11,9 +11,9 @@ import path from 'path';
 /** The measure of one journal file. */
 const MAX_BYTES = 1024 * 1024;
 
-const two = n => String(n).padStart(2, '0');
+const two = (n: number) => String(n).padStart(2, '0');
 /** "2026-11-24 15:08:01", on this computer's clock */
-const stamp = date => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
+const stamp = (date: Date) =>`${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
 
 class Journal {
   declare dir: string;
@@ -29,12 +29,12 @@ class Journal {
   }
 
   /** The file of a journal. */
-  fileOf(name) {
+  fileOf(name: string) {
     return path.join(this.dir, `${name}.log`);
   }
 
   /** Writes a line into the journal `name`. */
-  write(name, line) {
+  write(name: string, line: string) {
     const file = this.fileOf(name);
     const text = `${stamp(this.now())} ${line}\n`;
     // How much the file holds is asked of the file, every time: it is the person's to remove or to

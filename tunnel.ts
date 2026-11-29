@@ -22,6 +22,11 @@ import { readConfig, ConfigError } from './relay/config.ts';
 import { addressIn, sshArguments } from './relay/tunnel.ts';
 import { logTime } from './relay/log.ts';
 import { endWithStarter, STOP } from './server/lifeline.ts';
+import type { ChildProcess } from 'child_process';
+import type { Config } from './relay/config.ts';
+
+/** The process of the relay; and, noted on it, that it was asked to stop (see `stopRelay`). */
+type Relay = ChildProcess & {askedToStop?: boolean};
 
 /** Pause before a tunnel that closed, or a relay that stopped by itself, is started again. */
 const RETRY_MS = 5000;
@@ -32,7 +37,7 @@ const SILENT_MS = 30000;
 /** How many lines of a tunnel's output are kept to explain a failure. */
 const HEARD_MAX = 40;
 
-const say = text => console.log(`[туннель] ${logTime()} ${text}`);
+const say = (text: string) => console.log(`[туннель] ${logTime()} ${text}`);
 
 /** Exit code of the leash when there is no ssh program on this computer. */
 const NO_SSH = 127;
@@ -42,7 +47,7 @@ const NO_SSH = 127;
  * this one is gone. Windows does not end the children of a process that is closed the hard way;
  * without the leash the tunnel would stay open behind a tunnel.ts that no longer exists.
  */
-function leash(sshArgs) {
+function leash(sshArgs: string[]) {
   // stdin is a pipe that is never closed: ssh gets no end of input for as long as the leash lives
   const ssh = spawn('ssh', sshArgs, { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
   ssh.on('error', (err: NodeJS.ErrnoException) => {
@@ -57,7 +62,7 @@ function leash(sshArgs) {
 }
 
 function main() {
-  let config;
+  let config: Config;
   try {
     // the relay checks its settings itself; here they are read to fail before anything is opened
     config = readConfig([], process.env);
@@ -67,18 +72,18 @@ function main() {
     process.exit(2);
   }
 
-  let ssh = null;
-  let relay = null;
+  /** the leash the tunnel's ssh runs on, while there is one */
+  let ssh: ChildProcess|null = null;
+  let relay: Relay|null = null;
   /** the address the tunnel has now, and the one the running relay was started under */
-  let tunnelAddress = null;
-  let relayAddress = null;
+  let tunnelAddress: string|null = null;
+  let relayAddress: string|null = null;
   let settling = false;
   let stopping = false;
 
-  function startRelay(url) {
+  function startRelay(url: string) {
     relayAddress = url;
-    /** (the process of the relay; and, noted on it, that it was asked to stop: see stopRelay) */
-    const child: import('child_process').ChildProcess & {askedToStop?: boolean} = spawn(process.execPath, [path.join(import.meta.dirname, 'relay.ts')], {
+    const child: Relay = spawn(process.execPath, [path.join(import.meta.dirname, 'relay.ts')], {
       env: { ...process.env, PUBLIC_URL: url },
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
       // (no window of its own: this program may run where there is no console to share)
@@ -139,7 +144,7 @@ function main() {
     ssh = child;
 
     /** what this connection has printed: shown when it fails to do its job, as the reason */
-    const heard = [];
+    const heard: string[] = [];
     let announced = false;
     const explain = () => {
       for (const line of heard) console.error(`    ${line}`);
@@ -150,7 +155,8 @@ function main() {
       explain();
     }, SILENT_MS);
 
-    for (const stream of [child.stdout, child.stderr]) {
+    // (`!`: both are pipes, as the leash was started with them: see `stdio` above)
+    for (const stream of [child.stdout!, child.stderr!]) {
       readline.createInterface({ input: stream }).on('line', line => {
         if (line.trim() && heard.length < HEARD_MAX) heard.push(line.trim());
         const url = addressIn(line);
@@ -181,7 +187,7 @@ function main() {
     });
   }
 
-  async function stop(code) {
+  async function stop(code: number) {
     if (stopping) return;
     stopping = true;
     // closing the channel is what makes the leash end ssh (ending the leash itself would leave ssh behind)

@@ -55,12 +55,10 @@ interface FallView {
 const MOST = 1500;
 
 /**
- * @param plane one of RAIN. (Its type, `typeof RAIN.far`, is not said, nor is that of the plane of `snow`:
- *        with them, the call in `drawFall` does not pass the compiler, which cannot know that the table
- *        and the painter picked there by the same question go together.)
+ * @param plane one of RAIN
  * @param stepped the drops move in steps, all at one speed: how an 8-bit machine shows them
  */
-function rain(ctx: CanvasRenderingContext2D, { width, height, camX, time }: FallView, air: Air, plane, stepped: boolean) {
+function rain(ctx: CanvasRenderingContext2D, { width, height, camX, time }: FallView, air: Air, plane: typeof RAIN.far, stepped: boolean) {
   const slant = air.wind * SLANT;
   // a slanting drop enters the view from the windward side: there the field begins that much earlier
   const reach = Math.abs(slant) * height;
@@ -86,10 +84,10 @@ function rain(ctx: CanvasRenderingContext2D, { width, height, camX, time }: Fall
 }
 
 /**
- * @param plane one of SNOW (its type, `typeof SNOW.far`, is not said: see `rain`)
+ * @param plane one of SNOW
  * @param stepped the flakes sway in steps: how an 8-bit machine shows them
  */
-function snow(ctx: CanvasRenderingContext2D, { width, height, camX, time, drift }: FallView, air: Air, plane, stepped: boolean) {
+function snow(ctx: CanvasRenderingContext2D, { width, height, camX, time, drift }: FallView, air: Air, plane: typeof SNOW.far, stepped: boolean) {
   const span = width + 24;
   const count = Math.min(MOST, Math.round((plane.density * air.force * span * height) / 100));
   // (the drift is the wind added up over time: a change of the wind turns the flakes, it does not move them)
@@ -113,9 +111,10 @@ function snow(ctx: CanvasRenderingContext2D, { width, height, camX, time, drift 
  * @param plane 'far' is drawn behind the town (only on a machine with two planes), 'near' in front of it
  */
 export function drawFall(ctx: CanvasRenderingContext2D, air: Air, machine: Machine, plane: 'far'|'near', view: FallView) {
-  const planes = air.fall === 'snow' ? SNOW : RAIN;
   const single = machine.weather.planes < 2;
-  (air.fall === 'snow' ? snow : rain)(ctx, view, air, single ? planes.flat : planes[plane], single);
+  // (what falls picks the painter and its table of planes together)
+  if (air.fall === 'snow') snow(ctx, view, air, single ? SNOW.flat : SNOW[plane], single);
+  else rain(ctx, view, air, single ? RAIN.flat : RAIN[plane], single);
 }
 
 /** Drops hitting the street: a dot, then a little crown. For machines that say they show them. */

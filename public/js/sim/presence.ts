@@ -78,35 +78,11 @@ export type Presence = WorkingSession | Waiting | Supervising | Resting;
 export type HelperPresence = Working | Reading & {mode: 'done'};
 
 /**
- * What a sheet comes to at a moment, in the one shape that every reading of this module fits
- * (`derivePresence` of a session, `deriveHelperPresence` of a helper): the mode, the icon and the time
- * without a sign of activity are always there; which of the others are follows from the mode.
- * (To become `Presence | HelperPresence`, above, once whoever reads an intent says whose it is.)
+ * What a sheet comes to at a moment, whoever's it is: a session's (`derivePresence`) or a helper's
+ * (`deriveHelperPresence`). The mode, the icon and the time without a sign of activity are always
+ * there; which of the others are follows from the mode.
  */
-export interface Intent {
-  /** one of the modes above; for a helper 'work' or 'done' */
-  mode: string;
-  /** the name of the icon that stands for it (gfx/bubble.ts) */
-  icon: string;
-  /** how long ago the sheet last showed activity */
-  idleMs: number;
-  /** at work: no call is running, the model writes */
-  thinking?: boolean;
-  /** at work: the kind of the call that runs */
-  running?: Kind|null;
-  /** at work, a session: the office station of what it does (null: none) */
-  station?: string|null;
-  /** at work, a session: for how long its work has been of that station */
-  streakMs?: number;
-  /** waiting for the person: 'question' or 'approval' */
-  reason?: string;
-  /** waiting for the person: the call that waits */
-  waitingFor?: Activity;
-  /** watching its helpers: how many of them are still at work */
-  helpers?: number;
-  /** resting: the limit of the account its last turn ran into (null: none) */
-  limit?: ReturnType<typeof limitAt>;
-}
+export type Intent = Presence | HelperPresence;
 
 /** Which office station a kind of work belongs to. Kinds without one do not move the agent. */
 const STATION = lookup({ code: 'desk', research: 'archive', terminal: 'server', web: 'comms', plan: 'board', delegate: 'dispatch' });
@@ -120,6 +96,13 @@ const ICON = lookup({
 });
 
 /**
+ * A limit of the account as it stands at a moment: which one, whose allowance it is (for a limit of one
+ * model), and when it is lifted with how long is left until then — the two known together, or neither
+ * (the transcript named no moment).
+ */
+export type Held = {kind: Limit['kind'], model: string|null} & ({resetsAt: number, leftMs: number} | {resetsAt: null, leftMs: null});
+
+/**
  * The limit of the account a session's last turn ran into (`limit` of its fact sheet, server/limit.ts),
  * as it stands at `now`. A limit holds until the moment it is lifted at; one the transcript gives no
  * such moment for holds for as long as that turn is the session's last.
@@ -129,11 +112,13 @@ const ICON = lookup({
  *          `leftMs`: how long until it is lifted, null when that is not known; `lifted`: that moment has
  *          passed, nothing stands in the way any more
  */
-export function limitAt(fact: Sheet, now: number): {kind: Limit['kind'], model: string|null, resetsAt: number|null, leftMs: number|null, lifted: boolean}|null {
+export function limitAt(fact: Sheet, now: number): (Held & {lifted: boolean})|null {
   const limit = fact.limit;
   if (!limit) return null;
-  const leftMs = limit.resetsAt === null ? null : Math.max(0, limit.resetsAt - now);
-  return { kind: limit.kind, model: limit.kind === 'model' ? fact.model || null : null, resetsAt: limit.resetsAt, leftMs, lifted: leftMs === 0 };
+  const whose = { kind: limit.kind, model: limit.kind === 'model' ? fact.model || null : null };
+  if (limit.resetsAt === null) return { ...whose, resetsAt: null, leftMs: null, lifted: false };
+  const leftMs = Math.max(0, limit.resetsAt - now);
+  return { ...whose, resetsAt: limit.resetsAt, leftMs, lifted: leftMs === 0 };
 }
 
 /**
@@ -218,14 +203,15 @@ export function derivePresence(fact: Sheet, helpers: Sheet[], now: number, tiers
  * @param facts fact sheets of sessions and of their helpers
  * @param now ms epoch
  */
-export function limitsAt(facts: Sheet[], now: number): Array<{kind: Limit['kind'], model: string|null, resetsAt: number|null, leftMs: number|null}> {
+export function limitsAt(facts: Sheet[], now: number): Held[] {
   /** the limits that hold, each once: by `limitKey` */
-  const holding: Map<string, ReturnType<typeof limitsAt>[number]> = new Map();
+  const holding: Map<string, Held> = new Map();
   for (const fact of facts) {
     const limit = limitAt(fact, now);
     if (!limit || limit.lifted) continue;
-    const { kind, model, resetsAt, leftMs } = limit;
-    holding.set(limitKey(limit), { kind, model, resetsAt, leftMs });
+    // (that it is not lifted is why it is here: what is kept is the rest)
+    const { lifted, ...held } = limit;
+    holding.set(limitKey(limit), held);
   }
   return [...holding.values()].sort((a, b) => Number(a.kind === 'model') - Number(b.kind === 'model')
     || Number(a.resetsAt === null) - Number(b.resetsAt === null)
@@ -241,6 +227,22 @@ export function limitsAt(facts: Sheet[], now: number): Array<{kind: Limit['kind'
 export const limitKey = (limit: {kind: string, model: string|null, resetsAt: number|null}) => `${limit.kind}|${limit.model || ''}|${limit.resetsAt === null ? '' : limit.resetsAt}`;
 
 /**
+ * The sheets of the helpers of every session.
+ * @param facts fact sheets of sessions and of their helpers
+ * @returns by the id of the session (null: those whose sheet names none)
+ */
+export function helpersBySession(facts: Sheet[]): Map<string|null, Sheet[]> {
+  const helpersOf: Map<string|null, Sheet[]> = new Map();
+  for (const fact of facts) {
+    if (fact.role !== 'sub') continue;
+    const known = helpersOf.get(fact.parentId);
+    if (known) known.push(fact);
+    else helpersOf.set(fact.parentId, [fact]);
+  }
+  return helpersOf;
+}
+
+/**
  * The main sessions that are at work now: a turn is running in them, or they wait for the person
  * or for their helpers. One answer for whoever needs to tell a busy session from an idle one.
  * @param facts fact sheets of sessions and of their helpers
@@ -249,14 +251,7 @@ export const limitKey = (limit: {kind: string, model: string|null, resetsAt: num
  * @returns ids of those sessions
  */
 export function sessionsAtWork(facts: Sheet[], now: number, tiers: Tiers): Set<string> {
-  /** the sheets of the helpers of every session, by the id of the session (null: of those whose sheet names none) */
-  const helpersOf: Map<string|null, Sheet[]> = new Map();
-  for (const fact of facts) {
-    if (fact.role !== 'sub') continue;
-    if (!helpersOf.has(fact.parentId)) helpersOf.set(fact.parentId, []);
-    // (there by now: put on the line above where it was not)
-    helpersOf.get(fact.parentId)!.push(fact);
-  }
+  const helpersOf = helpersBySession(facts);
   const atWork: Set<string> = new Set();
   for (const fact of facts) {
     if (fact.role !== 'main') continue;

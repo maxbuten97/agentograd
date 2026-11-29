@@ -3,9 +3,11 @@
  * itself, and the "connect a computer" sheet (real HTML, because its command has to be copied).
  */
 
-/** The Mini App of Telegram (`TelegramWebApp`, types/page.d.ts); null when the page is not inside Telegram, or its script did not load. */
+import { partIn, listen } from '../ui/parts.ts';
 import type { StreamState } from '../data/stream.ts';
+import type { EventOf } from '../ui/parts.ts';
 
+/** The Mini App of Telegram (`TelegramWebApp`, types/page.d.ts); null when the page is not inside Telegram, or its script did not load. */
 const telegramApp = () => (window.Telegram && window.Telegram.WebApp) || null;
 /** @param app @param version */
 const atLeast = (app: TelegramWebApp, version: string) => typeof app.isVersionAtLeast === 'function' && app.isVersionAtLeast(version);
@@ -40,20 +42,21 @@ export function buzz() {
   if (app && atLeast(app, '6.1')) app.HapticFeedback.notificationOccurred('warning');
 }
 
-const FAILURES = {
+/** What is said of a refusal of the relay, by its status (of any other, the status itself). */
+const FAILURES: Record<number, string|undefined> = {
   401: 'Вход не подтверждён. Закройте городок и откройте его снова из чата с ботом.',
   403: 'Этот городок закрыт для новых жителей.',
   429: 'Слишком часто. Подождите немного.',
 };
+
+/** Why a request to the relay did not work, in words for the person: what it was refused with says so itself (see `call`). */
+const whyOf = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 
 /**
  * The parts of the sheet that are more than a piece of the page, by the names tg.html gives them
  * (`data-part`): the two commands, and the switch.
  */
 type PairingParts = {windows: HTMLTextAreaElement, unix: HTMLTextAreaElement, notify: HTMLInputElement};
-
-/** What happened to an element of the sheet: it was pressed, or changed. */
-type EventOf<T extends Element> = Event & {target: T};
 
 /**
  * What the relay answers to a request for the command that connects a computer (relay.ts, POST
@@ -78,19 +81,22 @@ export class PairingSheet {
      * A part of the sheet by its name: the element PairingParts says for one of its names; for any other
      * name a piece of the page, or what whoever asks knows to be there.
      */
-    this.part = name => root.querySelector(`[data-part="${name}"]`);
+    this.part = name => partIn(root, `[data-part="${name}"]`);
 
-    const actions: Record<string, (button: HTMLButtonElement) => void> = {
+    /** what a button of the sheet does, by the name the markup gives it (`data-action`) */
+    const actions: Record<string, ((button: HTMLButtonElement) => void)|undefined> = {
       copy: button => this.copy(button),
       send: () => this.send(),
       rotate: () => this.rotate(),
       close: () => this.close(),
     };
-    root.addEventListener('click', (event: EventOf<Element>) => {
+    listen(root, 'click', (event: EventOf<Element>) => {
       const button: HTMLButtonElement|null = event.target.closest('button[data-action]');
-      if (button) actions[button.dataset.action](button);
+      // (a name no button of the sheet has does nothing)
+      const action = button && button.dataset.action ? actions[button.dataset.action] : undefined;
+      if (button && action) action(button);
     });
-    this.part('notify').addEventListener('change', (event: EventOf<HTMLInputElement>) => this.setNotify(event.target.checked));
+    listen(this.part('notify'), 'change', (event: EventOf<HTMLInputElement>) => this.setNotify(event.target.checked));
   }
 
   get isOpen() {
@@ -136,7 +142,7 @@ export class PairingSheet {
       this.part('unix').value = pairing.unix;
       this.say(done ? done(pairing) : '');
     } catch (err) {
-      this.say(err.message, true);
+      this.say(whyOf(err), true);
     }
   }
 
@@ -151,7 +157,10 @@ export class PairingSheet {
 
   /** @param button the button under a command: `data-field` names the part the command is in */
   async copy(button: HTMLButtonElement) {
-    const field: HTMLTextAreaElement = this.part(button.dataset.field);
+    // (a button that names no part has nothing to copy)
+    const named = button.dataset.field;
+    if (!named) return;
+    const field: HTMLTextAreaElement = this.part(named);
     field.focus();
     field.select();
     // the clipboard API is missing or forbidden in some Telegram clients; copying the selection still works there
@@ -177,7 +186,7 @@ export class PairingSheet {
       await this.call('/api/tg/settings', { notify });
       this.say(notify ? 'Уведомления включены.' : 'Уведомления выключены.');
     } catch (err) {
-      this.say(err.message, true);
+      this.say(whyOf(err), true);
     }
   }
 
@@ -189,6 +198,6 @@ export class PairingSheet {
     status.textContent = online ? 'Компьютер на связи.' : seenAt ? 'Компьютер сейчас не на связи.' : 'Компьютер ещё не подключён.';
     status.classList.toggle('online', online);
     const notify = this.part('notify');
-    if (document.activeElement !== notify) notify.checked = meta.settings.notify;
+    if (meta.settings && document.activeElement !== notify) notify.checked = meta.settings.notify;
   }
 }

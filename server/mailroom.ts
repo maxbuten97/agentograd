@@ -24,6 +24,7 @@
  */
 
 import { failureReason } from './fetchFailure.ts';
+import { isRecord } from './record.ts';
 import type { letterboxAt } from './letterbox.ts';
 import type { LetterOutcome } from '../types/wire.ts';
 
@@ -81,12 +82,16 @@ function createMailroom({ server, code, machine, box, fetch = globalThis.fetch, 
   /** no report is tried before this moment: the relay did not answer the last one */
   let reportAfter = 0;
   let reachable = true;
-  const timers = [];
+  const timers: NodeJS.Timeout[] = [];
   /** the request that waits for letters now: ended when the mailroom stops */
-  let waiting = null;
+  let waiting: AbortController|null = null;
 
-  /** Asks the relay for letters, telling it which it has and what became of the others. */
-  async function ask(wait) {
+  /**
+   * Asks the relay for letters, telling it which it has and what became of the others.
+   * @param wait whether the answer may wait until there is a letter
+   * @returns what the relay handed over as letters: each is looked at before it is taken (`accept`)
+   */
+  async function ask(wait: boolean): Promise<unknown[]> {
     const telling = outcomes.slice();
     const signals = [AbortSignal.timeout(ASK_TIMEOUT_MS)];
     if (wait) {
@@ -105,27 +110,30 @@ function createMailroom({ server, code, machine, box, fetch = globalThis.fetch, 
       throw new Error(failureReason(err));
     }
     if (!response.ok) throw new Error(`сервер ответил ${response.status}`);
-    const answer = await response.json();
+    const answer: unknown = await response.json();
     // told: these are the relay's to remember now, and nothing of them need stay in the box
     for (const { id, outcome, session } of telling) if (outcome !== 'waiting' && session) box.drop(session, id);
     outcomes = outcomes.filter(outcome => !telling.includes(outcome));
-    return answer && Array.isArray(answer.letters) ? answer.letters : [];
+    return isRecord(answer) && Array.isArray(answer.letters) ? answer.letters : [];
   }
 
-  /** Takes a letter in: into the box, or straight to its outcome when there is nobody to take it. */
-  function accept(letter) {
-    if (!letter || typeof letter !== 'object' || typeof letter.id !== 'string' || !LETTER_ID.test(letter.id)) return;
+  /**
+   * Takes a letter in: into the box, or straight to its outcome when there is nobody to take it.
+   * @param letter what the relay handed over as one (`WireLetter` of types/wire.ts, when it is as it should be)
+   */
+  function accept(letter: unknown) {
+    if (!isRecord(letter) || typeof letter.id !== 'string' || !LETTER_ID.test(letter.id)) return;
     const { id, agent: session, text } = letter;
     // (named again before its outcome has reached the relay: it is where it was)
     if (held.has(id) || answering.has(id) || outcomes.some(outcome => outcome.id === id && outcome.outcome !== 'waiting')) return;
-    if (!box.names(session)) {
+    if (typeof session !== 'string' || !box.names(session)) {
       outcomes.push({ id, outcome: 'nobody', session: null });
       return;
     }
     // An answer to a question: put beside the question, when that very question is still held there.
     // (One this program put down before it was started anew is followed from where it is, like a letter.)
     if (letter.question !== undefined) {
-      const { key, answers } = letter.question && typeof letter.question === 'object' ? letter.question : {};
+      const { key, answers }: Record<string, unknown> = isRecord(letter.question) ? letter.question : {};
       const wellMade = typeof key === 'string' && Array.isArray(answers) && answers.length >= 1 && answers.length <= ANSWERS_MAX
         && answers.every(answer => typeof answer === 'string' && answer.trim() !== '' && answer.length <= ANSWER_MAX);
       if (!wellMade || (box.stateOf(session, id) === 'gone' && !box.answer(session, key, { id, answers }))) {
@@ -152,7 +160,7 @@ function createMailroom({ server, code, machine, box, fetch = globalThis.fetch, 
    * Takes back what nobody will take (a letter, or an answer to a question).
    * @returns whether it was taken after all, a moment before: then it is not lost, whatever it looked like
    */
-  function wasTaken(session, id): boolean {
+  function wasTaken(session: string, id: string): boolean {
     return !box.withdraw(session, id) && box.stateOf(session, id) === 'taken';
   }
 
@@ -162,7 +170,7 @@ function createMailroom({ server, code, machine, box, fetch = globalThis.fetch, 
     for (const [id, letter] of held) {
       const state = box.stateOf(letter.session, id);
       const age = now - letter.at;
-      let outcome = null;
+      let outcome: LetterOutcome|null = null;
       if (state === 'taken') outcome = 'taken';
       // (gone: the box was cleared from under it; nobody to take: the session ended meanwhile)
       else if (state === 'gone' || !box.takes(letter.session)) outcome = 'nobody';
@@ -216,7 +224,7 @@ function createMailroom({ server, code, machine, box, fetch = globalThis.fetch, 
         reachable = true;
       } catch (err) {
         if (!running) return;
-        if (reachable) say(`Сообщения агентам: сервер не отвечает (${err.message}). Повторяю.`);
+        if (reachable) say(`Сообщения агентам: сервер не отвечает (${(err as Error).message}). Повторяю.`);
         reachable = false;
         await new Promise(resolve => { timers.push(setTimeout(resolve, timing.retryMs)); });
       }
@@ -237,9 +245,9 @@ function createMailroom({ server, code, machine, box, fetch = globalThis.fetch, 
       if (waiting) waiting.abort();
     },
     /** Whether a letter to this session would be taken now. */
-    takes: session => box.takes(session),
+    takes: (session: string) => box.takes(session),
     /** The question the agent of this session holds for its person now: { key, items }; null when none. */
-    asked: session => box.asked(session),
+    asked: (session: string) => box.asked(session),
   };
 }
 

@@ -36,8 +36,11 @@ const PROGRAMS = {
 /** A name that is none of the programs. */
 class UnknownProgram extends Error {}
 
+/** Whether a name is that of one of the programs. */
+const isProgram = (name: string): name is keyof typeof PROGRAMS => Object.hasOwn(PROGRAMS, name);
+
 /** An environment without the variables named, by their names in either case (Windows takes them for one). */
-const leftOut = (env, names) => (names.length ? Object.fromEntries(Object.entries(env).filter(([name]) => !names.includes(name.toUpperCase()))) : env);
+const leftOut = (env: Record<string, string|undefined>, names: string[]): Record<string, string|undefined> => (names.length ? Object.fromEntries(Object.entries(env).filter(([name]) => !names.includes(name.toUpperCase()))) : env);
 
 /**
  * The environment a program of the keeper's finds itself in: the keeper's own, less what is not the
@@ -58,15 +61,14 @@ function environmentOf(name: keyof typeof PROGRAMS, { env = process.env, root = 
  * @throws {UnknownProgram}
  */
 function programsFor(names: string[], { root = ROOT, node = process.execPath }: {root?: string, node?: string} = {}): Array<{name: string, title: string, command: string, args: string[], without?: string[]}> {
-  const unknown = names.filter(name => !Object.prototype.hasOwnProperty.call(PROGRAMS, name));
+  const unknown = names.filter(name => !isProgram(name));
   if (unknown.length) throw new UnknownProgram(`Нет такой программы: ${unknown.join(', ')}. Есть: ${Object.keys(PROGRAMS).join(', ')}.`);
-  const wanted = names.length ? Object.keys(PROGRAMS).filter(name => names.includes(name)) : Object.keys(PROGRAMS);
+  const wanted = Object.entries(PROGRAMS).filter(([name]) => !names.length || names.includes(name));
   // (the file of secrets is named to node only where it exists: node refuses to start with one that does not)
   const secrets = fs.existsSync(path.join(root, SECRETS)) ? [`--env-file=${SECRETS}`] : [];
-  return wanted.map(name => {
-    const { title, script, secrets: takesSecrets, without } = PROGRAMS[name];
-    return { name, title, command: node, args: [...(takesSecrets ? secrets : []), script], ...(without.length ? { without } : {}) };
-  });
+  return wanted.map(([name, { title, script, secrets: takesSecrets, without }]) => (
+    { name, title, command: node, args: [...(takesSecrets ? secrets : []), script], ...(without.length ? { without } : {}) }
+  ));
 }
 
-export { ROOT, SECRETS, PROGRAMS, programsFor, environmentOf, leftOut, UnknownProgram };
+export { ROOT, SECRETS, PROGRAMS, programsFor, environmentOf, leftOut, isProgram, UnknownProgram };

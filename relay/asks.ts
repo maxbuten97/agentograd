@@ -153,7 +153,10 @@ function own(ask: Ask, item: number, text: unknown): boolean {
   return true;
 }
 
+/** A question every part of which has its answer. */
+type Answered = Omit<Ask, 'answers'> & {answers: string[]};
+
 /** Whether every part of the question has its answer. */
-const complete = (ask: Ask): ask is Ask & {answers: string[]} => ask.answers.every(answer => answer !== null);
+const complete = (ask: Ask): ask is Answered => ask.answers.every(answer => answer !== null);
 
 export { createAsks, choose, toggle, settle, own, complete, OWN_MAX };

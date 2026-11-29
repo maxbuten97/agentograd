@@ -26,23 +26,29 @@ import { HttpError, sendJson, readJson } from './http.ts';
 import { SettingsError, readSettings, saveSettings } from './settings.ts';
 import { cityAsked } from './args.ts';
 import { writeSecret } from './secrets.ts';
-import { LEVELS } from './redact.ts';
+import { LEVELS, isLevel } from './redact.ts';
+import { isRecord } from './record.ts';
 import { failureReason } from './fetchFailure.ts';
 import { placeOf, setLetters, setOwnWord, lettersNow, HooksError } from './letters.ts';
 import { ROOT, SECRETS, environmentOf } from '../keeper/programs.ts';
 import { stateDir, ask } from '../keeper/control.ts';
 import { readConfig, ConfigError, isBotToken } from '../relay/config.ts';
 import { localAuthorization } from '../relay/local.ts';
+import type { IncomingMessage, ServerResponse } from 'http';
 import type { WeatherWatch } from './weather.ts';
 import type { SetupState } from '../types/setup.ts';
 
+/** The settings file as it is read here (server/settings.ts): whatever is saved there, each field looked at where it is used. */
+type Saved = Record<string, unknown>;
+
+/** What the page sends with a change (server/http.ts `readJson`): whatever was sent, each field looked at before it is used. */
+type Body = Record<string, unknown>;
+
 /**
- * The settings file as it is read here (server/settings.ts): whatever is saved there, each field looked
- * at where it is used. Two of them are looked at in ways the compiler does not follow, and so are of
- * any type to it: `person` (whoever this computer reports for, { name, username }: each of the two is
- * read through `shown`) and `detail` (looked up among the levels there are).
+ * The Telegram side of this computer, as `telegramSide` finds it: with the token of its bot and the
+ * port of its relay, when its settings can be read; or with neither, and with what is the matter.
  */
-type Saved = Record<string, unknown> & {person?: any, detail?: any};
+type Side = {from: 'none'|'file'|'environment'} & ({token: string, port: number, trouble: null} | {token: null, port: null, trouble: string|null});
 
 /** The variable of the file of secrets that holds the token of the bot. */
 const TOKEN = 'TELEGRAM_BOT_TOKEN';
@@ -60,16 +66,16 @@ const BODY_MAX = 4096;
 /** What the person asked cannot be done; the message says why, in words for them. */
 class Refusal extends Error {}
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Whether two texts are the same, found out in a time that does not tell how much of them is. */
-function same(given, wanted) {
+function same(given: string, wanted: string) {
   const [a, b] = [Buffer.from(String(given)), Buffer.from(wanted)];
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 /** A text of the settings file as it is shown: a string, or nothing. */
-const shown = text => (typeof text === 'string' && text ? text : null);
+const shown = (text: unknown): string|null => (typeof text === 'string' && text ? text : null);
 
 /**
  * @param options.town
@@ -109,7 +115,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
    * The Telegram side as its programs will find it when the keeper starts them: where its token
    * comes from, the token itself when it is one, and the port its relay listens on.
    */
-  function telegramSide(): {from: 'none'|'file'|'environment', token: string|null, port: number|null, trouble: string|null} {
+  function telegramSide(): Side {
     const env = environmentOf('tunnel', { root });
     const given = typeof env[TOKEN] === 'string' && env[TOKEN] !== '';
     const from = !given ? 'none' : process.env[TOKEN] ? 'environment' : 'file';
@@ -125,11 +131,12 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
 
   /**
    * Asks the relay of this computer; null when it does not answer, or answers with a refusal.
+   * @param side the Telegram side, when it has a token: the relay is spoken to by it
    * @returns its answer, as it was parsed: what the relay says of its bot ({ bot, address,
    *          link, online }), or of whoever pressed Start ({ linked }) — see `thisComputer` of relay.ts.
    *          It is the answer of another program: of any shape to the compiler, and read here field by field
    */
-  async function askRelay(side, pathname, method): Promise<any> {
+  async function askRelay(side: Extract<Side, {token: string}>, pathname: string, method: 'GET'|'POST'): Promise<any> {
     try {
       const response = await fetch(`http://127.0.0.1:${side.port}${pathname}`, {
         method,
@@ -143,7 +150,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
   }
 
   /** Whether an address of a relay is that of the relay of this computer. */
-  function isLocalRelay(address, port) {
+  function isLocalRelay(address: unknown, port: number): boolean {
     if (typeof address !== 'string' || !URL.canParse(address)) return false;
     const { protocol, hostname, port: itsPort } = new URL(address);
     return protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname) && Number(itsPort || 80) === port;
@@ -177,7 +184,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
     const [relay, programs] = await Promise.all([side.token ? askRelay(side, '/api/local/link', 'GET') : null, programsNow()]);
     const hasCode = Boolean(shown(settings.code));
     const here = hasCode && side.port !== null && isLocalRelay(settings.server, side.port);
-    const person = settings.person && typeof settings.person === 'object' ? { name: shown(settings.person.name), username: shown(settings.person.username) } : null;
+    const person = isRecord(settings.person) ? { name: shown(settings.person.name), username: shown(settings.person.username) } : null;
     return {
       trouble,
       weather: weatherNow(settings),
@@ -198,7 +205,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
         computer: !hasCode ? null : here ? { where: 'here', person, online: relay ? relay.online > 0 : null } : { where: 'elsewhere', server: shown(settings.server) },
       },
       sending: {
-        detail: LEVELS.includes(settings.detail) ? settings.detail : 'names',
+        detail: isLevel(settings.detail) ? settings.detail : 'names',
         digest: settings.digest === true,
         showCity: settings.showCity === true,
         /**
@@ -221,7 +228,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
    * Has the keeper start programs anew, with the settings they find now.
    * @returns those it started; null when there is no keeper to do it
    */
-  async function restart(names): Promise<string[]|null> {
+  async function restart(names: string[]): Promise<string[]|null> {
     const reply = await ask(stateDir(), 'restart', 30000, { programs: names }).catch(() => null);
     return reply && Array.isArray(reply.restarted) ? reply.restarted : null;
   }
@@ -230,7 +237,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
    * What is said after a change when the programs that are to take it up were not started anew:
    * there is no keeper to do it, or the keeper that runs was told to keep other programs than these.
    */
-  const taken = (restarted, names) => (restarted === null
+  const taken = (restarted: string[]|null, names: string[]) => (restarted === null
     ? ' Смотритель сейчас не запущен: изменение вступит в силу, когда он будет запущен (ярлык «Агентоград» или node keeper.ts start).'
     : names.every(name => restarted.includes(name)) ? '' : ' Смотритель запущен без этой программы: остановите его и запустите заново (node keeper.ts stop, затем start).');
 
@@ -239,7 +246,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
    * { off: true } is no weather at all. A city the weather service does not know, or cannot be
    * asked about now, changes nothing: the town keeps the weather it had.
    */
-  async function setCity(body) {
+  async function setCity(body: Body) {
     // (the collector has a weather watch of its own, for what it sends to Telegram: where the keeper
     // runs one, it is started anew to take the city up; where there is none, nothing is amiss)
     if (body.off === true) {
@@ -281,7 +288,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
    * a Start that comes after this.
    * @returns whether there was such a tie
    */
-  async function untieHere(side): Promise<boolean> {
+  async function untieHere(side: Side): Promise<boolean> {
     const { settings } = settingsNow();
     if (!shown(settings.code) || side.port === null || !isLocalRelay(settings.server, side.port)) return false;
     if (side.token) await askRelay(side, '/api/local/link/take', 'POST');
@@ -301,7 +308,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
    * A bot of one's own: { token: "<the token @BotFather gave>" } connects it, { token: null } takes
    * it away again (and with it this computer's tie to whoever it reports for through that bot).
    */
-  async function setToken(body) {
+  async function setToken(body: Body) {
     const side = telegramSide();
     if (side.from === 'environment') throw new Refusal(`Токен бота задан переменной окружения ${TOKEN}: отсюда его не изменить.`);
     if (body.token === null) {
@@ -318,7 +325,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
   }
 
   /** { untie: true }: this computer reports for nobody any more, until somebody presses Start by the link again. */
-  async function setComputer(body) {
+  async function setComputer(body: Body) {
     if (body.untie !== true) throw new Refusal('Неизвестное действие.');
     if (!(await untieHere(telegramSide()))) throw new Refusal('Этот компьютер и не был привязан через своего бота.');
     return `Компьютер отвязан.${taken(await restart(['collector']), ['collector'])}`;
@@ -329,25 +336,28 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
    * whether it takes letters for the agents: { letters: boolean }; and whether the agents' questions
    * are put to the person in Telegram too: { questions: boolean }; any of them.
    */
-  async function setSending(body) {
+  async function setSending(body: Body) {
     // Everything that is asked for is looked at before anything is done: a request that cannot be
     // taken whole changes nothing.
-    for (const name of ['letters', 'questions', 'digest', 'showCity']) {
-      if (body[name] !== undefined && typeof body[name] !== 'boolean') throw new Refusal('Неизвестное значение.');
-    }
-    if (body.detail !== undefined && !LEVELS.includes(body.detail)) throw new Refusal(`Уровень деталей должен быть одним из: ${LEVELS.join(', ')}.`);
+    /** A switch as the page sent it: on, off, or not said; anything else is no switch. */
+    const switchOf = (value: unknown): boolean|undefined => {
+      if (value === undefined || typeof value === 'boolean') return value;
+      throw new Refusal('Неизвестное значение.');
+    };
+    const asked = { letters: switchOf(body.letters), questions: switchOf(body.questions), digest: switchOf(body.digest), showCity: switchOf(body.showCity) };
+    if (body.detail !== undefined && !isLevel(body.detail)) throw new Refusal(`Уровень деталей должен быть одним из: ${LEVELS.join(', ')}.`);
     const { settings } = settingsNow();
-    const letters = body.letters !== undefined ? body.letters : settings.letters === true;
-    const questions = body.questions !== undefined ? body.questions : settings.questions === true;
+    const letters = asked.letters !== undefined ? asked.letters : settings.letters === true;
+    const questions = asked.questions !== undefined ? asked.questions : settings.questions === true;
     // (the answers come the way letters do: without letters there is nothing to hold a question for)
-    if (body.questions && !letters) throw new Refusal('Сначала включите сообщения агентам.');
+    if (asked.questions && !letters) throw new Refusal('Сначала включите сообщения агентам.');
 
     const changes: Record<string, unknown> = {};
     let said = 'Сохранено.';
     // The hooks of Claude Code are made to agree with it here, at once: a collector that does not run
     // would not do it, and one that is started anew finds it done; the sessions that are open pick them
     // up. What cannot be done is said, and nothing is saved.
-    if (body.letters !== undefined || (body.questions !== undefined && letters)) {
+    if (asked.letters !== undefined || (asked.questions !== undefined && letters)) {
       try {
         setLetters(letters, lettersPlace, { questions });
       } catch (err) {
@@ -355,21 +365,22 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
         throw new Refusal(err.message);
       }
     }
-    if (body.letters !== undefined) {
-      changes.letters = body.letters || null;
-      said = body.letters
+    if (asked.letters !== undefined) {
+      changes.letters = asked.letters || null;
+      said = asked.letters
         ? 'Сообщения агентам включены. Сессия Claude Code, открытая раньше, начнёт принимать их, когда закончит очередной ход; если не начнёт — откройте её заново.'
         : 'Сообщения агентам выключены.';
     }
-    if (body.questions !== undefined) {
-      changes.questions = body.questions || null;
-      said = body.questions
+    if (asked.questions !== undefined) {
+      changes.questions = asked.questions || null;
+      said = asked.questions
         ? 'Готово: вопросы агентов с вариантами ответа будут приходить и в Telegram, кнопками. В окне сессии вопрос остаётся как был: ответить можно там или в Telegram, кто первый.'
         : 'Выключено: вопросы агентов остаются только в окне сессии.';
     }
     if (body.detail !== undefined) changes.detail = body.detail;
     // (kept in the file only while they are on: see server/collector.ts)
-    for (const name of ['digest', 'showCity']) if (body[name] !== undefined) changes[name] = body[name] || null;
+    if (asked.digest !== undefined) changes.digest = asked.digest || null;
+    if (asked.showCity !== undefined) changes.showCity = asked.showCity || null;
     if (!Object.keys(changes).length) throw new Refusal('Нечего менять.');
     saveSettings(changes);
     return `${said}${taken(await restart(['collector']), ['collector'])}`;
@@ -380,7 +391,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
    * Claude Code, or taken away, here and at once; it is kept nowhere else, and the waiters look at
    * that very file: no setting is saved for it, and no program is started anew.
    */
-  async function setWord(body) {
+  async function setWord(body: Body) {
     if (typeof body.on !== 'boolean') throw new Refusal('Неизвестное значение.');
     // (it is a word about letters: on a computer that takes none there is nothing to give it to)
     if (body.on && settingsNow().settings.letters !== true) throw new Refusal('Сначала включите сообщения агентам.');
@@ -431,7 +442,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
    * first, and is not allowed when it asks), and, where the browser says where it comes from, comes
    * from this very address.
    */
-  function guard(req) {
+  function guard(req: IncomingMessage) {
     const origin = req.headers.origin;
     if (origin !== undefined && origin !== `http://${req.headers.host}`) throw new HttpError(403, 'origin');
     const site = req.headers['sec-fetch-site'];
@@ -441,7 +452,8 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
     if (typeof key !== 'string' || !same(key, pageKey)) throw new HttpError(403, 'key');
   }
 
-  const ACTIONS = { '/api/setup/city': setCity, '/api/setup/telegram': setToken, '/api/setup/computer': setComputer, '/api/setup/sending': setSending, '/api/setup/word': setWord };
+  /** What the page may change, by the address it asks at: each says what became of the change, in words for the person. */
+  const ACTIONS: Record<string, (body: Body) => Promise<string>> = { '/api/setup/city': setCity, '/api/setup/telegram': setToken, '/api/setup/computer': setComputer, '/api/setup/sending': setSending, '/api/setup/word': setWord };
   /**
    * One change at a time. (A change takes a moment: a city is looked up, programs are started anew.
    * Two of them at once, from two windows of the town, would undo each other half way.)
@@ -449,7 +461,7 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
   let changing = false;
 
   /** Answers a request for /api/setup or something under it. */
-  async function handle(req, res, pathname): Promise<void> {
+  async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
     try {
       if (pathname === '/api/setup') {
         if (req.method !== 'GET') throw new HttpError(405, 'method');
@@ -473,7 +485,10 @@ function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date
       }
       return sendJson(res, 200, { said, ...(await state()) });
     } catch (err) {
-      if (res.headersSent) return res.end();
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
       if (err instanceof Refusal) return sendJson(res, 400, { error: err.message });
       if (err instanceof SettingsError) return sendJson(res, 409, { error: err.message });
       if (err instanceof HttpError) return sendJson(res, err.status, { error: err.message });

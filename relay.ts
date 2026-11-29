@@ -42,6 +42,10 @@ import { buildCollector } from './relay/bundle.ts';
 import { createStaticHandler, send, MIME } from './server/static.ts';
 import { HttpError, sendJson, readJson } from './server/http.ts';
 import { endWithStarter } from './server/lifeline.ts';
+import type { Config } from './relay/config.ts';
+import type { View } from './relay/hub.ts';
+import type { News } from './relay/notifier.ts';
+import type { StreamState } from './types/stream.ts';
 
 /**
  * The page runs inside Telegram: scripts only from here and from telegram.org (the Mini App
@@ -63,7 +67,7 @@ const PAGE_HEADERS = {
 };
 
 async function main() {
-  let config;
+  let config: Config;
   try {
     config = readConfig(process.argv.slice(2), process.env);
   } catch (err) {
@@ -84,19 +88,20 @@ async function main() {
   const collectorProgram = buildCollector(config.publicUrl);
   const serveStatic = createStaticHandler(path.join(import.meta.dirname, 'public'), { index: 'tg.html', headers: PAGE_HEADERS });
   const streams = new Set<http.ServerResponse>();
-  const lastReportAt = new Map();
+  /** when the last report of each person came */
+  const lastReportAt = new Map<string, number>();
   /** which message of the bot was about which agent: an answer to one is a letter to that agent */
   const threads = new Threads(config.dataDir);
   /** the letters on their way to people's computers; what becomes of each is told to its writer by the bot */
-  const post = createPost({ outcome: (userId, letter, outcome) => bot && bot.settled(userId, letter, outcome) });
+  const post = createPost({ outcome: (userId, letter, outcome) => { if (bot) bot.settled(userId, letter, outcome); } });
 
-  function admit(userId) {
+  function admit(userId: string): 'ok'|'closed'|'full' {
     if (config.allowUsers && !config.allowUsers.has(userId)) return 'closed';
     if (!store.get(userId) && store.users.size >= config.maxUsers) return 'full';
     return 'ok';
   }
 
-  function forget(userId) {
+  function forget(userId: string) {
     store.remove(userId);
     hub.forget(userId);
     notifier.forget(userId);
@@ -111,12 +116,12 @@ async function main() {
     ? createBot({ api: telegramApi(config.botToken), config, store, codes, hub, admit, forget, statusOf, dayLines, local, post, threads })
     : null;
 
-  const tell = (userId, messages) => {
+  const tell = (userId: string, messages: News[]) => {
     if (bot) for (const message of messages) bot.notify(userId, message);
   };
 
   /** Tells a person in Telegram about what just changed in their town, if anything deserves it. */
-  function announce(userId, now) {
+  function announce(userId: string, now: number) {
     const view = hub.view(userId, now);
     if (!view.collector.online) return; // an old report says nothing about what is happening now
     tell(userId, notifier.review(userId, view.agents, now, { watched: hub.isWatched(userId), weather: view.weather }));
@@ -125,18 +130,18 @@ async function main() {
   // ---- collectors -----------------------------------------------------------------------------
 
   /** Whose collector is asking: by the personal code it carries. */
-  function ownerOf(req) {
+  function ownerOf(req: http.IncomingMessage) {
     const header = req.headers.authorization || '';
     const owner = header.startsWith('Bearer ') ? codes.read(header.slice(7)) : null;
     const user = owner ? store.get(owner.userId) : null;
-    if (!user || user.generation !== owner.generation || admit(owner.userId) !== 'ok') throw new HttpError(401, 'code');
+    if (!owner || !user || user.generation !== owner.generation || admit(owner.userId) !== 'ok') throw new HttpError(401, 'code');
     return owner;
   }
 
   /** The name a computer gives itself among the computers of its person; null for what is no such name. */
-  const machineOf = body => (typeof body.machine === 'string' && /^[\w-]{1,64}$/.test(body.machine) ? body.machine : null);
+  const machineOf = (body: Record<string, unknown>) => (typeof body.machine === 'string' && /^[\w-]{1,64}$/.test(body.machine) ? body.machine : null);
 
-  async function acceptReport(req, res) {
+  async function acceptReport(req: http.IncomingMessage, res: http.ServerResponse) {
     const owner = ownerOf(req);
 
     const arrivedAt = Date.now();
@@ -159,7 +164,7 @@ async function main() {
    * A collector asks for the letters written to the agents of its computer, and tells what became
    * of those it was given. With nothing for it, the answer waits for a letter (for a while).
    */
-  async function handLetters(req, res) {
+  async function handLetters(req: http.IncomingMessage, res: http.ServerResponse) {
     const owner = ownerOf(req);
     const body = await readJson(req, 64 * 1024);
     const machine = machineOf(body);
@@ -169,11 +174,18 @@ async function main() {
 
   // ---- the Mini App ---------------------------------------------------------------------------
 
-  function openStream(req, res, userId) {
-    const write = view => {
-      const user = store.get(userId);
-      const settings = { notify: Boolean(user && user.notify), botCanWrite: Boolean(bot && user && user.started) };
-      res.write(`event: state\ndata: ${JSON.stringify({ serverTime: Date.now(), ...view, settings })}\n\n`);
+  /**
+   * What a person has set here, and whether the bot may write to them, as their page is told it. Of
+   * one who is not there (they have removed themself: /stop in the bot) nothing is on.
+   */
+  function settingsOf(userId: string): NonNullable<StreamState['settings']> {
+    const user = store.get(userId);
+    return { notify: Boolean(user && user.notify), botCanWrite: Boolean(bot && user && user.started) };
+  }
+
+  function openStream(req: http.IncomingMessage, res: http.ServerResponse, userId: string) {
+    const write = (view: View) => {
+      res.write(`event: state\ndata: ${JSON.stringify({ serverTime: Date.now(), ...view, settings: settingsOf(userId) } satisfies StreamState)}\n\n`);
     };
     const leave = hub.watch(userId, write);
     if (!leave) throw new HttpError(429, 'too many windows');
@@ -192,15 +204,28 @@ async function main() {
     });
   }
 
-  const pairingOf = userId => pairingCommands(config.publicUrl, codes.issue(userId, store.get(userId).generation));
+  /**
+   * A person whose request is being answered, as they stand now. A request waits (for its body, for
+   * Telegram), and the person may remove themself meanwhile (/stop in the bot): then there is nobody
+   * to answer for, and the request ends as one of a person who has not signed in. (Their page brings
+   * them back with its next request, as on first contact.)
+   * @throws {HttpError} 401 when the person is not there
+   */
+  function personOf(userId: string) {
+    const user = store.get(userId);
+    if (!user) throw new HttpError(401, 'sign-in');
+    return user;
+  }
 
-  async function miniApp(req, res, pathname) {
+  const pairingOf = (userId: string) => pairingCommands(config.publicUrl, codes.issue(userId, personOf(userId).generation));
+
+  async function miniApp(req: http.IncomingMessage, res: http.ServerResponse, pathname: string) {
     const header = req.headers.authorization || '';
     const person = header.startsWith('tma ') ? readSignIn(header.slice(4), config.botToken, { maxAgeSec: config.signInMaxAgeSec }) : null;
     if (!person) throw new HttpError(401, 'sign-in');
     const admission = admit(person.id);
     if (admission !== 'ok') throw new HttpError(403, admission);
-    const user = store.ensure(person.id, Date.now());
+    store.ensure(person.id, Date.now());
 
     if (pathname === '/api/tg/events') {
       if (req.method !== 'GET') throw new HttpError(405, 'method');
@@ -210,6 +235,8 @@ async function main() {
     const body = await readJson(req, 4096);
 
     if (pathname === '/api/tg/code') {
+      // (the person as they stand now, the body read: see `personOf`)
+      const user = personOf(person.id);
       if (body.rotate === true) store.update(person.id, { generation: user.generation + 1 });
       // sending is possible only when a bot runs here and Telegram lets it write to this person
       const sent = body.send === true && bot ? await bot.sendPairing(person.id) : false;
@@ -218,16 +245,17 @@ async function main() {
     if (pathname === '/api/tg/settings') {
       if (typeof body.notify === 'boolean') store.update(person.id, { notify: body.notify });
       hub.publish(person.id, Date.now());
-      return sendJson(res, 200, { notify: store.get(person.id).notify });
+      return sendJson(res, 200, { notify: personOf(person.id).notify });
     }
     throw new HttpError(404, 'not found');
   }
 
   // ---- the computer this relay runs on (relay/local.ts) -----------------------------------------
 
-  function thisComputer(req, res, pathname) {
-    // (to whoever has no key there is nothing here: not even a door to knock at)
-    if (!local || !local.allows(req.headers.authorization)) throw new HttpError(404, 'not found');
+  function thisComputer(req: http.IncomingMessage, res: http.ServerResponse, pathname: string) {
+    // (to whoever has no key there is nothing here: not even a door to knock at; and the tie is there
+    // only where there is a bot: the two are made together)
+    if (!local || !bot || !local.allows(req.headers.authorization)) throw new HttpError(404, 'not found');
 
     // how the bot stands, where the town is open to Telegram, and the link that ties the computer to its person
     if (pathname === '/api/local/link' && req.method === 'GET') {
@@ -242,15 +270,16 @@ async function main() {
     if (pathname === '/api/local/link/take' && req.method === 'POST') {
       const person = local.take();
       const user = person ? store.get(person.id) : null;
-      return sendJson(res, 200, { linked: user ? { name: person.name, username: person.username, code: codes.issue(person.id, user.generation) } : null });
+      return sendJson(res, 200, { linked: person && user ? { name: person.name, username: person.username, code: codes.issue(person.id, user.generation) } : null });
     }
     throw new HttpError(404, 'not found');
   }
 
   // ---- routing --------------------------------------------------------------------------------
 
-  async function route(req, res) {
-    if (!URL.canParse(req.url, 'http://relay')) throw new HttpError(400, 'address');
+  async function route(req: http.IncomingMessage, res: http.ServerResponse) {
+    // (a request that comes to a server names what it asks for: Node leaves that open only for what is no such request)
+    if (req.url === undefined || !URL.canParse(req.url, 'http://relay')) throw new HttpError(400, 'address');
     const { pathname } = new URL(req.url, 'http://relay');
 
     if (pathname === '/api/collector/push') {

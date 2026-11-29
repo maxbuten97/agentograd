@@ -41,9 +41,9 @@ const HAND_OVER = 2;
  * In every other (a program that runs `claude -p`, a script of the SDK) the session is over with its
  * turn and nobody would write to it; and a waiter there would keep the run from ending. A way this
  * list does not know is taken for such a one: a session that takes no letters is a small loss, a
- * program that hangs is not.
+ * program that hangs is not. (Asked with whatever Claude Code named: where it named no way, with nothing.)
  */
-const HOSTS = new Set(['cli', 'claude-vscode', 'claude-desktop']);
+const HOSTS: Set<string|undefined> = new Set(['cli', 'claude-vscode', 'claude-desktop']);
 
 /**
  * What Claude Code tells a hook about the session it is started in.
@@ -131,7 +131,7 @@ async function wait({ box, session, claude, pid = process.pid, clock = Date.now,
  *        where the box is, and how the person's rule about letters stands (see `wait`)
  */
 async function main({ lettersDir, word, env = process.env }: {lettersDir: string, word?: () => ({sign: string}|null), env?: Record<string, string|undefined>}) {
-  let outcome = { code: QUIET, text: null };
+  let outcome: Awaited<ReturnType<typeof wait>> = { code: QUIET, text: null };
   try {
     const told = await readInput(process.stdin);
     const claude = Number(env.CLAUDE_PID);

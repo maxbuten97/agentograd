@@ -89,7 +89,7 @@ function lettersNow({ claudeSettings, claudeRule, lettersDir, node, program }: P
   const ownWord = granted(claudeRule) !== null;
   try {
     // (the settings are looked into first: that they cannot be read is to be said whatever else holds)
-    const hooked = Boolean(program) && installed(claudeSettings, { node, program }, { questions });
+    const hooked = program ? installed(claudeSettings, { node, program }, { questions }) : false;
     return { on: hooked && letterboxAt(lettersDir).isOpen(), trouble: null, ownWord };
   } catch (err) {
     if (!(err instanceof HooksError)) throw err;

@@ -5,10 +5,10 @@
 
 import type { Standing } from './supervisor.ts';
 
-const two = n => String(n).padStart(2, '0');
+const two = (n: number) => String(n).padStart(2, '0');
 
 /** "15:08" when that was today, "24.11, 15:08" when it was another day */
-function when(at, now) {
+function when(at: number, now: number): string {
   const [then, today] = [new Date(at), new Date(now)];
   const time = `${two(then.getHours())}:${two(then.getMinutes())}`;
   return then.toDateString() === today.toDateString() ? time : `${two(then.getDate())}.${two(then.getMonth() + 1)}, ${time}`;
@@ -19,18 +19,21 @@ function when(at, now) {
  * Windows gives a program that crashed or was cut off, which are known by how Windows writes them
  * (0xC0000005, not 3221225477).
  */
-const codeWords = code => (code > 0x7fffffff ? `0x${code.toString(16).toUpperCase()}` : String(code));
+const codeWords = (code: number) => (code > 0x7fffffff ? `0x${code.toString(16).toUpperCase()}` : String(code));
 
-/** How one program stands, in a few words. */
-function standing(program, now) {
+/**
+ * How one program stands, in a few words. (`!`: a program that runs has a moment it was started at,
+ * and one that waits, a moment it will be started at again: the supervisor sets each with the state.)
+ */
+function standing(program: Standing, now: number): string {
   // (a program is started once to begin with: what it was started beyond that are its restarts)
   const again = program.starts > 1 ? `, перезапусков: ${program.starts - 1}` : '';
   switch (program.state) {
     case 'running':
-      return `работает с ${when(program.since, now)} (процесс ${program.pid})${again}`;
+      return `работает с ${when(program.since!, now)} (процесс ${program.pid})${again}`;
     case 'waiting':
       // (why it does not run is in the journal of the keeper: it stopped, was ended from outside, or could not be started)
-      return `не работает${program.exitCode === null ? '' : ` (код ${codeWords(program.exitCode)})`}, снова запущу в ${when(program.retryAt, now)}${again}`;
+      return `не работает${program.exitCode === null ? '' : ` (код ${codeWords(program.exitCode)})`}, снова запущу в ${when(program.retryAt!, now)}${again}`;
     case 'refused':
       return 'не настроена: программа не принимает свои настройки и не запускается';
     default:

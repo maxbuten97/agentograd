@@ -99,7 +99,7 @@ class Store {
 
   /** Writes the user list at once (also called on shutdown). The file is replaced, never half-written. */
   flush() {
-    clearTimeout(this.saveTimer);
+    if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
     const temporary = `${this.file}.tmp`;
     fs.writeFileSync(temporary, JSON.stringify(Object.fromEntries(this.users), null, 2), { mode: 0o600 });

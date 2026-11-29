@@ -10,7 +10,7 @@
 import { spawnSync } from 'child_process';
 
 /** A script as PowerShell takes it whole: its UTF-16 text in base64. */
-const encoded = lines => Buffer.from(lines.join('\n'), 'utf16le').toString('base64');
+const encoded = (lines: string[]) =>Buffer.from(lines.join('\n'), 'utf16le').toString('base64');
 
 /**
  * Runs a script and waits for it.

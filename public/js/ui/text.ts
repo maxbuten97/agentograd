@@ -84,7 +84,7 @@ const readable = (name: string) => String(name).replace(/[_-]+/g, ' ').trim();
  * The tool name and the detail may be absent: a collector can be told not to send them.
  */
 function activityParts(activity: Activity): {phrase: string, detail: string|null} {
-  const wording = TOOL_PHRASES[activity.tool];
+  const wording = activity.tool ? TOOL_PHRASES[activity.tool] : undefined;
   let detail = activity.detail || null;
   let phrase = Array.isArray(wording) ? wording[detail ? 0 : 1] : wording;
   if (!phrase && activity.tool && activity.tool.startsWith('mcp__')) {
@@ -117,7 +117,7 @@ const ERRORS = lookup({
 });
 
 /** @param code what a turn ended with (`error` of a sheet) @returns */
-export const errorName = (code: string|null): string => ERRORS[code] || readable(code || '');
+export const errorName = (code: string|null): string => (code && ERRORS[code]) || readable(code || '');
 
 // ---------------------------------------------------------------------------------------------
 // The limits of the account (the readings of sim/presence.ts limitAt and limitsAt)
@@ -271,7 +271,7 @@ export function placeLine(actor: {arrived: boolean, spot: {zone: string, act?: s
   const spot = actor.spot;
   if (!actor.arrived) return ON_THE_WAY[spot.zone] || 'В ПУТИ';
   if (spot.act === 'paint' && actor.easelTitle) return `ДОМА · РИСУЕТ «${actor.easelTitle}»`;
-  return PASTIMES[spot.act] || PLACES[spot.zone] || '';
+  return (spot.act && PASTIMES[spot.act]) || PLACES[spot.zone] || '';
 }
 
 /** "45 С", "12 МИН", "2 Ч 14 МИН" @param ms */
@@ -295,9 +295,10 @@ export function duration(ms: number) {
 export function turnScore(fact: Pick<Sheet, 'turn'|'turnStartedAt'>, until: number): string[] {
   const turn = fact.turn;
   if (!turn || !turn.calls) return [];
-  const whole = Boolean(fact.turnStartedAt);
-  const from = whole ? '' : 'ОТ ';
-  const time = whole ? duration(until - fact.turnStartedAt) : null;
+  /** when the turn began; nothing where its beginning was not read */
+  const startedAt = fact.turnStartedAt;
+  const from = startedAt ? '' : 'ОТ ';
+  const time = startedAt ? duration(until - startedAt) : null;
   const calls = `ДЕЙСТВИЙ: ${from}${turn.calls}`;
   const files = `ФАЙЛОВ: ${from}${turn.files}`;
   const failed = turn.failed ? `ОШИБОК: ${from}${turn.failed}` : null;
@@ -319,7 +320,7 @@ export const modelName = (model: string|null) => modelTitle(model).toUpperCase()
 
 const ENTRYPOINTS = lookup({ 'claude-desktop': 'DESKTOP', 'claude-vscode': 'VS CODE', cli: 'CLI', 'sdk-cli': 'CLI' });
 /** @param entrypoint what the session was started from (`entrypoint` of a sheet) @returns '' for one the town has no word for */
-export const entrypointName = (entrypoint: string|null): string => ENTRYPOINTS[entrypoint] || '';
+export const entrypointName = (entrypoint: string|null): string => (entrypoint && ENTRYPOINTS[entrypoint]) || '';
 
 // ---------------------------------------------------------------------------------------------
 // The weather (the air of sim/weather.ts)

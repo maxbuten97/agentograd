@@ -32,7 +32,7 @@ const LICENCE = 'NODE-LICENSE.txt';
 class CannotBuild extends Error {}
 
 /** Which Node.js a program is: its version as it tells it (v24.14.1); null when it tells none. */
-function versionOf(node) {
+function versionOf(node: string): string|null {
   const asked = spawnSync(node, ['-p', 'process.version'], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
   const version = String(asked.stdout || '').trim();
   return asked.status === 0 && /^v\d+\.\d+\.\d+(-[\w.]+)?$/.test(version) ? version : null;
@@ -55,10 +55,10 @@ function licenceOf(node: string, licences: string): string {
   return file;
 }
 
-const isPlain = text => /^[\x20-\x7e]+$/.test(text);
+const isPlain = (text: string) => /^[\x20-\x7e]+$/.test(text);
 
 /** A folder by a name IExpress can read: the name it has, or the short one Windows keeps for it; null when neither is plain. */
-function plainName(dir) {
+function plainName(dir: string): string|null {
   if (isPlain(dir)) return dir;
   const asked = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'for', '%I', 'in', `("${dir}")`, 'do', '@echo', '%~sI'], { encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true });
   const short = String(asked.stdout || '').trim();
@@ -66,7 +66,7 @@ function plainName(dir) {
 }
 
 /** The directive file of IExpress for the files of `staging`, to make `target`. */
-function directives(staging, files, target) {
+function directives(staging: string, files: string[], target: string): string {
   return [
     '[Version]', 'Class=IEXPRESS', 'SEDVersion=3',
     '[Options]', 'PackagePurpose=InstallApp', 'ShowInstallProgramWindow=0', 'HideExtractAnimation=1', 'UseLongFileName=1', 'InsideCompressed=0',
@@ -109,7 +109,8 @@ function build({ root, node = null, tmp = os.tmpdir(), licences = LICENCES_DIR }
   if (process.platform !== 'win32') throw new CannotBuild('Установщик собирается только в Windows: его делает IExpress, который в неё входит.');
   const iexpress = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'iexpress.exe');
   if (!fs.existsSync(iexpress)) throw new CannotBuild(`В этой Windows нет IExpress (${iexpress}).`);
-  const licence = node ? licenceOf(node, licences) : null;
+  /** the Node.js that is carried inside, with the licence that goes wherever it goes; null: none is carried */
+  const carried = node ? { node, licence: licenceOf(node, licences) } : null;
   const base = plainName(tmp);
   if (!base) throw new CannotBuild(`IExpress читает только пути из латинских букв, а временная папка называется иначе: ${tmp}. Задайте переменной TEMP папку с простым именем.`);
 
@@ -124,9 +125,9 @@ function build({ root, node = null, tmp = os.tmpdir(), licences = LICENCES_DIR }
     fs.writeFileSync(path.join(staging, 'package.json'), `${JSON.stringify({ type: 'module' })}\n`);
     // (a command file of Windows wants its lines ended the way Windows ends them, however this project keeps it)
     fs.writeFileSync(path.join(staging, 'setup.cmd'), fs.readFileSync(path.join(SETUP_DIR, 'setup.cmd'), 'utf8').replace(/\r?\n/g, '\r\n'));
-    if (node) {
-      fs.copyFileSync(node, path.join(staging, 'node.exe'));
-      fs.copyFileSync(licence, path.join(staging, LICENCE));
+    if (carried) {
+      fs.copyFileSync(carried.node, path.join(staging, 'node.exe'));
+      fs.copyFileSync(carried.licence, path.join(staging, LICENCE));
     }
     const files = fs.readdirSync(staging).sort();
     const target = path.join(work, 'setup.exe');

@@ -4,7 +4,8 @@
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "lib": ["es2024", "dom", "dom.iterable"],
-    "types": ["node"]
+    "types": ["node"],
+    "strict": false
   },
   "include": ["test/**/*.ts", "testkit/**/*.ts", "types/*.ts", "types/page/*.d.ts"]
 }

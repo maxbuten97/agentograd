@@ -145,7 +145,10 @@ describe('a question of an agent, to Telegram and back', () => {
     endHook(second.child);
     await second.ended;
     relay.press(next.markup.inline_keyboard[0][0].callback_data);
-    assert.ok(await relay.told(/^⚠️ shop: ответ не понадобился — на этот вопрос уже ответили в окне сессии, или сессия закрыта\.$/), relay.messages().join('\n---\n'));
+    // Too late either way, and the person is told so. In which words depends on what the relay knows
+    // by the time of the press: that the question is held no more (its computer has reported so: the
+    // bot has closed it), or not yet (then the answer goes to the computer, and comes back not needed).
+    assert.ok(await relay.told(/^⚠️ shop: ответ не понадобился — на этот вопрос уже ответили в окне сессии, или сессия закрыта\.$|^Этот вопрос уже не ждёт ответа\.$/), relay.messages().join('\n---\n'));
     assert.doesNotMatch(relay.messages().join('\n'), /ответ передан — «Малый»/);
 
     // ---- questions are turned off: their hook goes, the hooks of the letters stay --------------------

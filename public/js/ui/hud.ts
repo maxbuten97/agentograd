@@ -16,7 +16,8 @@ import { shortDate } from '../sim/daybook.ts';
 import { SKINS } from './skins.ts';
 import type { Machine } from '../gfx/machines.ts';
 import type { Air } from '../sim/weather.ts';
-import type { CastActor, TownLimit } from '../sim/director.ts';
+import type { Actor } from '../sim/actor.ts';
+import type { TownLimit } from '../sim/director.ts';
 import type { DaySummary } from '../sim/daybook.ts';
 import type { Box } from '../world/map.ts';
 import type { Skin } from './skins.ts';
@@ -62,11 +63,11 @@ export interface HudModel {
    */
   notice: string[]|null;
   /** the agents of the town, in the order of their places */
-  agents: CastActor[];
+  agents: Actor<'agent'>[];
   /** whoever the camera watches: an agent or a helper */
-  selected: CastActor|null;
+  selected: Actor|null;
   /** what an actor is called */
-  nameOf: (actor: CastActor) => string;
+  nameOf: (actor: Actor) => string;
   /** the clock the fact sheets are stamped with */
   now: number;
   /** the totals of the day (sim/daybook.ts), worked out only while their window is open */
@@ -91,8 +92,8 @@ const LINE_COLORS = { clock: c3('777'), place: c3('667') };
 /** Degrees are shown in the colour of what they feel like: frost, a mild day, heat. @param tempC */
 const warmthColor = (tempC: number) => (tempC < 0 ? c3('477') : tempC >= 25 ? c3('752') : c3('774'));
 
-/** Colours of the kinds of work in the day's totals. */
-const KIND_COLORS = {
+/** Colours of the kinds of work in the day's totals (asked by whatever name a report has for a kind: one this table does not know is "the rest"). */
+const KIND_COLORS: Record<string, string|undefined> & {other: string} = {
   code: c3('774'), research: c3('577'), terminal: c3('362'), web: c3('247'), delegate: c3('750'),
   plan: c3('735'), ask: c3('722'), integration: c3('667'), report: c3('574'), other: c3('445'),
 };
@@ -128,7 +129,7 @@ const SHEET_KEY = { settings: ' · P НАСТРОЙКИ', computer: ' · P ПК'
 /** The last lines of the help window: what the keys do, or, where there are fingers and no keys, what a touch does. */
 const keyNotes = (sheetButton: HudModel['sheetButton']) => [
   '1/2 ПРИСТАВКА · S ЗВУК · C ЭКРАН · D ДЕМО',
-  `T ВРЕМЯ СУТОК · A АВТОКАМЕРА${SHEET_KEY[sheetButton] || ''}`,
+  `T ВРЕМЯ СУТОК · A АВТОКАМЕРА${sheetButton ? SHEET_KEY[sheetButton] : ''}`,
   'I ИТОГИ ДНЯ (ИЛИ ЩЕЛЧОК ПО СЕРВЕРНОЙ)',
   'TAB СЛЕДУЮЩИЙ · ←→ ОБЗОР · +/- МАСШТАБ',
 ];
@@ -143,7 +144,6 @@ export class Hud {
   declare helpOpen: boolean;
   declare statsOpen: boolean;
   declare typing: { key: string; since: number; };
-  declare skin: Skin|null;
 
   constructor() {
     /** what of the latest picture can be clicked, in screen pixels, and what a click on it asks for */
@@ -152,8 +152,6 @@ export class Hud {
     /** the window with the totals of the day */
     this.statsOpen = false;
     this.typing = { key: '', since: 0 };
-    /** how the machine in use draws the parts of the interface; set on every draw */
-    this.skin = null;
   }
 
   /**
@@ -174,18 +172,19 @@ export class Hud {
    */
   draw(ctx: CanvasRenderingContext2D, width: number, height: number, model: HudModel) {
     this.regions = [];
-    this.skin = SKINS[model.machine.skin];
+    /** how the machine in use draws the parts of the interface */
+    const skin = SKINS[model.machine.skin];
     this.drawWeather(ctx, height, model);
-    this.drawTop(ctx, width, model);
-    this.drawPanel(ctx, width, height, model);
+    this.drawTop(ctx, skin, width, model);
+    this.drawPanel(ctx, skin, width, height, model);
     const windowOpen = this.helpOpen || this.statsOpen;
-    if (model.notice && !windowOpen) this.drawNotice(ctx, width, height, model.notice);
-    if (this.statsOpen) this.drawStats(ctx, width, height, model);
-    if (this.helpOpen) this.drawHelp(ctx, width, height, model);
+    if (model.notice && !windowOpen) this.drawNotice(ctx, skin, width, height, model.notice);
+    if (this.statsOpen) this.drawStats(ctx, skin, width, height, model);
+    if (this.helpOpen) this.drawHelp(ctx, skin, width, height, model);
   }
 
-  /** @param ctx @param width @param model */
-  drawTop(ctx: CanvasRenderingContext2D, width: number, model: HudModel) {
+  /** @param skin how the machine in use draws the parts of the interface (the same for every part below) */
+  drawTop(ctx: CanvasRenderingContext2D, skin: Skin, width: number, model: HudModel) {
     // Laid out from the right edge; on a narrow screen the leftmost ones are left out (their keys
     // still work). So the order is the priority: what a phone, which has no keys, must keep goes right.
     const buttons: Array<{label: string, action: Action, lit: boolean, alarm?: boolean}> = [
@@ -214,7 +213,7 @@ export class Hud {
       const w = textWidth(button.label) + 7;
       if (x - w < 2) break;
       x -= w;
-      this.skin.button(ctx, x, 3, w, 11, button.label, button.alarm ? 'alarm' : button.lit ? 'lit' : 'idle');
+      skin.button(ctx, x, 3, w, 11, button.label, button.alarm ? 'alarm' : button.lit ? 'lit' : 'idle');
       this.regions.push({ x, y: 3, w, h: 11, action: button.action });
       x -= 2;
     }
@@ -227,15 +226,15 @@ export class Hud {
     const top = line.own ? SECOND_ROW : FIRST_ROW;
     const end = line.own ? width - LEFT : x;
     let left = LEFT;
-    if (line.title) left += this.skin.title(ctx, line.title, left, top) + PART_GAP + 2;
+    if (line.title) left += skin.title(ctx, line.title, left, top) + PART_GAP + 2;
     for (const part of line.parts) {
-      const color = part.kind === 'temp' ? warmthColor(model.air.tempC) : LINE_COLORS[part.kind];
+      const color = part.kind === 'temp' ? warmthColor(part.tempC) : LINE_COLORS[part.kind];
       left += drawText(ctx, part.text, left, top, color, { outline: c3('001') }) + PART_GAP;
     }
     if (note && left + textWidth(note) + PART_GAP <= end && Math.floor(model.time * 2) % 2) {
       drawText(ctx, note, left, top, model.demo ? c3('277') : c3('722'), { outline: c3('001') });
     }
-    if (model.limit) this.drawLimit(ctx, width, top + ROW_STEP, model.limit);
+    if (model.limit) this.drawLimit(ctx, skin, width, top + ROW_STEP, model.limit);
   }
 
   /**
@@ -243,11 +242,12 @@ export class Hud {
    * until when, and how long is left, in the fullest wording the row has room for.
    * @param limit Director.limit
    */
-  drawLimit(ctx: CanvasRenderingContext2D, width: number, top: number, limit: TownLimit) {
+  drawLimit(ctx: CanvasRenderingContext2D, skin: Skin, width: number, top: number, limit: TownLimit) {
     const room = width - 2 * LEFT - LIMIT_ICON_W;
     const wordings = limitNote(limit, limit.until);
-    const text = wordings.find(wording => textWidth(wording) <= room) || wordings.at(-1);
-    this.skin.tile(ctx, LEFT, top - 2, 11, 11, c3('777'));
+    // (there is always a wording: the shortest is the last)
+    const text = wordings.find(wording => textWidth(wording) <= room) || wordings[wordings.length - 1];
+    skin.tile(ctx, LEFT, top - 2, 11, 11, c3('777'));
     drawIcon(ctx, 'wait', LEFT + 2, top, 0);
     drawText(ctx, fitText(text, room), LEFT + LIMIT_ICON_W, top, LIMIT_COLOR, { outline: c3('001') });
   }
@@ -262,10 +262,9 @@ export class Hud {
     drawText(ctx, skyWord(model.air), LEFT, street + ROAD_LINE, c3('777'), { outline: c3('001') });
   }
 
-  /** @param ctx @param width @param height @param model */
-  drawPanel(ctx: CanvasRenderingContext2D, width: number, height: number, model: HudModel) {
+  /** @param ctx @param skin @param width @param height @param model */
+  drawPanel(ctx: CanvasRenderingContext2D, skin: Skin, width: number, height: number, model: HudModel) {
     const y = height - LAYOUT.panelH;
-    const { skin } = this;
     const { machine } = model;
     skin.panel(ctx, y, width, LAYOUT.panelH);
 
@@ -350,17 +349,17 @@ export class Hud {
    * The totals of the day: all sessions together, what kinds of work it was, and the busiest sessions.
    * `model.day` is the summary of sim/daybook.ts, or null when the server has sent no report.
    */
-  drawStats(ctx: CanvasRenderingContext2D, width: number, height: number, model: HudModel) {
+  drawStats(ctx: CanvasRenderingContext2D, skin: Skin, width: number, height: number, model: HudModel) {
     const w = Math.min(width - 8, 300);
     const h = 160;
     const x = Math.round((width - w) / 2);
     const y = Math.max(16, Math.round((height - LAYOUT.panelH - h) / 2));
-    this.skin.frame(ctx, x, y, w, h);
+    skin.frame(ctx, x, y, w, h);
     this.regions.push({ x: 0, y: 0, w: width, h: height, action: { type: 'stats' } });
 
     const left = x + 7;
     const inner = w - 14;
-    const line = (text, row, color = c3('667')) => drawText(ctx, fitText(text, inner), left, y + 7 + row * 10, color);
+    const line = (text: string, row: number, color: string = c3('667')) => drawText(ctx, fitText(text, inner), left, y + 7 + row * 10, color);
     const day = model.day;
     line(day ? `ИТОГИ ДНЯ · ${shortDate(day.date)}` : 'ИТОГИ ДНЯ', 0, c3('774'));
     if (!day || !day.rows.length) {
@@ -391,7 +390,7 @@ export class Hud {
     let columns = DAY_COLUMNS;
     while (columns.length > 1 && inner - columns.reduce((sum, column) => sum + column.w, 0) < 70) columns = columns.slice(0, -1);
     const nameW = inner - columns.reduce((sum, column) => sum + column.w, 0);
-    const drawRow = (cells, name, nameColor, row, color) => {
+    const drawRow = (cells: Array<{text: string, w: number}>, name: string, nameColor: string, row: number, color: string) => {
       drawText(ctx, fitText(name, nameW - 4), left, y + 7 + row * 10, nameColor);
       let right = left + inner;
       for (const cell of cells) {
@@ -414,23 +413,24 @@ export class Hud {
    * A window in the middle of the sky.
    * @param lines the first one is the heading
    */
-  drawNotice(ctx: CanvasRenderingContext2D, width: number, height: number, lines: string[]) {
+  drawNotice(ctx: CanvasRenderingContext2D, skin: Skin, width: number, height: number, lines: string[]) {
     const w = Math.min(width - 12, Math.max(...lines.map(textWidth)) + 16);
     const h = lines.length * 10 + 12;
     const x = Math.round((width - w) / 2);
     const y = Math.round((height - LAYOUT.panelH - h) / 2);
-    this.skin.frame(ctx, x, y, w, h);
+    skin.frame(ctx, x, y, w, h);
     lines.forEach((text, i) => drawText(ctx, fitText(text, w - 12), x + w / 2, y + 7 + i * 10, i ? c3('667') : c3('774'), { align: 'center' }));
   }
 
-  /** @param ctx @param width @param height @param model */
-  drawHelp(ctx: CanvasRenderingContext2D, width: number, height: number, model: HudModel) {
+  /** @param ctx @param skin @param width @param height @param model */
+  drawHelp(ctx: CanvasRenderingContext2D, skin: Skin, width: number, height: number, model: HudModel) {
     const w = Math.min(width - 8, 300);
     const inner = w - 14;
     // The window is as tall as what is in it. Its texts are broken into as many lines as its width
     // asks for (a phone's is narrow, and the weather lines carry the name of a city); where there is
     // room for fewer columns the legend has more rows; each part begins where the one above it ends.
-    const lines = (texts, color) => texts.flatMap(text => wrapText(text, inner)).map(text => [text, color]);
+    /** texts as the lines they take, each with the colour it is written in */
+    const lines = (texts: string[], color: string): Array<[text: string, color: string]> => texts.flatMap(text => wrapText(text, inner)).map(text => [text, color]);
     const intro = lines(HELP_INTRO, c3('667'));
     const columns = w > 250 ? 3 : 2;
     const columnW = Math.floor(inner / columns);
@@ -440,17 +440,17 @@ export class Hud {
     const h = notesTop + notes.length * 10 + 4;
     const x = Math.round((width - w) / 2);
     const y = Math.max(16, Math.round((height - LAYOUT.panelH - h) / 2));
-    this.skin.frame(ctx, x, y, w, h);
+    skin.frame(ctx, x, y, w, h);
     this.regions.push({ x: 0, y: 0, w: width, h: height, action: { type: 'help' } });
 
-    const line = (text, top, color) => drawText(ctx, text, x + 7, y + top, color);
+    const line = (text: string, top: number, color: string) => drawText(ctx, text, x + 7, y + top, color);
     line('КАК ЭТО РАБОТАЕТ', 7, c3('774'));
     intro.forEach(([text, color], i) => line(text, 17 + i * 10, color));
 
     LEGEND.forEach(([icon, text], i) => {
       const cx = x + 7 + (i % columns) * columnW;
       const cy = y + legendTop + Math.floor(i / columns) * 12;
-      this.skin.tile(ctx, cx, cy, 11, 11, c3('777'));
+      skin.tile(ctx, cx, cy, 11, 11, c3('777'));
       drawIcon(ctx, icon, cx + 2, cy + 2, 0);
       drawText(ctx, fitText(text, columnW - 15), cx + 14, cy + 2, c3('777'));
     });

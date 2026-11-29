@@ -39,7 +39,7 @@ function findBrowser(env: Record<string, string|undefined> = process.env): {name
 }
 
 /** What a browser is started with to show a page as an application of its own. */
-const windowArgs = url => [`--app=${url}`];
+const windowArgs = (url: string) => [`--app=${url}`];
 
 /**
  * Shows a page in a window of its own.
@@ -53,14 +53,15 @@ function show(url: string, env: Record<string, string|undefined> = process.env):
       resolve(null);
       return;
     }
-    const notStarted = err => reject(new Error(`${browser.name}: ${err.message}`));
+    const notStarted = (err: Error) => reject(new Error(`${browser.name}: ${err.message}`));
     let child;
     try {
       // Of its own: the window stays when this program has ended. And started in the browser's own
       // folder: a program keeps hold of the folder it was started in, and the project's is not its to hold.
       child = spawn(browser.exe, windowArgs(url), { cwd: path.dirname(browser.exe), detached: true, stdio: 'ignore' });
     } catch (err) {
-      notStarted(err);
+      // (what `spawn` throws when it cannot even try is an Error)
+      notStarted(err as Error);
       return;
     }
     child.once('error', notStarted);

@@ -32,16 +32,16 @@ import { SWITCH, RULE_TITLE } from './letterText.ts';
 /** How a file is known to be this rule, whoever has changed its words since: by what it begins with. */
 const OURS = '<!-- agentograd:letters-rule';
 /** (a file that only speaks of that mark somewhere in its text is somebody's own) */
-const isOurs = text => text.trimStart().startsWith(OURS);
+const isOurs = (text: string) => text.trimStart().startsWith(OURS);
 /** The line of the rule that names the sign, */
 const SIGN_LINE = 'Мой знак: ';
 /** and a sign: sixteen hexadecimal digits in four groups. */
 const SIGN = /^Мой знак: ([0-9a-f]{4}(?:-[0-9a-f]{4}){3})\s*$/m;
 
-const newSign = () => crypto.randomBytes(8).toString('hex').match(/.{4}/g).join('-');
+const newSign = () => Array.from({ length: 4 }, () => crypto.randomBytes(2).toString('hex')).join('-');
 
 /** The rule, in the person's own voice: it is their word, and an agent reads it as that. */
-function ruleText(sign) {
+function ruleText(sign: string) {
   return [
     `${OURS} — этот файл ведёт Агентоград. Он появляется, когда в настройках городка включено «${SWITCH}», и удаляется, когда оно выключено; правки в нём не сохраняются. -->`,
     '',
@@ -82,14 +82,14 @@ function read(file: string): string|null {
   } catch (err) {
     // (what the file system says of the file is told to the person; anything else is a mistake of
     // this program — a place of letters that names no rule — and is not to pass for a file that cannot be read)
-    if (!err.syscall) throw err;
-    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return null;
-    throw new HooksError(`Файл правила Claude Code ${file} не читается (${err.code || err.message}).`);
+    if (!(err as NodeJS.ErrnoException).syscall) throw err;
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT' || (err as NodeJS.ErrnoException).code === 'ENOTDIR') return null;
+    throw new HooksError(`Файл правила Claude Code ${file} не читается (${(err as NodeJS.ErrnoException).code || (err as Error).message}).`);
   }
 }
 
 /** The sign a text of the rule names; null when the text is not the rule, or names none. */
-function signOf(text) {
+function signOf(text: string|null): string|null {
   if (text === null || !isOurs(text)) return null;
   const found = SIGN.exec(text);
   return found ? found[1] : null;
@@ -130,7 +130,7 @@ function grant(file: string): {sign: string} {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       replaceFile(file, text);
     } catch (err) {
-      throw new HooksError(`Файл правила Claude Code ${file} не удалось записать (${err.code || err.message}).`);
+      throw new HooksError(`Файл правила Claude Code ${file} не удалось записать (${(err as NodeJS.ErrnoException).code || (err as Error).message}).`);
     }
   }
   return { sign };
@@ -147,7 +147,7 @@ function withdraw(file: string) {
   try {
     whileBusy(() => fs.rmSync(file, { force: true }));
   } catch (err) {
-    throw new HooksError(`Файл правила Claude Code ${file} не удалось удалить (${err.code || err.message}): удалите его сами.`);
+    throw new HooksError(`Файл правила Claude Code ${file} не удалось удалить (${(err as NodeJS.ErrnoException).code || (err as Error).message}): удалите его сами.`);
   }
 }
 

@@ -23,6 +23,7 @@
 import fs from 'fs';
 import path from 'path';
 import { whileBusy, replaceFile } from './files.ts';
+import { isRecord } from './record.ts';
 import { WAIT_MS } from './waiter.ts';
 import { HOLD_MS } from './asker.ts';
 
@@ -119,12 +120,6 @@ function isOurs(hook: any): boolean {
   const command = trimmed.endsWith(AS_THE_WAITER_ENDED) ? trimmed.slice(0, -AS_THE_WAITER_ENDED.length) : trimmed;
   return command.endsWith(` ${WAIT}`) || command.endsWith(` ${ASK}`);
 }
-
-/**
- * Whether something is a record of JSON (and no list of it). What is in one is whatever the settings
- * file of Claude Code says there: every field is looked at where it is read.
- */
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** Our hooks as they are to stand in the settings: what `groupsFor` makes. */
 type Groups = ReturnType<typeof groupsFor>;

@@ -24,16 +24,15 @@ const QUERIES = ['postgres 17 migration guide', 'react use hook', 'playwright fl
 const SITES = ['docs.python.org', 'developer.mozilla.org', 'github.com', 'postgresql.org'];
 const HELPER_TASKS = ['Найти все вызовы API', 'Проверить тесты корзины', 'Собрать список зависимостей', 'Изучить схему базы', 'Сравнить варианты миграции'];
 const QUESTIONS = ['Выкатывать сразу на прод?', 'Удалить старую таблицу?', 'Какой вариант дизайна оставить?'];
-/**
- * A step of an invented turn: a pause to think (its `seconds` alone), or a call of a tool, with what it
- * is about and how long it takes. `fails`: the call fails; `helpers`: it starts that many helpers.
- */
-type Step = {seconds: number, kind?: Kind, tool?: string, detail?: string|null, fails?: boolean, helpers?: number};
+/** A call of a tool in an invented turn: what it is about and how long it takes. `fails`: the call fails; `helpers`: it starts that many helpers. */
+type Call = {seconds: number, kind: Kind, tool: string, detail: string|null, fails?: boolean, helpers?: number};
+/** A step of an invented turn: a pause to think (its `seconds` alone), or a call of a tool. */
+type Step = {seconds: number, kind?: undefined} | Call;
 
 /** As in the real fact sheets, a detail says what it is: the name of a file, or free text. */
 const FILE_TOOLS = new Set(['Read', 'Edit', 'Write']);
 /** @param step @returns */
-const detailTypeOf = (step: Step): Activity['detailType'] => (step.detail == null ? null : FILE_TOOLS.has(step.tool) ? 'file' : 'text');
+const detailTypeOf = (step: Call): Activity['detailType'] => (step.detail == null ? null : FILE_TOOLS.has(step.tool) ? 'file' : 'text');
 
 /** seconds of rest after a turn: short ones end in the lounge, long ones in bed */
 const RESTS = [14, 44, 8, 75, 24, 95];
@@ -64,10 +63,10 @@ const USUAL_DEGREES = [-7, -5, 4, 10, 16, 21, 24, 22, 16, 9, 5, -4];
 /** One turn as a list of steps: thinking pauses and tool calls with their durations in seconds. */
 function writeTurn(random: () => number, traits: DemoSession['traits']): Step[] {
   const steps: Step[] = [];
-  const pick = list => list[Math.floor(random() * list.length)];
-  const between = (a, b) => a + random() * (b - a);
-  const think = (a, b) => steps.push({ seconds: between(a, b) });
-  const tool = (kind, name, detail, a, b, extra?) => steps.push({ kind, tool: name, detail, seconds: between(a, b), ...extra });
+  const pick = (list: string[]) => list[Math.floor(random() * list.length)];
+  const between = (a: number, b: number) => a + random() * (b - a);
+  const think = (a: number, b: number) => steps.push({ seconds: between(a, b) });
+  const tool = (kind: Kind, name: string, detail: string|null, a: number, b: number, extra?: Pick<Call, 'fails'|'helpers'>) => steps.push({ kind, tool: name, detail, seconds: between(a, b), ...extra });
 
   think(1.5, 3);
   for (let i = 0, n = 6 + Math.floor(random() * 3); i < n; i++) {
@@ -127,8 +126,8 @@ const NO_REST = { sessions: 0, turns: 0, workMs: 0, calls: 0, failed: 0, files: 
 /**
  * An invented session: its sheet; what kind of work it does (`traits`); the turn it is in (`steps`: null
  * between turns; `index`: the step it is at); when its next step comes; how many times it has rested;
- * what it has done today; and, once it has begun a turn, the files that turn has changed and up to when
- * the time of the turn has been counted into its day.
+ * what it has done today; and, of its latest turn, the files that turn has changed and up to when the
+ * time of the turn has been counted into its day (both begun anew with every turn).
  */
 interface DemoSession {
   id: string;
@@ -140,8 +139,8 @@ interface DemoSession {
   rests: number;
   day: ReturnType<typeof dayBefore>;
   fact: Sheet;
-  turnFiles?: Set<string>;
-  workedUntil?: number;
+  turnFiles: Set<string>;
+  workedUntil: number;
 }
 
 /**
@@ -185,6 +184,8 @@ export class DemoSource {
       rests: i,
       // the day so far, as the server's report would have it: everybody has done something before the demo begins
       day: dayBefore(i),
+      turnFiles: new Set<string>(),
+      workedUntil: now,
       fact: {
         id: `demo-${i + 1}`, role: 'main', parentId: null, title: profile.title, agentType: null, finished: false,
         project: profile.project, branch: profile.branch, model: profile.model, entrypoint: profile.entrypoint,
@@ -227,11 +228,12 @@ export class DemoSource {
 
     // the step that ends now gets its result (the same object is listed in `recent`)
     const ending = session.steps[session.index];
-    if (ending && ending.fails) {
-      fact.activity.failed = true;
+    if (ending && ending.kind && ending.fails) {
+      // (the call that ends is the one the sheet shows as its activity)
+      if (fact.activity) fact.activity.failed = true;
       fact.turn = { ...fact.turn, failed: fact.turn.failed + 1 };
       session.day.failed++;
-    } else if (ending && ending.kind === 'code') {
+    } else if (ending && ending.kind === 'code' && ending.detail !== null) {
       // … a file is changed by the call that went through, …
       session.turnFiles.add(ending.detail);
       session.day.files.add(ending.detail);
@@ -249,7 +251,7 @@ export class DemoSource {
       return undefined;
     }
     if (step.kind) {
-      const activity = { id: `demo-${++this.callCount}`, kind: step.kind, tool: step.tool, detail: step.detail, detailType: detailTypeOf(step), at, failed: false };
+      const activity: Activity = { id: `demo-${++this.callCount}`, kind: step.kind, tool: step.tool, detail: step.detail, detailType: detailTypeOf(step), at, failed: false };
       fact.activity = activity;
       fact.recent = [...fact.recent, activity].slice(-14);
       Object.assign(fact, { phase: 'tool', pending: [activity] });
@@ -357,7 +359,7 @@ export class DemoSource {
   read(now: number): Sheet[] {
     this.advance(now);
     const date = new Date(now);
-    const two = n => String(n).padStart(2, '0');
+    const two = (n: number) => String(n).padStart(2, '0');
     // what the server sends beside the sheets: the day's report and the weather
     this.meta = {
       day: {

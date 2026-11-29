@@ -6,8 +6,11 @@
 
 import * as shortcut from './shortcut.ts';
 
-/** Where the shortcuts are put, and what each place is called to a person. */
-const PLACES = { DesktopDirectory: 'на рабочем столе', Programs: 'в меню «Пуск»' };
+/** Where the shortcuts are put (by the names Windows has for those folders), and what each place is called to a person. */
+const PLACES = [
+  { place: 'DesktopDirectory', called: 'на рабочем столе' },
+  { place: 'Programs', called: 'в меню «Пуск»' },
+] as const;
 const LINK_NAME = 'Агентоград.lnk';
 
 /**
@@ -24,18 +27,18 @@ function shortcutFor({ node, script, cwd, icon }: {node: string, script: string,
  * Makes the shortcuts (or writes them anew).
  * @returns where they are
  */
-const enable = (says: ReturnType<typeof shortcutFor>): Array<{place: string, link: string}> => Object.keys(PLACES).map((place: keyof typeof PLACES) => ({ place: PLACES[place], ...shortcut.write(place, LINK_NAME, says) }));
+const enable = (says: ReturnType<typeof shortcutFor>): Array<{place: string, link: string}> => PLACES.map(({ place, called }) => ({ place: called, ...shortcut.write(place, LINK_NAME, says) }));
 
 /** @returns the shortcuts that were removed: none when there were none */
-const disable = (): Array<{place: string, link: string}> => Object.keys(PLACES).flatMap((place: keyof typeof PLACES) => {
+const disable = (): Array<{place: string, link: string}> => PLACES.flatMap(({ place, called }) => {
   const removed = shortcut.remove(place, LINK_NAME);
-  return removed ? [{ place: PLACES[place], ...removed }] : [];
+  return removed ? [{ place: called, ...removed }] : [];
 });
 
 /** @returns the shortcuts that are there */
-const read = (): Array<{place: string, link: string, target: string, args: string, cwd: string, window: number, icon: string}> => Object.keys(PLACES).flatMap((place: keyof typeof PLACES) => {
+const read = (): Array<{place: string, link: string, target: string, args: string, cwd: string, window: number, icon: string}> => PLACES.flatMap(({ place, called }) => {
   const found = shortcut.read(place, LINK_NAME);
-  return found ? [{ place: PLACES[place], ...found }] : [];
+  return found ? [{ place: called, ...found }] : [];
 });
 
 export { shortcutFor, enable, disable, read, LINK_NAME };

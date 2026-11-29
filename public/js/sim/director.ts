@@ -4,7 +4,7 @@
  */
 
 import { Actor } from './actor.ts';
-import { derivePresence, deriveHelperPresence, workZone, limitsAt, limitKey } from './presence.ts';
+import { derivePresence, deriveHelperPresence, helpersBySession, workZone, limitsAt, limitKey } from './presence.ts';
 import { townClock } from './weather.ts';
 import { memoOf, eventsSince } from './events.ts';
 import { RoofSign } from './roofsign.ts';
@@ -23,13 +23,6 @@ import type { Intent } from './presence.ts';
 import type { SheetEvent } from './events.ts';
 import type { EaselCanvas } from './easel.ts';
 import type { Air } from './weather.ts';
-
-/**
- * An actor as the director keeps it. Besides what the actor itself knows, a helper has `parent`, the
- * agent it works for, and an agent `easelTitle`, the title of the picture it is painting (null when it
- * paints none): the director puts both on the actor from outside (see `cast` and `update`).
- */
-export type CastActor = Actor & {parent?: Actor, easelTitle?: string|null};
 
 /**
  * The limit of the account that holds the town up: the one to wait for first (sim/presence.ts limitsAt),
@@ -101,11 +94,11 @@ export class Director {
   declare clockAt: (moment: number) => { weekday: number; hour: number; minute: number; };
   declare limits: ReturnType<typeof limitsAt>;
   declare limit: TownLimit|null;
-  declare actors: Map<string, CastActor>;
-  declare bots: Map<string, CastActor>;
+  declare actors: Map<string, Actor<'agent'>>;
+  declare bots: Map<string, Actor<'bot'>>;
   declare overflow: number;
   declare settled: boolean;
-  declare doors: { home: number; office: number; lift: { G: number; O1: number; O2: number; OR: number; }; };
+  declare doors: { home: number; office: number; lift: Record<string, number>; };
   declare light: { [k: string]: number; };
   declare boardStrokes: number;
   declare easel: Easel;
@@ -237,12 +230,7 @@ export class Director {
    */
   cast(facts: Sheet[], now: number) {
     /** the sheets of the helpers of every session, by the id of the session */
-    const helpersOf: Map<string, Sheet[]> = new Map();
-    for (const fact of facts) {
-      if (fact.role !== 'sub') continue;
-      if (!helpersOf.has(fact.parentId)) helpersOf.set(fact.parentId, []);
-      helpersOf.get(fact.parentId).push(fact);
-    }
+    const helpersOf = helpersBySession(facts);
     // a session whose helpers are busy counts as active even if its own transcript is quiet
     const activeAt = (fact: Sheet) => Math.max(fact.lastEventAt, ...(helpersOf.get(fact.id) || []).map(helper => helper.lastEventAt));
     const mains = facts.filter(fact => fact.role === 'main').sort((a, b) => activeAt(b) - activeAt(a));
@@ -252,38 +240,49 @@ export class Director {
     const keep = new Set(chosen.map(fact => fact.id));
     for (const id of [...this.actors.keys()]) if (!keep.has(id)) this.actors.delete(id);
     for (const fact of chosen) {
+      const helpers = helpersOf.get(fact.id) || [];
       let actor = this.actors.get(fact.id);
       const fresh = !actor;
-      if (fresh) {
-        actor = new Actor(fact.id, 'agent', this.freeSlot(this.actors));
+      if (!actor) {
+        // A session gets its body at home, in bed, with what its sheet comes to now: from there it
+        // is sent where its work takes it (see `direct`).
+        const slot = this.freeSlot(this.actors);
+        actor = new Actor('agent', slot, fact, derivePresence(fact, helpers, now, this.tiers), ownSpot('bed', slot));
         actor.name = this.freeName(makeLook(fact.id).name);
+        actor.helpers = helpers;
         this.actors.set(fact.id, actor);
+      } else {
+        actor.fact = fact;
+        actor.helpers = helpers;
+        this.attend(actor, now);
       }
-      actor.fact = fact;
-      actor.helpers = helpersOf.get(fact.id) || [];
-      this.attend(actor, now);
       // what happened since the last look is shown before the actor is sent on: a cheer holds it in place
       if (actor.memo) this.react(actor, eventsSince(actor.memo, fact));
       actor.memo = memoOf(fact, actor.memo);
       this.direct(actor, now, fresh);
     }
 
+    // (the helpers of the sessions that have a body, each with the agent it works for)
     const helpers = facts
-      .filter(fact => fact.role === 'sub' && this.actors.has(fact.parentId))
-      .sort((a, b) => b.lastEventAt - a.lastEventAt)
+      .flatMap(fact => {
+        const parent = fact.role === 'sub' && fact.parentId !== null ? this.actors.get(fact.parentId) : undefined;
+        return parent ? [{ fact, parent }] : [];
+      })
+      .sort((a, b) => b.fact.lastEventAt - a.fact.lastEventAt)
       .slice(0, MAX_BOTS);
-    const keepBots = new Set(helpers.map(fact => fact.id));
+    const keepBots = new Set(helpers.map(({ fact }) => fact.id));
     for (const id of [...this.bots.keys()]) if (!keepBots.has(id)) this.bots.delete(id);
-    for (const fact of helpers) {
+    for (const { fact, parent } of helpers) {
       let bot = this.bots.get(fact.id);
       const fresh = !bot;
-      if (fresh) {
-        bot = new Actor(fact.id, 'bot', this.freeSlot(this.bots));
+      if (!bot) {
+        // (a helper rolls out of the garage)
+        bot = new Actor('bot', this.freeSlot(this.bots), fact, deriveHelperPresence(fact, now), GARAGE);
         bot.name = `БОТ-${bot.slot + 1}`;
         this.bots.set(fact.id, bot);
       }
       bot.fact = fact;
-      bot.parent = this.actors.get(fact.parentId);
+      bot.parent = parent;
       if (bot.memo && eventsSince(bot.memo, fact).some(event => event.type === 'reported')) {
         this.effects.burst(bot.x, bot.y - 12, SPARKS.report, { count: 8, speed: 18, lift: 34 });
       }
@@ -298,7 +297,7 @@ export class Director {
   }
 
   /** What the town shows for the things an agent has just done. */
-  react(actor: CastActor, events: SheetEvent[]) {
+  react(actor: Actor<'agent'>, events: SheetEvent[]) {
     if (!events.length || actor.hidden) return;
     const { x } = actor;
     const head = actor.y - 30;
@@ -373,39 +372,39 @@ export class Director {
     return NAMES.find(name => !used.has(name)) || preferred;
   }
 
-  /** Reads the agent's sheet for the present moment: what it is doing now. */
-  attend(actor: CastActor, now: number) {
-    const before = actor.intent ? actor.intent.mode : null;
-    actor.intent = derivePresence(actor.fact, actor.helpers, now, this.tiers);
+  /**
+   * Reads the sheet of an agent that is in town already for the present moment: what it is doing now.
+   * (One that has only now got its body was given its first reading with it: `cast`.)
+   */
+  attend(actor: Actor<'agent'>, now: number) {
+    const intent = derivePresence(actor.fact, actor.helpers, now, this.tiers);
     // the moment an agent starts waiting for the person is worth a call (not at first sight: it may have waited for hours)
-    if (before !== null && before !== 'attention' && actor.intent.mode === 'attention') this.cue('ask', actor.x);
+    if (actor.intent.mode !== 'attention' && intent.mode === 'attention') this.cue('ask', actor.x);
+    actor.intent = intent;
   }
 
   /**
    * Sends the agent where what it is doing now (see `attend`) takes it.
    * @param fresh it has only now got its body
    */
-  direct(actor: CastActor, now: number, fresh: boolean) {
+  direct(actor: Actor<'agent'>, now: number, fresh: boolean) {
     const spot = this.spotFor(actor, now);
     const urgent = actor.intent.mode === 'work' || actor.intent.mode === 'attention';
     if (fresh && !this.settled) {
       actor.placeAt(spot);
-    } else if (fresh) {
-      // a session that appears while we watch gets up at home and comes over
-      actor.placeAt(ownSpot('bed', actor.slot));
-      actor.goTo(spot, urgent);
     } else if (!(actor.reacting('cheer') && actor.intent.mode === 'break')) {
-      // (whoever is cheering a finished turn stays where it is until the cheer is over)
+      // (A session that appears while we watch got its body at home, in bed: it gets up and comes over.
+      // And whoever is cheering a finished turn stays where it is until the cheer is over.)
       actor.goTo(spot, urgent);
     }
   }
 
   /** @param actor @param now @returns where what the agent is doing now takes it */
-  spotFor(actor: CastActor, now: number): Spot {
+  spotFor(actor: Actor<'agent'>, now: number): Spot {
     const intent = actor.intent;
     switch (intent.mode) {
       case 'work': {
-        const zone = workZone(actor.spot ? actor.spot.zone : null, intent.station, intent.streakMs, SETTLE_MS);
+        const zone = workZone(actor.spot.zone, intent.station, intent.streakMs, SETTLE_MS);
         const desk = ownSpot('desk', actor.slot);
         // (a room with no place left is not gone into: the work is done from the desk)
         return zone === 'desk' ? desk : this.spotIn(zone, actor, now, false) || desk;
@@ -432,15 +431,15 @@ export class Director {
    * Nobody is ever sent to a place somebody has: whoever finds nothing better stays where it is.
    * @returns null when the actor has no place in the zone and none is free
    */
-  spotIn(zone: string, actor: CastActor, now: number, wander: boolean): Spot|null {
-    const held = actor.spot && actor.spot.zone === zone ? actor.spot : null;
+  spotIn(zone: string, actor: Actor<'agent'>, now: number, wander: boolean): Spot|null {
+    const held = actor.spot.zone === zone ? actor.spot : null;
     const wet = Boolean(this.air && this.air.fall);
     const dry = (spot: Spot) => !(wet && isOpenAir(spot));
     const driven = wander && held !== null && !dry(held);
     if (held && !driven && !(wander && now >= actor.wanderAt)) return held;
 
     const taken = new Set();
-    for (const other of this.actors.values()) if (other !== actor && other.spot) taken.add(other.spot.id);
+    for (const other of this.actors.values()) if (other !== actor) taken.add(other.spot.id);
     const free = spotsIn(zone).filter(spot => !taken.has(spot.id) && spot !== held);
     const sheltered = wander ? free.filter(dry) : free;
     // nobody leaves a place for a wetter one, or for none: with nothing better free, they stay where they are
@@ -459,11 +458,11 @@ export class Director {
    * Sends a helper where its work takes it: to a terminal, to the desk of its agent with its report, to the garage.
    * @param fresh it has only now got its body
    */
-  directBot(bot: CastActor, now: number, fresh: boolean) {
+  directBot(bot: Actor<'bot'>, now: number, fresh: boolean) {
     bot.intent = deriveHelperPresence(bot.fact, now);
     let spot = GARAGE;
     if (bot.intent.mode !== 'done') {
-      spot = bot.spot && bot.spot.zone === 'botbay' ? bot.spot : this.botSpot(bot);
+      spot = bot.spot.zone === 'botbay' ? bot.spot : this.botSpot(bot);
     } else if (bot.parent && bot.delivery !== 'made') {
       // its work done, the helper brings the report to the desk of its agent, waits a moment and leaves
       spot = ownSpot('report', bot.parent.slot);
@@ -481,19 +480,14 @@ export class Director {
         }
       }
     }
-    if (fresh && !this.settled) {
-      bot.placeAt(spot);
-    } else if (fresh) {
-      bot.placeAt(GARAGE);
-      bot.goTo(spot, false);
-    } else {
-      bot.goTo(spot, false);
-    }
+    // (a helper that appears while we watch got its body in the garage: it rolls out from there)
+    if (fresh && !this.settled) bot.placeAt(spot);
+    else bot.goTo(spot, false);
   }
 
   /** @param bot @returns a terminal of the robot bay nobody else is at, if there is one */
-  botSpot(bot: CastActor): Spot {
-    const taken = new Set([...this.bots.values()].filter(other => other !== bot && other.spot).map(other => other.spot.id));
+  botSpot(bot: Actor<'bot'>): Spot {
+    const taken = new Set([...this.bots.values()].filter(other => other !== bot).map(other => other.spot.id));
     const all = spotsIn('botbay');
     return all.find(spot => !taken.has(spot.id)) || all[bot.slot % all.length];
   }
@@ -514,7 +508,8 @@ export class Director {
 
     const scene = this.emptyScene();
     const occupied = new Set();
-    let painter = null;
+    /** whoever stands at the easel, if somebody does */
+    let painter: Actor<'agent'>|null = null;
 
     for (const actor of this.actors.values()) {
       actor.update(dt, this.doors);
@@ -528,7 +523,8 @@ export class Director {
       if (!actor.arrived) continue;
 
       const spot = actor.spot;
-      if (spot.zone === 'desk') scene.desks[spot.owner] = screenOf(actor.intent);
+      // (a desk is somebody's own: the monitor that is lit is that of its owner)
+      if (spot.zone === 'desk' && spot.owner !== undefined) scene.desks[spot.owner] = screenOf(actor.intent);
       else if (spot.zone === 'comms') scene.comms++;
       else if (spot.zone === 'server') scene.servers++;
       else if (spot.zone === 'board') scene.writers++;
@@ -547,7 +543,7 @@ export class Director {
       const room = roomAt(bot.level, bot.x);
       if (room && bot.intent.mode !== 'done') occupied.add(room.id);
       if (bot.arrived && bot.spot.zone === 'botbay') {
-        scene.terminals[spotsIn('botbay').indexOf(bot.spot)] = bot.intent.thinking ? 'think' : 'work';
+        scene.terminals[spotsIn('botbay').indexOf(bot.spot)] = bot.intent.mode === 'work' && bot.intent.thinking ? 'think' : 'work';
       }
     }
 

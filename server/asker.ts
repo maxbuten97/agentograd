@@ -34,6 +34,8 @@
 import fs from 'fs';
 import { letterboxAt, alive } from './letterbox.ts';
 import { readInput, HOSTS } from './waiter.ts';
+import { isRecord } from './record.ts';
+import type { Entry } from './jsonl.ts';
 import type { QuestionItem } from '../types/facts.ts';
 
 /** How often an asker looks for its answer. */
@@ -56,11 +58,6 @@ const DESCRIPTION_MAX = 600;
 const ANSWER_MAX = 2000;
 
 /**
- * Whether something is a record of JSON (and no list of it). What is in one is whatever the agent
- * called its tool with: every field is looked at where it is read.
- */
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-/**
  * Whether something is a text that says something, and is no longer than it may be.
  * @param max the most characters it may have
  */
@@ -68,7 +65,8 @@ const isText = (value: unknown, max: number): value is string => typeof value ==
 
 /**
  * What is asked, as it is held for whoever answers from elsewhere: every question with its variants.
- * @param input what the agent called AskUserQuestion with
+ * @param input what the agent called AskUserQuestion with: whatever it wrote there, every field of it
+ *        looked at where it is read
  * @returns null when it is not a question of the shape this program knows: such a
  *          one is left to the window
  */
@@ -130,15 +128,16 @@ function decisionOf(input: Record<string, unknown>, items: Array<{question: stri
  * is the past of the session: the question it is started for cannot have been answered yet, so a
  * call of these words that the turn has gone past already is an earlier one (the agent asks the same
  * again), and the one to follow is still to be written.
- * @param file the transcript, as the event names it. (Another program names it: whether it is a
- *        name at all is looked at here, and what is none is followed nowhere.)
+ * @param transcript the transcript, as the event names it. (Another program names it: whether it is
+ *        a name at all is looked at here, and what is none is followed nowhere.)
  * @param items what is asked
  * @returns `movedOn`: whether the question waits no more — or cannot be
  *          followed (its call has not shown in the transcript in time); null when there is no such file to follow
  */
-function followerOf(file: string, items: Array<{question: string}>, { clock = Date.now, tailBytes = TAIL_BYTES, findMs = FIND_CALL_MS }: {clock?: () => number, tailBytes?: number, findMs?: number} = {}): {movedOn: () => boolean}|null {
-  if (typeof file !== 'string' || !file) return null;
-  let offset;
+function followerOf(transcript: unknown, items: Array<{question: string}>, { clock = Date.now, tailBytes = TAIL_BYTES, findMs = FIND_CALL_MS }: {clock?: () => number, tailBytes?: number, findMs?: number} = {}): {movedOn: () => boolean}|null {
+  if (typeof transcript !== 'string' || !transcript) return null;
+  const file = transcript;
+  let offset: number;
   try {
     // (begun a byte early: where the end that is looked through begins with a line, the byte before it
     // is the end of another, and that line is read whole)
@@ -152,30 +151,37 @@ function followerOf(file: string, items: Array<{question: string}>, { clock = Da
   let rest = Buffer.alloc(0);
   /** the first thing read may begin in the middle of a line: that line is not one to read */
   let midLine = offset > 0;
-  /** the call that asks, once it is found: its own name, and the name of the answer of the model it is a part of */
-  let called = null;
+  /**
+   * the call that asks, once it is found: its own name, and the name of the answer of the model it is
+   * a part of (as Claude Code wrote them: they are only ever compared with what it wrote elsewhere)
+   */
+  let called: {id: unknown, message: unknown}|null = null;
   /** the turn has gone on past the call */
   let past = false;
   /** the transcript is not there any more: neither is its session */
   let lost = false;
 
-  /** The call that asks these very questions, if an entry of the transcript holds it. */
-  const callIn = entry => (entry.type === 'assistant' && entry.message && Array.isArray(entry.message.content)
-    ? entry.message.content.find(block => block && block.type === 'tool_use' && block.name === 'AskUserQuestion' && block.input && Array.isArray(block.input.questions)
-      && JSON.stringify(block.input.questions.map(item => item && item.question)) === asked)
+  /**
+   * The call that asks these very questions, if an entry of the transcript holds it. (The parts of an
+   * entry are, like the entry, whatever Claude Code wrote: of any type, and looked at as they are read.)
+   */
+  const callIn = (entry: Entry) => (entry.type === 'assistant' && entry.message && Array.isArray(entry.message.content)
+    ? entry.message.content.find((block: any) => block && block.type === 'tool_use' && block.name === 'AskUserQuestion' && block.input && Array.isArray(block.input.questions)
+      && JSON.stringify(block.input.questions.map((item: any) => item && item.question)) === asked)
     : undefined);
   /**
    * Whether an entry written after the call means that the turn has gone on past the question. The
    * model's own answer goes on being written after the call (other calls it made with it), and the
    * results of those other calls come while the question waits: neither is that.
+   * @param call the call that asks
    */
-  function isPast(entry) {
+  function isPast(entry: Entry, call: {id: unknown, message: unknown}): boolean {
     if (entry.isMeta === true || entry.isSidechain === true || !entry.message) return false;
-    if (entry.type === 'assistant') return entry.message.id !== called.message;
+    if (entry.type === 'assistant') return entry.message.id !== call.message;
     if (entry.type !== 'user') return false;
-    const results = Array.isArray(entry.message.content) ? entry.message.content.filter(block => block && block.type === 'tool_result') : [];
+    const results = Array.isArray(entry.message.content) ? entry.message.content.filter((block: any) => block && block.type === 'tool_result') : [];
     // (the result of this very call, or no result at all: the person wrote something, or stopped the turn)
-    return results.length === 0 || results.some(result => result.tool_use_id === called.id);
+    return results.length === 0 || results.some((result: any) => result.tool_use_id === call.id);
   }
 
   /** Reads what was written since the last look, as far as the last whole line. */
@@ -234,7 +240,7 @@ function followerOf(file: string, items: Array<{question: string}>, { clock = Da
       if (call) {
         called = { id: call.id, message: entry.message.id };
         past = false;
-      } else if (called && isPast(entry)) {
+      } else if (called && isPast(entry, called)) {
         past = true;
       }
     }
@@ -291,7 +297,7 @@ async function hold({ box, session, claude, items, pid = process.pid, clock = Da
     const given = box.answered(session, key);
     const answers = given ? answersTo(items, given.answers) : null;
     // (taken as a letter is: of this asker and the collector that withdraws an answer nobody took, one gets it)
-    if (answers && box.takeAnswer(session, given.id)) {
+    if (given && answers && box.takeAnswer(session, given.id)) {
       box.unask(session, key);
       return answers;
     }
@@ -304,26 +310,33 @@ async function hold({ box, session, claude, items, pid = process.pid, clock = Da
 }
 
 /**
+ * Holds the question a hook was told of, when it is one to hold.
+ * @param told what Claude Code told the hook (server/waiter.ts `readInput`): the session, its
+ *        transcript, the tool and what it was called with — each looked at before it is used
+ * @param where where the box is, and what Claude Code says of the session in the environment
+ * @returns what Claude Code is told when the question has its answer (`decisionOf`); null when there
+ *          is nothing to tell it
+ */
+async function answerFor(told: Record<string, unknown>|null, { lettersDir, env }: {lettersDir: string, env: Record<string, string|undefined>}): Promise<string|null> {
+  if (!told || told.tool_name !== 'AskUserQuestion' || !isRecord(told.tool_input) || typeof told.session_id !== 'string') return null;
+  const items = itemsOf(told.tool_input);
+  if (!items || !HOSTS.has(env.CLAUDE_CODE_ENTRYPOINT)) return null;
+  // (a question whose session cannot be followed is not held: nothing would tell when it is answered in the window)
+  const follower = followerOf(told.transcript_path, items);
+  if (!follower) return null;
+  const claude = Number(env.CLAUDE_PID);
+  const answers = await hold({ box: letterboxAt(lettersDir), session: told.session_id, claude: Number.isSafeInteger(claude) && claude > 0 ? claude : null, items, movedOn: follower.movedOn });
+  return answers ? decisionOf(told.tool_input, items, answers) : null;
+}
+
+/**
  * The asker as a program: started by Claude Code with what it tells hooks on stdin.
  * @param options where the box is
  */
 async function main({ lettersDir, env = process.env }: {lettersDir: string, env?: Record<string, string|undefined>}) {
-  let said = null;
+  let said: string|null = null;
   try {
-    /**
-     * (What Claude Code told this hook. Each thing in it is looked at before it is used: the session
-     * and the transcript where `follower` is made, the input of the tool by `itemsOf` — a few lines
-     * before they are read again, which the compiler does not follow. So to it they are of any type.)
-     */
-    const told: Record<string, any>|null = await readInput(process.stdin);
-    const claude = Number(env.CLAUDE_PID);
-    const items = told && told.tool_name === 'AskUserQuestion' ? itemsOf(told.tool_input) : null;
-    // (a question whose session cannot be followed is not held: nothing would tell when it is answered in the window)
-    const follower = items && typeof told.session_id === 'string' && HOSTS.has(env.CLAUDE_CODE_ENTRYPOINT) ? followerOf(told.transcript_path, items) : null;
-    if (follower) {
-      const answers = await hold({ box: letterboxAt(lettersDir), session: told.session_id, claude: Number.isSafeInteger(claude) && claude > 0 ? claude : null, items, movedOn: follower.movedOn });
-      if (answers) said = decisionOf(told.tool_input, items, answers);
-    }
+    said = await answerFor(await readInput(process.stdin), { lettersDir, env });
   } catch (err) {
     said = null;
   }

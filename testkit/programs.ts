@@ -171,13 +171,15 @@ const PERSON_ID = 4242;
  * (`press`), reaches it as Telegram would bring it.
  * @param sandbox a folder of the test's own: the relay's home and data go there
  */
-async function botRelay(sandbox: string): Promise<{base: string, token: string, person: {id: number, code: string}, push: Function, messages: Function, sent: Function, write: Function, press: Function, outage: Function, told: Function, end: Function, printed: Function}> {
+async function botRelay(sandbox: string): Promise<{base: string, token: string, person: {id: number, code: string}, push: Function, messages: Function, sent: Function, write: Function, press: Function, outage: Function, hold: Function, told: Function, saw: Function, end: Function, printed: Function}> {
   const port = await freePort();
   const stage = path.join(sandbox, `telegram-${port}.js`);
   /** what the test has people write to the bot, or press: a line each, { from, text, replyTo } or { from, press } */
   const mailbox = path.join(sandbox, `telegram-${port}.mailbox`);
   /** while this file is there, Telegram cannot be reached for sending: every message the bot sends ends as a failed request */
   const outage = path.join(sandbox, `telegram-${port}.outage`);
+  /** while this file is there, Telegram takes its time over every message that holds the words in it: see hold() below */
+  const held = path.join(sandbox, `telegram-${port}.held`);
   const token = `${PERSON_ID}:token-of-the-test-kit`;
   fs.writeFileSync(stage, `
     const fs = require('fs');
@@ -185,6 +187,15 @@ async function botRelay(sandbox: string): Promise<{base: string, token: string, 
     let read = 0;
     let updateId = 1;
     let messageId = 100;
+    /** Whether a message is one Telegram takes its time over now (see hold() of the kit). */
+    const isHeld = text => {
+      try {
+        const words = fs.readFileSync(${JSON.stringify(held)}, 'utf8');
+        return words !== '' && String(text).includes(words);
+      } catch (err) {
+        return false; // (nothing is held)
+      }
+    };
     globalThis.fetch = async (url, options = {}) => {
       const address = new URL(String(url));
       if (address.hostname !== 'api.telegram.org') throw new Error('the relay asked ' + address.hostname + ' for something');
@@ -195,6 +206,11 @@ async function botRelay(sandbox: string): Promise<{base: string, token: string, 
       if (method === 'sendMessage') {
         // (a break of the connection, as fetch tells of one: see outage() below)
         if (fs.existsSync(${JSON.stringify(outage)})) throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) });
+        // (a message Telegram takes its time over: it is said that it waits, once, and sent when it is let go)
+        if (isHeld(params.text)) {
+          console.log('TELEGRAM-HOLDS a message');
+          while (isHeld(params.text)) await new Promise(resolve => setTimeout(resolve, 25));
+        }
         // (every message has a number of its own, as in Telegram: an answer to a message names it by that)
         const id = ++messageId;
         console.log('TELEGRAM ' + JSON.stringify({ chat: params.chat_id, text: params.text, id, markup: params.reply_markup || null }));
@@ -258,6 +274,14 @@ async function botRelay(sandbox: string): Promise<{base: string, token: string, 
     outage(on) {
       if (on) fs.writeFileSync(outage, '');
       else fs.rmSync(outage, { force: true });
+    },
+    /**
+     * Telegram takes its time over every message the bot sends that holds these words (the relay prints
+     * "TELEGRAM-HOLDS" when one begins to wait); null: no longer, and what waited is sent.
+     */
+    hold(words: string|null) {
+      if (words) fs.writeFileSync(held, words);
+      else fs.rmSync(held, { force: true });
     },
     /** A report of the person's collector: `body` is what it says besides who and when. */
     async push(body) {

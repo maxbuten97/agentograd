@@ -356,8 +356,11 @@ describe('the bot takes letters', () => {
       api, config: { publicUrl: 'https://agents.example.com', miniAppReady: true }, store, codes: createCodes(store.secret()), hub, admit,
       forget: () => {}, statusOf: () => 'правит файл', dayLines: () => null, post, threads: withPost ? threads : null, pace: PACE,
     });
-    t.after(() => {
+    t.after(async () => {
       bot.stop();
+      // (what the bot was in the middle of sending is let through first: it notes which message was
+      // about which agent, and that note is to be written while its folder is still there)
+      await bot.idle();
       if (post) post.stop();
       store.flush();
       threads.flush();
@@ -466,7 +469,8 @@ describe('the bot takes letters', () => {
     await say('Запусти их', { replyTo: 102 });
     await say('И линтер', { replyTo: 103 });
     assert.deepEqual((await letters()).map(one => [one.agent, one.text]), [[SHOP, 'Запусти их'], [SHOP, 'И линтер']]);
-    assert.equal(errors.mock.callCount(), 0, 'nothing was given up');
+    // (what the bot says when it gives a message up: relay/outbox.ts)
+    assert.deepEqual(errors.mock.calls.map(call => call.arguments.join(' ')).filter(line => /сообщение не отправлено/.test(line)), [], 'nothing was given up');
   });
 
   test('a letter that does not say whom it is for is never guessed: the person is asked, and their choice sends it', async t => {

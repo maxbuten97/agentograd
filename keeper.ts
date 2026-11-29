@@ -21,7 +21,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { ROOT, PROGRAMS, programsFor, UnknownProgram } from './keeper/programs.ts';
+import { ROOT, PROGRAMS, programsFor, isProgram, UnknownProgram } from './keeper/programs.ts';
 import { startInBackground } from './keeper/background.ts';
 import { Supervisor } from './keeper/supervisor.ts';
 import { Journal } from './keeper/journal.ts';
@@ -35,6 +35,7 @@ import * as installer from './keeper/installer.ts';
 import * as icon from './server/icon.ts';
 import config from './server/config.ts';
 import { placeOf, setLetters, HooksError } from './server/letters.ts';
+import type { Answers } from './keeper/control.ts';
 
 const HELP = `Агентоград, смотритель: держит запущенными городок, Telegram-часть и сборщик на этом компьютере.
 
@@ -63,7 +64,7 @@ const START_MS = 15000;
 /** How long the town gets to answer, once it was started, before its window is given up. */
 const TOWN_MS = 20000;
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** The address of the town on this computer (the port is the one server.ts takes: server/config.ts). */
 const townUrl = () => `http://localhost:${config.port}`;
@@ -79,24 +80,25 @@ async function townAnswers() {
 }
 
 /** Keeps the programs running in this process, until it is told to stop. */
-async function run(names) {
+async function run(names: string[]) {
   const programs = programsFor(names);
   const dir = stateDir();
   const journal = new Journal(path.join(dir, 'logs'));
   const since = Date.now();
   /** why the journals are not being written, when they are not: said in the answer to "status" */
-  let journalError = null;
-  const note = (name, line) => {
+  let journalError: string|null = null;
+  const note = (name: string, line: string) => {
     try {
       journal.write(name, line);
       journalError = null;
     } catch (err) {
       // a journal that cannot be written must not stop what it is the journal of
-      if (journalError === null) console.error(`[смотритель] журнал не пишется: ${err.message}`);
-      journalError = err.message;
+      // (what the file system refuses with is an Error)
+      if (journalError === null) console.error(`[смотритель] журнал не пишется: ${(err as Error).message}`);
+      journalError = (err as Error).message;
     }
   };
-  const say = text => {
+  const say = (text: string) => {
     note('keeper', text);
     console.log(`[смотритель] ${text}`);
   };
@@ -110,8 +112,9 @@ async function run(names) {
     say,
   });
 
-  let stopped = null;
-  const stopAll = why => {
+  /** the stopping of the programs, once it has begun: asked for twice, it is done once */
+  let stopped: Promise<void>|null = null;
+  const stopAll = (why: string) => {
     if (!stopped) {
       say(`останавливаю программы: ${why}.`);
       stopped = supervisor.stop();
@@ -141,7 +144,7 @@ async function run(names) {
       if (question === 'stop') process.exit(0);
     });
   } catch (err) {
-    if (err.code !== 'EADDRINUSE') throw err;
+    if ((err as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw err;
     console.error('Смотритель уже работает. Что запущено: node keeper.ts status. Остановить: node keeper.ts stop.');
     process.exit(1);
   }
@@ -165,13 +168,13 @@ function autostartLine() {
   }
 }
 
-function printStatus(status) {
+function printStatus(status: Answers['status']) {
   for (const line of statusLines(status, Date.now())) console.log(line);
   if (status.journalError) console.log(`Журналы сейчас не пишутся: ${status.journalError}`);
 }
 
 /** Starts the keeper in the background and waits until it answers. */
-async function start(names) {
+async function start(names: string[]) {
   programsFor(names); // (a wrong name is said here, to the person, and not in a journal nobody is looking at)
   const dir = stateDir();
   const running = await ask(dir, 'status');
@@ -203,18 +206,18 @@ async function stop() {
 }
 
 /** Has the keeper in the background start programs anew: with the settings they find now. */
-async function restart(names) {
+async function restart(names: string[]) {
   programsFor(names); // (a wrong name is said here, to the person)
   const reply = await ask(stateDir(), 'restart', 60000, { programs: names });
   if (!reply) {
     console.log('В фоне ничего не работает. Запустить: node keeper.ts start');
     return 1;
   }
-  if (reply.error) {
+  if (reply.error !== undefined) {
     console.error(`Смотритель не перезапустил программы: ${reply.error}`);
     return 1;
   }
-  const titles = reply.restarted.map(name => PROGRAMS[name].title);
+  const titles = reply.restarted.filter(isProgram).map(name => PROGRAMS[name].title);
   console.log(titles.length ? `Запущено заново: ${titles.join(', ')}.` : 'Смотритель в фоне запущен без этих программ: перезапускать нечего.');
   for (const line of programLines(reply.programs, Date.now())) console.log(line);
   return titles.length ? 0 : 1;
@@ -228,7 +231,8 @@ async function status() {
   return 0;
 }
 
-async function switchAutostart(to, names) {
+/** @param to what was said after `autostart`: 'on' or 'off', when it was said rightly */
+async function switchAutostart(to: string|undefined, names: string[]) {
   if (to === 'on') {
     programsFor(names);
     const { link } = autostart.enable(autostart.shortcutFor({ node: process.execPath, script: import.meta.filename, cwd: ROOT, names }));
@@ -274,7 +278,8 @@ async function open() {
   try {
     browser = await show(townUrl());
   } catch (err) {
-    console.error(`Городок работает, но открыть его окно не удалось (${err.message}). Его адрес: ${townUrl()}`);
+    // (`show` rejects with an Error that names the browser)
+    console.error(`Городок работает, но открыть его окно не удалось (${(err as Error).message}). Его адрес: ${townUrl()}`);
     return 1;
   }
   if (!browser) {
@@ -288,7 +293,8 @@ async function open() {
 /** Where the emblem of the shortcuts is kept: a file of the keeper's own folder. */
 const emblemFile = () => path.join(stateDir(), 'agentograd.ico');
 
-async function switchShortcuts(to) {
+/** @param to what was said after `shortcut`: 'on' or 'off', when it was said rightly */
+async function switchShortcuts(to: string|undefined) {
   if (to === 'on') {
     fs.mkdirSync(stateDir(), { recursive: true });
     fs.writeFileSync(emblemFile(), icon.ico());
@@ -345,7 +351,7 @@ async function uninstall() {
 }
 
 /** Makes the installer, and puts it into the project's dist folder. */
-async function pack(flags) {
+async function pack(flags: string[]) {
   const unknown = flags.filter(flag => flag !== '--with-node');
   if (unknown.length) {
     console.error(`После pack может стоять только --with-node, а не ${unknown.join(' ')}.\n\n${HELP}`);
@@ -364,7 +370,8 @@ async function pack(flags) {
   return 0;
 }
 
-async function main(argv) {
+/** @returns the code this program ends with; null when it goes on running (the keeper itself, in this window) */
+async function main(argv: string[]): Promise<number|null> {
   const [command = 'run', ...rest] = argv;
   try {
     switch (command) {

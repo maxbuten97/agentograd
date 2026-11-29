@@ -58,6 +58,16 @@ export const ROOMS: Room[] = [
   { id: 'board', level: 'O2', x0: ox + 251, x1: ox + OFFICE.w - WALL },
 ];
 
+/**
+ * The room of that name.
+ * @throws {RangeError} when the town has none: a mistake of whoever asks
+ */
+export function roomNamed(id: string): Room {
+  const room = ROOMS.find(one => one.id === id);
+  if (!room) throw new RangeError(`the town has no room called ${id}`);
+  return room;
+}
+
 /** A rectangle in world coordinates: its left edge, its top, its width and its height. */
 export type Box = {x: number, y: number, w: number, h: number};
 
@@ -156,8 +166,16 @@ spot('home', 'H1', hx + 27, 'paint', 1, { act: 'paint' });
 spot('home', 'H1', hx + 59, 'water', 1, { act: 'plants' });
 
 export const spotsIn = (zone: string) => SPOTS.filter(s => s.zone === zone);
-/** @param zone @param slot */
-export const ownSpot = (zone: string, slot: number) => SPOTS.find(s => s.zone === zone && s.owner === slot);
+/**
+ * The spot of a zone that is somebody's own: the desk of an agent, its bed, where its helpers hand in their reports.
+ * @param slot whose (the town has such a spot for every slot an agent can have)
+ * @throws {RangeError} when it is asked for one the town does not have: a mistake of whoever asks
+ */
+export function ownSpot(zone: string, slot: number): Spot {
+  const own = SPOTS.find(s => s.zone === zone && s.owner === slot);
+  if (!own) throw new RangeError(`the town has no ${zone} of slot ${slot}`);
+  return own;
+}
 
 /** Is this point inside a building (lit, not affected by the night outside)? */
 export function isIndoors(level: string, x: number) {

@@ -34,7 +34,7 @@ const KEEPER = 'keeper.ts';
  */
 const EARLIER = ['keeper.js', 'server.js', 'relay.js', 'tunnel.js', 'collector.js'];
 
-function fail(why) {
+function fail(why: string): never {
   console.error(why);
   process.exit(1);
 }

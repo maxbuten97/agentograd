@@ -20,7 +20,7 @@ const CATCH_UP = 3.5;
  * Whoever the camera may watch: what it needs to know of an actor of the town (sim/actor.ts) — which
  * one it is, and what it is doing (the mode of sim/presence.ts).
  */
-type Watched = {id: string, intent: {mode: string}};
+type Watched = {id: string, intent: {mode: keyof typeof RANK}};
 
 export class Camera {
   declare x: number;
@@ -56,7 +56,7 @@ export class Camera {
    * @param current whoever is watched now (an agent or a helper), if still in town
    * @param now ms
    */
-  pick(cast: Watched[], current: Watched|null, now: number) {
+  pick(cast: Watched[], current: {id: string}|null, now: number) {
     if (!this.auto) {
       if (!current) this.selectedId = null;
       return;
@@ -67,8 +67,10 @@ export class Camera {
     }
     const top = Math.max(...cast.map(actor => RANK[actor.intent.mode]));
     const best = cast.filter(actor => RANK[actor.intent.mode] === top);
-    if (best.includes(current) && now - this.pickedAt < TURN_MS) return;
-    const next = best[(best.indexOf(current) + 1) % best.length];
+    // (which of the best is watched now; none of them, when it is a helper, or nobody)
+    const turn = best.findIndex(actor => actor === current);
+    if (turn >= 0 && now - this.pickedAt < TURN_MS) return;
+    const next = best[(turn + 1) % best.length];
     if (next !== current || !current) {
       this.selectedId = next.id;
       this.pickedAt = now;

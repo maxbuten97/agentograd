@@ -18,8 +18,8 @@ type SetupSending = import('../../../types/setup.ts').SetupSending;
 /** whom the collector of this computer reports to */
 type SetupComputer = import('../../../types/setup.ts').SetupComputer;
 
-/** How a place the program found by itself was found. */
-const FOUND_BY = { address: 'по интернет-адресу компьютера', zone: 'по часовому поясу' };
+/** How a place the program found by itself was found (asked by whatever the town says of it: what this table does not know is told as found by the zone). */
+const FOUND_BY: Record<string, string|undefined> & {zone: string} = { address: 'по интернет-адресу компьютера', zone: 'по часовому поясу' };
 
 /** A line of the window that says how something stands. */
 export interface Line {
@@ -36,7 +36,7 @@ export function weatherLine(weather: SetupState['weather']): Line {
   if (weather.mode === 'off') return { text: 'Погода выключена: ничего и ни у кого не запрашивается.', tone: 'plain' };
   if (weather.mode === 'none') return { text: 'По часовому поясу этого компьютера город не определить: назовите его.', tone: 'bad' };
   if (!weather.place) return { text: weather.mode === 'named' ? `Ищу город «${weather.city}»…` : 'Определяю город…', tone: 'plain' };
-  const whose = weather.mode === 'named' ? 'город назван вами' : `город определён сам, ${FOUND_BY[weather.by] || FOUND_BY.zone}`;
+  const whose = weather.mode === 'named' ? 'город назван вами' : `город определён сам, ${(weather.by && FOUND_BY[weather.by]) || FOUND_BY.zone}`;
   return weather.known
     ? { text: `${weather.place} — ${whose}.`, tone: 'good' }
     : { text: `${weather.place} — ${whose}. Погода пока не получена: open-meteo.com не отвечает.`, tone: 'plain' };

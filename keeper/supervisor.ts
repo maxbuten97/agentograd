@@ -129,22 +129,24 @@ class Supervisor {
     for (const entry of this.entries) this.run(entry);
   }
 
-  run(entry) {
+  run(entry: Entry) {
     const { spec } = entry;
     Object.assign(entry, { child: null, state: 'running', since: Date.now(), starts: entry.starts + 1, retryAt: null, timer: null });
     // A program that could not be started at all has ended as much as one that started and stopped.
     // Node tells of it in two ways, at once or a moment later, depending on what stood in the way.
-    const notStarted = (child, err) => this.ended(entry, child, null, `не запустилась (${err.message})`);
+    const notStarted = (child: ChildProcess|null, err: Error) => this.ended(entry, child, null, `не запустилась (${err.message})`);
     let child;
     try {
       // (no window of its own: the keeper may run where there is no console to share)
       child = spawn(spec.command, spec.args, { cwd: this.cwd, env: leftOut(this.env, spec.without || []), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true });
     } catch (err) {
-      notStarted(null, err);
+      // (what `spawn` throws when it cannot even try is an Error)
+      notStarted(null, err as Error);
       return;
     }
     entry.child = child;
-    for (const stream of [child.stdout, child.stderr]) {
+    // (`!`: both are pipes, as the program was started with them: see `stdio` above)
+    for (const stream of [child.stdout!, child.stderr!]) {
       readline.createInterface({ input: stream }).on('line', line => this.heard(spec.name, line));
     }
     child.once('error', err => notStarted(child, err));
@@ -158,7 +160,7 @@ class Supervisor {
    * @param code its exit code, when it has one
    * @param how what became of it, in words for the journal
    */
-  ended(entry, child, code: number|null, how: string) {
+  ended(entry: Entry, child: ChildProcess|null, code: number|null, how: string) {
     if (entry.child !== child) return;
     entry.child = null;
     entry.exitCode = code;
@@ -177,7 +179,8 @@ class Supervisor {
       return;
     }
     // it had stayed up: whatever stopped it now is a new trouble, and the pauses begin anew
-    if (Date.now() - entry.since >= this.pace.steadyMs) entry.pause = this.pace.retryMs;
+    // (`!`: what has ended was started, and `run` notes when)
+    if (Date.now() - entry.since! >= this.pace.steadyMs) entry.pause = this.pace.retryMs;
     const pause = entry.pause;
     entry.pause = Math.min(pause * 2, this.pace.retryMaxMs);
     entry.state = 'waiting';
@@ -192,7 +195,8 @@ class Supervisor {
       name: entry.spec.name,
       title: entry.spec.title,
       state: entry.state,
-      pid: entry.child ? entry.child.pid : null,
+      // (a program that is being started, and may turn out not to start, has no process yet)
+      pid: entry.child ? entry.child.pid ?? null : null,
       since: entry.state === 'running' ? entry.since : null,
       starts: entry.starts,
       exitCode: entry.exitCode,
@@ -205,8 +209,8 @@ class Supervisor {
    * not ended in time it is ended the hard way. One that only waited to be started again no longer does.
    * @returns when it has ended
    */
-  halt(entry): Promise<void> {
-    clearTimeout(entry.timer);
+  halt(entry: Entry): Promise<void> {
+    if (entry.timer) clearTimeout(entry.timer);
     entry.timer = null;
     entry.retryAt = null;
     const child = entry.child;
@@ -251,9 +255,12 @@ class Supervisor {
    *        are to be started from now on; those this supervisor does not keep are left out
    * @returns the names of those that were started anew, once they have been
    */
-  restart(specs: Array<{name: string, title: string, command: string, args: string[]}>): Promise<string[]> {
+  restart(specs: Spec[]): Promise<string[]> {
     const done = this.restarts.then(async () => {
-      const mine = specs.map(spec => ({ spec, entry: this.entries.find(entry => entry.spec.name === spec.name) })).filter(({ entry }) => entry);
+      const mine = specs.flatMap(spec => {
+        const entry = this.entries.find(kept => kept.spec.name === spec.name);
+        return entry ? [{ spec, entry }] : [];
+      });
       await Promise.all(mine.map(async ({ spec, entry }) => {
         await this.halt(entry);
         if (this.stopping) return;

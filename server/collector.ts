@@ -7,7 +7,7 @@
 import crypto from 'crypto';
 import config from './config.ts';
 import { SessionWatcher } from './watcher.ts';
-import { LEVELS, redactFacts, redactDay } from './redact.ts';
+import { LEVELS, isLevel, redactFacts, redactDay } from './redact.ts';
 import { failureReason } from './fetchFailure.ts';
 import { UsageError, readFlags, CITY_FLAGS, cityAsked, CITY_HELP } from './args.ts';
 import { SETTINGS_FILE, SettingsError, readSettings, saveSettings, forgetSettings } from './settings.ts';
@@ -17,6 +17,7 @@ import { endWithStarter } from './lifeline.ts';
 import { placeOf, setLetters, setOwnWord, lettersNow, HooksError } from './letters.ts';
 import { letterboxAt } from './letterbox.ts';
 import { createMailroom } from './mailroom.ts';
+import type { Level } from './redact.ts';
 import type { Sheet, Fact, Question } from '../types/facts.ts';
 import type { Reported } from '../types/wire.ts';
 
@@ -25,8 +26,8 @@ const HEARTBEAT_MS = 15000;
 const RETRY_MS = 5000;
 const PUSH_TIMEOUT_MS = 10000;
 
-const DETAIL_NOTES = {
-  none: 'только вид занятия («пишет код», «выполняет команду»), без каких-либо названий',
+const DETAIL_NOTES: Record<Level, string> = {
+  none:'только вид занятия («пишет код», «выполняет команду»), без каких-либо названий',
   names: 'вид занятия и названия проектов, веток, файлов и инструментов; тексты команд и запросов не отправляются, заголовок сессии — только когда в одном проекте их открыто несколько (чтобы их различать)',
   full: 'всё, что видно в локальном городке: названия, тексты команд, запросов и заголовки всех сессий',
 };
@@ -77,21 +78,21 @@ class Rejected extends Error {}
 const REFUSED = 2;
 
 /** What the collector accepts on its command line (see readFlags of server/args.ts). */
-const FLAGS: Record<string, 'value'|'switch'> = {
+const FLAGS = {
   '--code': 'value', '--server': 'value', '--detail': 'value', ...CITY_FLAGS,
   '--show-city': 'switch', '--hide-city': 'switch', '--digest': 'switch', '--no-digest': 'switch',
   '--letters': 'switch', '--no-letters': 'switch', '--own-word': 'switch', '--no-own-word': 'switch',
   '--questions': 'switch', '--no-questions': 'switch',
   '--forget': 'switch', '--help': 'switch',
-};
+} satisfies Record<string, 'value'|'switch'>;
 
-function parseArgs(argv) {
+function parseArgs(argv: string[]) {
   const given = readFlags(argv, FLAGS, { '-h': '--help' });
-  for (const [on, off] of [['--show-city', '--hide-city'], ['--digest', '--no-digest'], ['--letters', '--no-letters'], ['--own-word', '--no-own-word'], ['--questions', '--no-questions']]) {
+  for (const [on, off] of [['--show-city', '--hide-city'], ['--digest', '--no-digest'], ['--letters', '--no-letters'], ['--own-word', '--no-own-word'], ['--questions', '--no-questions']] as const) {
     if (given[on] && given[off]) throw new UsageError(`Параметры ${on} и ${off} вместе не имеют смысла: укажите один.`);
   }
   /** a switch that is remembered: said in this run to be on (true) or off (false), or not said (null) */
-  const said = (on, off) => (given[on] ? true : given[off] ? false : null);
+  const said = (on: keyof typeof FLAGS, off: keyof typeof FLAGS) => (given[on] ? true : given[off] ? false : null);
   return {
     code: given['--code'] || null,
     server: given['--server'] || null,
@@ -115,14 +116,31 @@ function parseArgs(argv) {
   };
 }
 
-/** The collector's own part of the settings file (server/settings.ts). */
-function resolveSettings(args, saved, defaults) {
-  const settings = {
-    code: args.code || saved.code || null,
-    server: String(args.server || saved.server || defaults.defaultServer || '').replace(/\/+$/, ''),
-    detail: args.detail || saved.detail || 'names',
+/** A text of the settings file: what stands there and is no text is taken for nothing said. */
+const textOf = (saved: unknown): string|null => (typeof saved === 'string' && saved ? saved : null);
+
+/**
+ * The collector's own part of the settings file (server/settings.ts).
+ * @param args what was said in this run (`parseArgs`)
+ * @param saved what the file remembers: whatever stands there, each field looked at as it is taken
+ * @param defaults `defaultServer`: the relay that handed this program out, when one did
+ * @throws {UsageError} when there is no code, no address of a server, or no such level of detail
+ */
+function resolveSettings(args: ReturnType<typeof parseArgs>, saved: Record<string, unknown>, defaults: {defaultServer?: string}) {
+  const code = args.code || textOf(saved.code);
+  const server = String(args.server || saved.server || defaults.defaultServer || '').replace(/\/+$/, '');
+  const detail = args.detail || saved.detail || 'names';
+  if (!code) throw new UsageError('Нужен личный код: получите его в боте командой /code и передайте как --code <код>.');
+  if (!/^https?:\/\//.test(server) || !URL.canParse(server)) {
+    throw new UsageError('Нужен адрес сервера: --server https://…');
+  }
+  if (!isLevel(detail)) throw new UsageError(`Уровень деталей должен быть одним из: ${LEVELS.join(', ')}.`);
+  return {
+    code,
+    server,
+    detail,
     /** distinguishes several computers of one person */
-    machine: saved.machine || crypto.randomUUID(),
+    machine: textOf(saved.machine) || crypto.randomUUID(),
     /** the name of the town's city is sent along with its weather; kept in the file only while it is so */
     showCity: (args.showCity === null ? saved.showCity === true : args.showCity) || null,
     /** the gist of what an agent wrote at the end of its turn is sent with its sheet; kept likewise */
@@ -132,12 +150,6 @@ function resolveSettings(args, saved, defaults) {
     /** the questions of the agents are held for Telegram too: a part of the letters; kept likewise */
     questions: (args.questions === null ? saved.questions === true : args.questions) || null,
   };
-  if (!settings.code) throw new UsageError('Нужен личный код: получите его в боте командой /code и передайте как --code <код>.');
-  if (!/^https?:\/\//.test(settings.server) || !URL.canParse(settings.server)) {
-    throw new UsageError('Нужен адрес сервера: --server https://…');
-  }
-  if (!LEVELS.includes(settings.detail)) throw new UsageError(`Уровень деталей должен быть одним из: ${LEVELS.join(', ')}.`);
-  return settings;
 }
 
 /**
@@ -149,7 +161,7 @@ function resolveSettings(args, saved, defaults) {
  * @param asked the question the agent of a session
  *        holds for its person now (server/asker.ts); null where questions are not held for Telegram
  */
-function outgoing(facts: Sheet[], settings: {detail: string, digest?: boolean|null}, takes: ((session: string) => boolean)|null, asked: ((session: string) => (Question|null))|null = null): Fact[] {
+function outgoing(facts: Sheet[], settings: {detail: Level, digest?: boolean|null}, takes: ((session: string) => boolean)|null, asked: ((session: string) => (Question|null))|null = null): Fact[] {
   return redactFacts(facts, settings.detail, { digest: settings.digest === true, letters: takes !== null })
     // (which of the sessions a letter would reach: only their own computer can tell, and only for agents)
     .map(fact => ({ ...fact, takesLetters: takes !== null && fact.role === 'main' && takes(fact.id) }))
@@ -193,7 +205,7 @@ async function push(settings: {server: string, code: string, machine: string}, r
 async function main(argv: string[], defaults: {defaultServer?: string, program?: string|null} = {}) {
   /** where letters are turned on and off; what a hook starts is this very program, when it runs from a file */
   const place = placeOf(defaults.program || null);
-  let settings;
+  let settings: ReturnType<typeof resolveSettings>;
   let asked;
   /** whether the person said in this run that a letter is their own word (true), or is not (false); null: they said nothing of it */
   let ownWord = null;
@@ -233,7 +245,7 @@ async function main(argv: string[], defaults: {defaultServer?: string, program?:
 
   // Letters are on or off as the person chose, whatever state the last run left: the hooks of Claude
   // Code and the letterbox are made to agree with the choice here, at every start.
-  let mail = null;
+  let mail: ReturnType<typeof createMailroom>|null = null;
   try {
     setLetters(settings.letters === true, place, { questions: settings.questions === true });
     if (settings.letters) mail = createMailroom({ server: settings.server, code: settings.code, machine: settings.machine, box: letterboxAt(place.lettersDir) });
@@ -268,10 +280,11 @@ async function main(argv: string[], defaults: {defaultServer?: string, program?:
   // (said only where there is a weather to send a name with)
   if (settings.showCity && weather) console.log('Название города отправляется вместе с погодой: его видно в городке. Отменить: --hide-city.');
   let lastDiscovery = 0;
-  let sentJson = null;
+  let sentJson: string|null = null;
   let nextPushAt = 0;
   let busy = false;
-  let online = null;
+  /** whether the last report reached the relay; null: none has been sent yet */
+  let online: boolean|null = null;
 
   async function tick() {
     const now = Date.now();
@@ -302,7 +315,7 @@ async function main(argv: string[], defaults: {defaultServer?: string, program?:
       }
       sentJson = null;
       nextPushAt = Date.now() + RETRY_MS;
-      if (online !== false) console.error(`Нет связи с сервером (${err.message}). Повторяю каждые ${RETRY_MS / 1000} с.`);
+      if (online !== false) console.error(`Нет связи с сервером (${(err as Error).message}). Повторяю каждые ${RETRY_MS / 1000} с.`);
       online = false;
     } finally {
       busy = false;

@@ -9,27 +9,33 @@ import { SPEED } from '../config.ts';
 import { hashString } from '../gfx/pixels.ts';
 import type { Sheet } from '../../../types/facts.ts';
 import type { Spot, Leg } from '../world/map.ts';
-import type { Intent } from './presence.ts';
+import type { Presence, HelperPresence } from './presence.ts';
 import type { Memo } from './events.ts';
 
 const WALK_FRAMES = ['walk1', 'walk2', 'walk3', 'walk4'];
 /** seconds an actor takes to step into or out of the lift */
 const STEP_IN = 0.35;
 
-export class Actor {
+/** What the sheet of an actor comes to (sim/presence.ts): an agent's is read as a session's, a robot's as a helper's. */
+type IntentOf<Kind extends 'agent'|'bot'> = Kind extends 'agent' ? Presence : HelperPresence;
+
+/** @template Kind whether it is an agent or a helper robot: said where it matters which, and left open where it does not */
+export class Actor<Kind extends 'agent'|'bot' = 'agent'|'bot'> {
   declare id: string;
-  declare kind: 'agent' | 'bot';
+  declare kind: Kind;
   declare slot: number;
   declare name: string;
-  declare fact: Sheet|null;
+  declare fact: Sheet;
   declare helpers: Sheet[];
-  declare intent: Intent|null;
+  declare intent: IntentOf<Kind>;
+  declare parent: Actor<'agent'>|null;
+  declare easelTitle: string|null;
   declare level: string;
   declare x: number;
   declare y: number;
   declare facing: number;
   declare route: Leg[];
-  declare spot: Spot|null;
+  declare spot: Spot;
   declare arrived: boolean;
   declare hurry: boolean;
   declare hidden: boolean;
@@ -43,38 +49,41 @@ export class Actor {
   declare handedAt: number;
 
   /**
-   * @param id fact id
+   * A body comes into the town with what it is the body of, and somewhere: there is no moment at
+   * which it has no sheet, or stands nowhere.
    * @param slot personal index: desk and bed for agents, colour seed for robots
+   * @param fact the sheet it is cast of; its id is the actor's
+   * @param intent what that sheet comes to now (sim/presence.ts)
+   * @param spot where it appears (see `placeAt`)
    */
-  constructor(id: string, kind: 'agent'|'bot', slot: number) {
-    this.id = id;
+  constructor(kind: Kind, slot: number, fact: Sheet, intent: IntentOf<Kind>, spot: Spot) {
+    this.id = fact.id;
     this.kind = kind;
     this.slot = slot;
     /** shown above the head and in the panel; given by the director */
     this.name = '';
-    /** the sheet it is cast of; given by the director, like the two below */
-    this.fact = null;
+    /** the sheet it is cast of; kept up to date by the director, like the two below */
+    this.fact = fact;
     /** an agent's: the sheets of its helpers */
     this.helpers = [];
     /** what it is doing now, as its sheet is read (sim/presence.ts) */
-    this.intent = null;
+    this.intent = intent;
+    /** a helper's: the agent it works for (null: an agent's own, or a helper's whose agent is not in town) */
+    this.parent = null;
+    /** an agent's: the title of the picture it is painting (null: it paints none) */
+    this.easelTitle = null;
 
-    this.level = 'G';
-    this.x = 0;
-    this.y = 0;
-    this.facing = 1;
-    /** the way to its spot that is still ahead of it */
-    this.route = [];
-    /** where it is, or is going */
-    this.spot = null;
-    this.arrived = false;
+    /**
+     * Where it is, or is going (`spot`), and how it stands there: the level and the point it is at,
+     * which way it looks, the way to its spot that is still ahead of it (`route`), whether it has
+     * come (`arrived`), and whether it is inside the lift cabin (`hidden`).
+     */
+    this.placeAt(spot);
     this.hurry = false;
-    /** inside the lift cabin */
-    this.hidden = false;
 
     this.clock = 0;
     /** 0..1, de-synchronises the animation cycles of different actors */
-    this.offset = (hashString(id) % 1000) / 1000;
+    this.offset = (hashString(this.id) % 1000) / 1000;
     this.wanders = 0;
     this.wanderAt = 0;
     /** a short reaction that takes over the pose: { kind, until } on the actor's own clock */
@@ -134,7 +143,7 @@ export class Actor {
     this.clock += dt;
     const leg = this.route[0];
     if (!leg) {
-      if (this.spot && !this.arrived) {
+      if (!this.arrived) {
         this.arrived = true;
         this.facing = this.spot.face;
       }
@@ -208,7 +217,7 @@ const nowAndThen = (actor: Actor, period: number, length: number) => (actor.cloc
 type Pose = {frame?: string, held?: string, asleep?: boolean, dx?: number, dy?: number};
 
 /** @param actor @returns */
-function deskPose(actor: Actor): Pose {
+function deskPose(actor: Actor<'agent'>): Pose {
   const intent = actor.intent;
   if (intent.mode === 'attention') return { frame: flip(actor, 4, 'up1', 'up2') };
   if (intent.mode === 'work' && !intent.thinking) {
@@ -219,7 +228,7 @@ function deskPose(actor: Actor): Pose {
 }
 
 /** The pose that belongs to the spot the agent has settled on. */
-function spotPose(actor: Actor): Pose {
+function spotPose(actor: Actor<'agent'>): Pose {
   switch (actor.spot.pose) {
     case 'desk': return deskPose(actor);
     case 'sleep': return { asleep: true };
@@ -242,7 +251,7 @@ function spotPose(actor: Actor): Pose {
  * @returns
  *          `dx, dy` shift the body by a pixel or two: a hop of joy, a start at a failure
  */
-export function poseOf(actor: Actor): Pose {
+export function poseOf(actor: Actor<'agent'>): Pose {
   if (!actor.arrived) {
     if (!actor.moving) return { frame: 'stand' }; // waiting for the lift
     const rate = actor.hurry ? 13 : 8;
@@ -259,7 +268,7 @@ export function poseOf(actor: Actor): Pose {
  * Frame name of a helper robot.
  * @returns one of the frames of gfx/characters.ts botFor
  */
-export function botFrameOf(actor: Actor): string {
+export function botFrameOf(actor: Actor<'bot'>): string {
   if (!actor.arrived) return flip(actor, 8, 'roll1', 'roll2');
   // its work done, a robot switches off in the garage; at a desk it is still handing over its report
   if (actor.intent.mode === 'done') return actor.spot.zone === 'report' ? flip(actor, 3, 'idle1', 'idle2') : 'off';

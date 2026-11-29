@@ -4,7 +4,8 @@
  */
 
 import { statusLine, placeLine, weatherLine, limitUntil } from './text.ts';
-import type { CastActor, TownLimit } from '../sim/director.ts';
+import type { Actor } from '../sim/actor.ts';
+import type { TownLimit } from '../sim/director.ts';
 import type { StreamState } from '../data/stream.ts';
 
 /**
@@ -16,7 +17,7 @@ import type { StreamState } from '../data/stream.ts';
  * @returns in lower case: these are read, not looked at
  */
 export function sceneLines({ actors, air, place, limit }: {
-  actors: CastActor[];
+  actors: Actor[];
   air: import('../sim/weather.ts').Air;
   place: string|null;
   limit: TownLimit|null;
@@ -69,9 +70,10 @@ export function townNotice({ demo, inTelegram, residents, source }: {
   if (source.connected === null) return null; // still asking
   // (on the computer itself: what else there is to do meanwhile, and where the town is set up)
   if (!inTelegram) return [...NOBODY, 'ИЛИ НАЖМИТЕ D: ДЕМО-РЕЖИМ', 'ГОРОД И TELEGRAM: КНОПКА ⚙ ВВЕРХУ'];
-  const { online, seenAt } = source.meta.collector;
-  if (!seenAt) return ['КОМПЬЮТЕР НЕ ПОДКЛЮЧЁН', 'НАЖМИТЕ «ПК» ВВЕРХУ:', 'ТАМ КОМАНДА ДЛЯ ЗАПУСКА.'];
-  if (!online) return ['КОМПЬЮТЕР НЕ НА СВЯЗИ', 'ЗАПУСТИТЕ НА НЁМ КОМАНДУ', 'ИЗ ОКНА «ПК».'];
+  // (what the relay says of the person's computer; of one it says nothing of, as of one it has never heard from)
+  const computer = source.meta.collector;
+  if (!computer || !computer.seenAt) return ['КОМПЬЮТЕР НЕ ПОДКЛЮЧЁН', 'НАЖМИТЕ «ПК» ВВЕРХУ:', 'ТАМ КОМАНДА ДЛЯ ЗАПУСКА.'];
+  if (!computer.online) return ['КОМПЬЮТЕР НЕ НА СВЯЗИ', 'ЗАПУСТИТЕ НА НЁМ КОМАНДУ', 'ИЗ ОКНА «ПК».'];
   return NOBODY;
 }
 

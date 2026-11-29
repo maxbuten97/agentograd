@@ -541,6 +541,25 @@ describe('the settings file and the programs that keep the city in it', () => {
     for (const push of pushesOf(out.calls)) assert.equal(push.body.weather, null);
   });
 
+  test('what stands in the settings file for the code, or for the name of the computer, and is no text is taken for nothing said', t => {
+    // a code that is no text is no code: the collector asks for one, and reports to nobody by what stood there
+    const home = freshHome();
+    fs.writeFileSync(path.join(home, SETTINGS_NAME), JSON.stringify({ code: 5, server: 'http://relay.example.test' }));
+    const refused = runProgram(home, 'collector.ts', ['--no-city']);
+    assert.equal(refused.status, 2, describeRun(refused));
+    assert.match(refused.stderr, /Нужен личный код/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, SETTINGS_NAME), 'utf8')), { code: 5, server: 'http://relay.example.test' }, 'the file is left as it was');
+
+    // a name of the computer that is no text is no name: the computer is given one, as on its first run
+    const second = freshHome();
+    fs.writeFileSync(path.join(second, SETTINGS_NAME), JSON.stringify({ code: 'ag1.test.1.code', server: 'http://relay.example.test', machine: 5 }));
+    const out = outputOf(t, runScript(second, COLLECTOR, JSON.stringify(['--no-city'])));
+    if (!out) return;
+    assert.match(out.saved.machine, /^[0-9a-f-]{36}$/);
+    assert.ok(pushesOf(out.calls).length >= 1);
+    for (const push of pushesOf(out.calls)) assert.equal(push.body.machine, out.saved.machine, 'the computer reports by the name it was given');
+  });
+
   test('the usage of both programs names the flags; a mistake in them ends with 2 before anything is started or written', () => {
     for (const program of ['server.ts', 'collector.ts']) {
       const home = freshHome();

@@ -19,15 +19,15 @@ const PARTS = ['keeper.ts', 'server.ts', 'relay.ts', 'tunnel.ts', 'collector.ts'
 const MAGIC = Buffer.from('AGENTOGRAD-PAK-1\n', 'latin1');
 
 /** A name a file of the program may have inside a pak: plain words between slashes, going nowhere but down. */
-const plain = name => /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(name) && !name.split('/').some(part => part === '.' || part === '..');
+const plain = (name: string) =>/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(name) && !name.split('/').some(part => part === '.' || part === '..');
 
 /**
  * The files of the program in a folder of the project.
  * @returns their names from that folder, with forward slashes, in order
  */
 function filesOf(root: string): string[] {
-  const found = [];
-  const walk = name => {
+  const found: string[] = [];
+  const walk = (name: string) => {
     const stat = fs.statSync(path.join(root, name));
     if (stat.isDirectory()) for (const inside of fs.readdirSync(path.join(root, name)).sort()) walk(`${name}/${inside}`);
     else found.push(name);

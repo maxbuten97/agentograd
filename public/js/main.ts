@@ -11,7 +11,7 @@ import { Camera } from './ui/camera.ts';
 import { sceneLines, townNotice, weatherHelp } from './ui/notices.ts';
 import { MACHINES, machineOf } from './gfx/machines.ts';
 import { Sound } from './sfx/sound.ts';
-import { ROOMS, roomBox } from './world/map.ts';
+import { roomNamed, roomBox } from './world/map.ts';
 import { summarizeDay } from './sim/daybook.ts';
 import { sessionsAtWork } from './sim/presence.ts';
 import { airOf, freshReport, skyHour, townClock } from './sim/weather.ts';
@@ -20,8 +20,19 @@ import { SetupSheet } from './ui/setup.ts';
 import type { Action, HudModel } from './ui/hud.ts';
 import type { Box } from './world/map.ts';
 
-const canvas = document.getElementById('screen');
-const roster = document.getElementById('roster');
+/**
+ * A part of the page by the name its markup gives it (index.html, tg.html). The markup has it: where
+ * it does not, that is a mistake of the markup, and is said as one at once.
+ */
+function partOfPage(id: string): HTMLElement {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`the page has no element called "${id}"`);
+  return found;
+}
+
+/** (the element the markup calls `screen` is the canvas the town is drawn on) */
+const canvas = partOfPage('screen') as HTMLCanvasElement;
+const roster = partOfPage('roster');
 const hud = new Hud();
 
 /** The same page serves two places: this computer (index.html) and Telegram (tg.html, behind the relay). */
@@ -30,12 +41,12 @@ const inTelegram = document.body.dataset.source === 'telegram';
 const touch = window.matchMedia('(pointer: coarse)').matches;
 
 const signIn = inTelegram ? signInData() : '';
-const pairing = inTelegram ? new PairingSheet(document.getElementById('pairing'), signIn) : null;
+const pairing = inTelegram ? new PairingSheet(partOfPage('pairing'), signIn) : null;
 /**
  * The sheet of the page, opened by its button: in Telegram «ПК», how to connect a computer
  * (tg/miniapp.ts); in the town of the computer itself the cog-wheel, its settings (ui/setup.ts).
  */
-const sheet = pairing || new SetupSheet(document.getElementById('setup'));
+const sheet = pairing || new SetupSheet(partOfPage('setup'));
 if (inTelegram) prepareWindow();
 
 // ---------------------------------------------------------------------------------------------
@@ -45,7 +56,8 @@ if (inTelegram) prepareWindow();
 /** Preferences survive reloads when the browser lets us store them; the app works without. */
 function loadPrefs() {
   try {
-    return JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
+    const saved = localStorage.getItem(PREFS_KEY);
+    return (saved && JSON.parse(saved)) || {};
   } catch (err) {
     return {}; // storage blocked or holding something that is not ours: start from defaults
   }
@@ -139,7 +151,7 @@ type Place = {area: Box, label: string, action: Action};
  * clicking it opens the day's totals.
  */
 const PLACES: Place[] = [
-  { area: roomBox(ROOMS.find(room => room.id === 'server')), label: 'ИТОГИ ДНЯ', action: { type: 'stats' } },
+  { area: roomBox(roomNamed('server')), label: 'ИТОГИ ДНЯ', action: { type: 'stats' } },
 ];
 
 const TIME_MODES: Array<HudModel['timeMode']> = ['auto', 'day', 'dusk', 'night', 'dawn'];
@@ -167,7 +179,7 @@ function openSource() {
 
 const everyone = () => [...director.actors.values(), ...director.bots.values()];
 /** @param id of an agent or of a helper */
-const findActor = (id: string|null) => director.actors.get(id) || director.bots.get(id) || null;
+const findActor = (id: string|null) => (id === null ? null : director.actors.get(id) || director.bots.get(id) || null);
 const nameOf = (actor: {name: string}) => actor.name;
 
 // ---------------------------------------------------------------------------------------------
@@ -476,7 +488,9 @@ function everySecond() {
 
   if (pairing && !state.demo && source.connected) {
     pairing.update(source.meta);
-    if (!pairingOffered && !source.meta.collector.seenAt) pairing.open();
+    // (what the relay says of the person's computer: one it has never heard from is offered to be connected)
+    const computer = source.meta.collector;
+    if (!pairingOffered && computer && !computer.seenAt) pairing.open();
     pairingOffered = true;
   }
 }
@@ -579,7 +593,7 @@ function frame(nowPerf: number) {
     autoCamera: camera.auto,
     connected: source.connected,
     /** in Telegram: whether the person's computer is reporting (null while unknown) */
-    computer: inTelegram && !state.demo && source.connected ? source.meta.collector.online : null,
+    computer: inTelegram && !state.demo && source.connected && source.meta.collector ? source.meta.collector.online : null,
     /** the button of the sheet: in Telegram the person's computer, for whoever is signed in; on the computer itself, its settings */
     sheetButton: inTelegram ? (signIn ? 'computer' : null) : 'settings',
     notice: townNotice({ demo: state.demo, inTelegram, residents: director.actors.size, source }),
@@ -590,7 +604,10 @@ function frame(nowPerf: number) {
     now,
     /** the totals of the day, worked out only while their window is open */
     day: hud.statsOpen ? summarizeDay(source.meta.day || null, sessionsAtWork([...director.actors.values()].flatMap(actor => [actor.fact, ...actor.helpers]), now, director.tiers)) : null,
-    nameOfSession: id => (director.actors.has(id) ? director.actors.get(id).name : ''),
+    nameOfSession: id => {
+      const actor = director.actors.get(id);
+      return actor ? actor.name : '';
+    },
   };
   state.hits = renderer.draw({
     camX: camera.x,

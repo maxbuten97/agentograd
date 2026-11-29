@@ -20,15 +20,19 @@
 
 import type { Sheet, Activity, DayReport } from '../types/facts.ts';
 
-/** (Asked about whatever was given for a level, a text or not: what is none of them is not among them.) */
-const LEVELS: string[] & {includes(level: unknown): boolean} = ['none', 'names', 'full'];
+/** How much of what the sessions do may leave the computer (see above). */
+type Level = 'none'|'names'|'full';
+
+const LEVELS: readonly Level[] = ['none', 'names', 'full'];
+
+/** Whether something is a level: asked about whatever was given for one — a text, or not even that. */
+const isLevel = (value: unknown): value is Level => LEVELS.some(level => level === value);
 
 /**
  * @param activity a call of a tool, as a sheet has it; or none
- * @param level one of LEVELS
  * @returns the same with everything above the level removed
  */
-function redactActivity<Call extends Activity|null>(activity: Call, level: string): Call {
+function redactActivity<Call extends Activity|null>(activity: Call, level: Level): Call {
   if (!activity || level === 'full') return activity;
   const names = level === 'names';
   const keepDetail = names && activity.detailType === 'file';
@@ -57,13 +61,12 @@ function namesakes(facts: Sheet[]): Set<string> {
 }
 
 /**
- * @param level one of LEVELS
  * @param digest the gist of the agent's report may be sent
  * @param letters the agent's answers to letters may be sent
  * @param twin the session has a namesake: its title is its name
  * @returns the fact sheet with everything above the level removed
  */
-function redactFact(fact: Sheet, level: string, digest: boolean, letters: boolean, twin: boolean): Sheet {
+function redactFact(fact: Sheet, level: Level, digest: boolean, letters: boolean, twin: boolean): Sheet {
   const asked = { report: digest ? fact.report : null, letter: letters ? fact.letter : null, answer: letters ? fact.answer : null };
   if (level === 'full') return { ...fact, ...asked };
   const names = level === 'names';
@@ -81,13 +84,14 @@ function redactFact(fact: Sheet, level: string, digest: boolean, letters: boolea
 }
 
 /**
- * @param level one of LEVELS
+ * @param level one of LEVELS: whoever asks may have it from a file or a command line, and what is no
+ *        level is refused here, before anything is sent at it
  * @param also `digest`: the person asked for the gist of the reports
  *        to be sent too; `letters`: they write letters to their agents, and the answers are sent
  * @returns the sheets with everything above the level removed
  */
 function redactFacts(facts: Sheet[], level: string, { digest = false, letters = false }: {digest?: boolean, letters?: boolean} = {}): Sheet[] {
-  if (!LEVELS.includes(level)) throw new Error(`unknown detail level "${level}"`);
+  if (!isLevel(level)) throw new Error(`unknown detail level "${level}"`);
   const twins = namesakes(facts);
   return facts.map(fact => redactFact(fact, level, digest === true, letters === true, twins.has(fact.id)));
 }
@@ -95,12 +99,13 @@ function redactFacts(facts: Sheet[], level: string, { digest = false, letters = 
 /**
  * The day's report (SessionWatcher.dayReport) at the level: it is numbers and project names,
  * and the names are what "none" keeps back.
- * @param level one of LEVELS
+ * @param level one of LEVELS (see `redactFacts`)
  */
 function redactDay(day: DayReport, level: string): DayReport {
-  if (!LEVELS.includes(level)) throw new Error(`unknown detail level "${level}"`);
+  if (!isLevel(level)) throw new Error(`unknown detail level "${level}"`);
   if (level !== 'none') return day;
   return { ...day, sessions: day.sessions.map(row => ({ ...row, project: null })) };
 }
 
-export { LEVELS, redactFacts, redactDay };
+export { LEVELS, isLevel, redactFacts, redactDay };
+export type { Level };

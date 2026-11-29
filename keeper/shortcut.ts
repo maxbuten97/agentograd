@@ -36,7 +36,7 @@ const TROUBLE = 'AGENTOGRAD-TROUBLE: ';
  * goes wrong (say why in plain words: PowerShell's own account of an error comes serialized when
  * nobody is looking at a console).
  */
-const script = body => [
+const script = (body: string[]) => [
   "$ErrorActionPreference = 'Stop'",
   "$ProgressPreference = 'SilentlyContinue'",
   '[Console]::OutputEncoding = [Text.Encoding]::UTF8',

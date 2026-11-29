@@ -13,8 +13,8 @@ const TITLE = 'АГЕНТОГРАД';
 /** A name of a city cut shorter than this says nothing: it is left out instead. */
 const SHORTEST_PLACE = textWidth('(АБВ…)');
 
-/** A part of the line: the clock, the name of the city (in brackets), or the degrees. */
-type LinePart = {kind: 'clock'|'place'|'temp', text: string};
+/** A part of the line: the clock, the name of the city (in brackets), or the degrees (with how many they are: they are shown in the colour of what they feel like). */
+type LinePart = {kind: 'clock'|'place', text: string} | {kind: 'temp', text: string, tempC: number};
 
 /** @param parts @returns how wide the parts are together, with the gaps between them */
 export const lineWidth = (parts: Array<{text: string}>): number => parts.reduce((sum, part) => sum + textWidth(part.text), 0) + PART_GAP * Math.max(0, parts.length - 1);
@@ -39,7 +39,7 @@ export function clockLine({ clock, place, tempC, note = '' }: {
 }, beside: number, whole: number): {own: boolean, title: string|null, parts: LinePart[]} {
   const parts: LinePart[] = [{ kind: 'clock', text: clockText(clock) }];
   if (place) parts.push({ kind: 'place', text: `(${place})` });
-  if (tempC !== null) parts.push({ kind: 'temp', text: degrees(tempC) });
+  if (tempC !== null) parts.push({ kind: 'temp', text: degrees(tempC), tempC });
   if (lineWidth(parts) <= beside) {
     const said = lineWidth(parts) + (note ? PART_GAP + textWidth(note) : 0);
     const title = textWidth(TITLE) + PART_GAP + 2 + said <= beside ? TITLE : null;

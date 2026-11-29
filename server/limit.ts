@@ -17,6 +17,7 @@
  *                                                (five of the nine say nothing of when it is lifted)
  */
 
+import { isRecord } from './record.ts';
 import type { Limit } from '../types/facts.ts';
 
 /**
@@ -30,12 +31,6 @@ const KINDS: Map<string|null, Limit['kind']> = new Map([
 
 /** A moment in seconds that a calendar has (the year 5138 is far enough). */
 const SECONDS_MAX = 1e11;
-
-/**
- * Whether something is a record of JSON (and no list of it): an entry of a transcript, or a part of one.
- * What is in it is whatever the harness wrote: every field is looked at where it is read.
- */
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * The limit a transcript entry tells of, as the town speaks of it: `Limit` of types/facts.d.ts, the

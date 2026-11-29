@@ -35,10 +35,10 @@ const SCRIPT = [
  * quotation mark in it is escaped, and the backslashes before one (or before the closing mark) are
  * doubled, for a single one there would make the mark a part of the word.
  */
-const quoted = word => `"${word.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, '$&$&')}"`;
+const quoted = (word: string) =>`"${word.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, '$&$&')}"`;
 
 /** JSON in ASCII alone: by whatever code page PowerShell reads its input, it reads this aright. */
-const asciiJson = value => JSON.stringify(value).replace(/[^\x20-\x7e]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const asciiJson = (value: unknown) =>JSON.stringify(value).replace(/[^\x20-\x7e]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /**
  * Asks Windows to start the program.

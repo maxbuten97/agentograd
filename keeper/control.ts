@@ -28,7 +28,7 @@ import type { Standing } from './supervisor.ts';
 interface Answers {
   status: {pid: number, since: number, logs: string, journalError: string|null, programs: Standing[]};
   stop: {stopped: true};
-  restart: {restarted?: string[], programs?: Standing[], error?: string};
+  restart: {restarted: string[], programs: Standing[], error?: undefined} | {error: string, restarted?: undefined, programs?: undefined};
 }
 
 /**
@@ -56,7 +56,7 @@ class NoAnswer extends Error {}
  * out as the name of the temporary folder of a person whose name is not in Latin letters).
  * A folder that is not there has no such name yet: it keeps the one it was written by.
  */
-function oneName(dir) {
+function oneName(dir: string): string {
   const whole = path.resolve(dir);
   try {
     return fs.realpathSync.native(whole);
@@ -66,7 +66,7 @@ function oneName(dir) {
 }
 
 /** The pipe of the keeper whose state is kept in the folder `dir`: one folder, one pipe. */
-function pipeOf(dir) {
+function pipeOf(dir: string): string {
   const whole = oneName(dir);
   if (process.platform !== 'win32') return path.join(whole, 'keeper.sock');
   // (Windows keeps pipes in a namespace of their own, and takes names in either case for one)
@@ -162,3 +162,4 @@ async function listen(dir: string, answer: (question: string, said: Record<strin
 }
 
 export { stateDir, pipeOf, ask, listen, NoAnswer };
+export type { Answers };

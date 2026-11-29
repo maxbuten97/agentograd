@@ -29,7 +29,7 @@ import type { Machine } from './gfx/machines.ts';
 import type { Quantizer } from './gfx/palette.ts';
 import type { DeepSky, FlatSky } from './gfx/sky.ts';
 import type { Skin } from './ui/skins.ts';
-import type { CastActor } from './sim/director.ts';
+import type { Actor } from './sim/actor.ts';
 import type { EaselCanvas } from './sim/easel.ts';
 import type { Box } from './world/map.ts';
 
@@ -149,7 +149,7 @@ const UMBRELLA_RISE = 7;
 type Drawn = Box & {bubbleX: number, bubbleY: number};
 
 /** @returns bounds in world coordinates */
-function drawAgent(ctx: CanvasRenderingContext2D, actor: CastActor, machine: Machine, air: Air): Drawn {
+function drawAgent(ctx: CanvasRenderingContext2D, actor: Actor<'agent'>, machine: Machine, air: Air): Drawn {
   const character = characterFor(actor.id, machine);
   const pose = poseOf(actor);
   const x = Math.round(actor.x);
@@ -157,8 +157,8 @@ function drawAgent(ctx: CanvasRenderingContext2D, actor: CastActor, machine: Mac
 
   if (pose.asleep) {
     const left = x - 15;
-    // (whoever sleeps is on a spot, a bed, and every bed says how high its mattress is: world/map.ts)
-    const mattress = y - actor.spot!.lift! - 3;
+    // (`!`: whoever sleeps is in a bed, and every bed says how high its mattress is: world/map.ts)
+    const mattress = y - actor.spot.lift! - 3;
     blit(ctx, character.sleeping, left - 2, mattress - 12);
     const breath = Math.sin(actor.clock * 1.6 + actor.offset * 6) > 0.2 ? 1 : 0;
     rect(ctx, left + 10, mattress - 4 - breath, 18, 4 + breath, character.look.shirt[0]);
@@ -175,8 +175,7 @@ function drawAgent(ctx: CanvasRenderingContext2D, actor: CastActor, machine: Mac
   const mirror = actor.facing < 0;
   const height = /^(sit|type)/.test(pose.frame!) ? 22 : 26;
   // out in the rain with no roof overhead: an umbrella, its shaft behind the head
-  // (whoever has arrived has the spot it arrived on)
-  const umbrella = air.fall === 'rain' && !isIndoors(actor.level, actor.x) && !(actor.arrived && actor.spot!.roofed);
+  const umbrella = air.fall === 'rain' && !isIndoors(actor.level, actor.x) && !(actor.arrived && actor.spot.roofed);
   if (umbrella) blit(ctx, character.umbrella, x - (character.umbrella.w >> 1), y - height - UMBRELLA_RISE);
   blit(ctx, frame, left, top, mirror);
   if (isBlinking(actor)) {
@@ -193,7 +192,7 @@ function drawAgent(ctx: CanvasRenderingContext2D, actor: CastActor, machine: Mac
 }
 
 /** @param actor a helper robot */
-function drawBot(ctx: CanvasRenderingContext2D, actor: CastActor, machine: Machine): Drawn {
+function drawBot(ctx: CanvasRenderingContext2D, actor: Actor<'bot'>, machine: Machine): Drawn {
   const accent = actor.parent ? characterFor(actor.parent.id, machine).look.shirt : ROBOT_ORANGE;
   const x = Math.round(actor.x);
   const y = Math.round(actor.y);
@@ -340,7 +339,7 @@ export class Renderer {
     selectedId: string|null;
     hoverId: string|null;
     highlight: {area: Box, label: string}|null;
-    nameOf: (actor: CastActor) => string;
+    nameOf: (actor: Actor) => string;
     drawHud: (ctx: CanvasRenderingContext2D, width: number, height: number) => void;
   }): Array<{id:string,x:number,y:number,w:number,h:number}> {
     const { ctx, outdoorCtx: out, machine } = this;
@@ -370,15 +369,16 @@ export class Renderer {
     if (strike && groundY > 0) drawLightning(ctx, strike, machine, { width, horizon: groundY });
     if (air.fall && machine.weather.planes > 1) drawFall(ctx, air, machine, 'far', { width, height: groundY, camX, time, drift: director.windRun });
 
-    const everyone = [
-      ...[...director.actors.values()].sort((a, b) => a.slot - b.slot).map(actor => ({ actor, paint: drawAgent })),
-      ...[...director.bots.values()].map(actor => ({ actor, paint: drawBot })),
+    /** everybody there is to see, each with how it is painted: an agent as an agent, a helper as a robot */
+    const everyone: Array<{actor: Actor, paint: (target: CanvasRenderingContext2D) => Drawn}> = [
+      ...[...director.actors.values()].sort((a, b) => a.slot - b.slot).map(actor => ({ actor, paint: (target: CanvasRenderingContext2D) => drawAgent(target, actor, machine, air) })),
+      ...[...director.bots.values()].map(actor => ({ actor, paint: (target: CanvasRenderingContext2D) => drawBot(target, actor, machine) })),
     ].filter(entry => !entry.actor.hidden);
-    const bounds: Map<CastActor, Drawn> = new Map();
+    const bounds: Map<Actor, Drawn> = new Map();
     /** @param target @param indoors */
     const paintWhere = (target: CanvasRenderingContext2D, indoors: boolean) => {
       for (const { actor, paint } of everyone) {
-        if (isIndoors(actor.level, actor.x) === indoors) bounds.set(actor, paint(target, actor, machine, air));
+        if (isIndoors(actor.level, actor.x) === indoors) bounds.set(actor, paint(target));
       }
     };
 
@@ -457,19 +457,17 @@ export class Renderer {
     // ---- bubbles and name tags, never dimmed -----------------------------------------------------
     const hits: Array<Box & {id: string}> = [];
     for (const { actor } of everyone) {
-      // (everyone was painted above, outdoors or indoors, and their bounds were kept)
+      // (`!`: everyone was painted above, outdoors or indoors, and their bounds were kept)
       const box = bounds.get(actor)!;
-      // (whoever the director keeps has an intent: it is read from the sheet as the actor is cast)
-      const urgent = actor.intent!.mode === 'attention';
-      drawBubble(ctx, this.skin, box.bubbleX, box.bubbleY, actor.intent!.icon, time + actor.offset, urgent);
+      const urgent = actor.intent.mode === 'attention';
+      drawBubble(ctx, this.skin, box.bubbleX, box.bubbleY, actor.intent.icon, time + actor.offset, urgent);
       const selected = actor.id === view.selectedId;
       if (selected || actor.id === view.hoverId) {
         const bob = selected ? Math.floor(time * 2.5) % 2 : 0;
-        const tagY = box.bubbleY - (actor.intent!.icon === 'zzz' ? 22 : 24);
+        const tagY = box.bubbleY - (actor.intent.icon === 'zzz' ? 22 : 24);
         drawText(ctx, view.nameOf(actor), box.bubbleX, tagY - bob, selected ? c3('774') : c3('777'), { outline: c3('001'), align: 'center' });
         // whoever is looked at while painting shows the picture: the easel itself is only ten pixels wide
-        // (and whoever has arrived has the spot it arrived on)
-        if (actor.arrived && actor.spot!.act === 'paint') drawPicture(ctx, scene.easel, box.bubbleX, tagY - 5);
+        if (actor.arrived && actor.spot.act === 'paint') drawPicture(ctx, scene.easel, box.bubbleX, tagY - 5);
       }
       hits.push({ id: actor.id, x: box.x - camX, y: box.y + groundY, w: box.w, h: box.h });
     }

@@ -26,6 +26,9 @@ import { cityOf } from './server/forecast.ts';
 import { endWithStarter } from './server/lifeline.ts';
 import { createSetup } from './server/setup.ts';
 import * as icon from './server/icon.ts';
+import type { WeatherWatch } from './server/weather.ts';
+import type { Sheet } from './types/facts.ts';
+import type { StreamState } from './types/stream.ts';
 
 const HELP = `Агентоград: городок, в котором видно, чем заняты агенты Claude Code на этом компьютере.
 
@@ -51,7 +54,7 @@ function parseArgs(argv: string[]): {weather: ReturnType<typeof cityAsked>, help
   return { weather: cityAsked(given), help: Boolean(given['--help']) };
 }
 
-function main(argv) {
+function main(argv: string[]) {
   let args;
   try {
     args = parseArgs(argv);
@@ -70,12 +73,12 @@ function main(argv) {
   const watcher = new SessionWatcher(config);
   const streams = new Set<http.ServerResponse>();
   let lastDiscovery = 0;
-  let agents = [];
+  let agents: Sheet[] = [];
   /** what the streams were last told, to tell them again only when it changes */
   let toldJson = '';
 
   /** The weather of the city this computer was told about; null when there is none. */
-  let weather = null;
+  let weather: WeatherWatch|null = null;
   /**
    * Begins watching the weather as asked: at start as the command line says, and anew whenever the
    * «Подключение» window names another city (the watch there was is stopped).
@@ -97,7 +100,7 @@ function main(argv) {
   const setup = createSetup({ town: { weather: () => weather, reopenWeather } });
 
   /** The weather of the town now, and the name of the city it is the weather of; nulls for what is not known. */
-  const airNow = now => ({
+  const airNow = (now: number) => ({
     weather: weather ? weather.current(now) : null,
     place: weather && weather.place ? cityOf(weather.place) : null,
   });
@@ -110,10 +113,10 @@ function main(argv) {
    */
   function payload() {
     const now = Date.now();
-    return JSON.stringify({ serverTime: now, agents, day: watcher.dayReport(now), ...airNow(now) });
+    return JSON.stringify({ serverTime: now, agents, day: watcher.dayReport(now), ...airNow(now) } satisfies StreamState);
   }
 
-  function pushState(res) {
+  function pushState(res: http.ServerResponse) {
     res.write(`event: state\ndata: ${payload()}\n\n`);
   }
 
@@ -146,7 +149,8 @@ function main(argv) {
 
   const server = http.createServer((req, res) => {
     if (!LOOPBACK_HOST.test(req.headers.host || '')) return send(res, 403, 'Forbidden');
-    if (!URL.canParse(req.url, 'http://localhost')) return send(res, 400, 'Bad request');
+    // (a request that comes to a server names what it asks for: Node leaves that open only for what is no such request)
+    if (req.url === undefined || !URL.canParse(req.url, 'http://localhost')) return send(res, 400, 'Bad request');
     const { pathname } = new URL(req.url, 'http://localhost');
     // (the one place where the page changes anything: it has its own rules about who may)
     if (pathname === '/api/setup' || pathname.startsWith('/api/setup/')) return setup.handle(req, res, pathname);

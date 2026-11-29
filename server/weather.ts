@@ -145,7 +145,7 @@ class WeatherWatch {
 
   stop() {
     this.stopped = true;
-    clearTimeout(this.timer);
+    if (this.timer) clearTimeout(this.timer);
   }
 
   /** @returns what the service answered, as it was parsed: whatever it sent */
@@ -154,7 +154,7 @@ class WeatherWatch {
     try {
       response = await this.fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
     } catch (err) {
-      throw new Unavailable(failureReason(err as Error));
+      throw new Unavailable(failureReason(err));
     }
     if (!response.ok) throw new Refused(`ответ ${response.status}`);
     try {

@@ -125,7 +125,7 @@ const minuteAt = (offsetMin: number, now: number) => (((now / 60000 + offsetMin)
  */
 export function townClock(weather: Weather|null, now: number, device: Date): {weekday: number, hour: number, minute: number, ofCity: boolean} {
   const offsetMin = weather ? weather.offsetMin : null;
-  if (!Number.isFinite(offsetMin)) return { weekday: device.getDay(), hour: device.getHours(), minute: device.getMinutes(), ofCity: false };
+  if (offsetMin === null || !Number.isFinite(offsetMin)) return { weekday: device.getDay(), hour: device.getHours(), minute: device.getMinutes(), ofCity: false };
   const minute = Math.floor(minuteAt(offsetMin, now));
   // (1970 began on a Thursday)
   const weekday = (((Math.floor((now / 60000 + offsetMin) / DAY_MIN) + 4) % 7) + 7) % 7;

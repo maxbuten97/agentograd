@@ -7,6 +7,6 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    "strict": false
+    "strict": true
   }
 }

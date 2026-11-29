@@ -7,7 +7,9 @@
  */
 
 import { weatherLine, telegramLine, lettersLine, partsShown } from './setuptext.ts';
+import { partIn, listen } from './parts.ts';
 import type { SetupState } from './setuptext.ts';
+import type { EventOf } from './parts.ts';
 
 /** How often the town is asked how things stand, while the window is open. */
 const ASK_EVERY_MS = 2000;
@@ -33,16 +35,13 @@ interface SetupParts {
   ownWord: HTMLInputElement;
 }
 
-/** What happened to an element of the window: it was pressed, or changed. */
-type EventOf<T extends Element> = Event & {target: T};
-
 export class SetupSheet {
   declare root: HTMLElement;
   declare part: <K extends string, E extends HTMLElement = HTMLElement>(name: K) => K extends keyof SetupParts ? SetupParts[K] : E;
   declare key: string|null;
   declare timer: ReturnType<typeof setInterval>|null;
   declare busy: boolean;
-  declare filled: boolean | undefined;
+  declare filled: boolean;
 
   /** @param root the sheet element from index.html */
   constructor(root: HTMLElement) {
@@ -51,15 +50,18 @@ export class SetupSheet {
      * A part of the window by its name: the element SetupParts says for one of its names; for any other
      * name a piece of the page, or what whoever asks knows to be there.
      */
-    this.part = name => root.querySelector(`[data-part="${name}"]`);
+    this.part = name => partIn(root, `[data-part="${name}"]`);
     /** what a request that changes something carries: told by the town with the state */
     this.key = null;
     this.timer = null;
     /** a change is on its way: the buttons wait for it */
     this.busy = false;
+    /** the fields are filled once, when the window opens: afterwards they are the person's */
+    this.filled = false;
 
     // (what the town says of a change is shown where the change was made: the first word names that place)
-    const actions = {
+    /** what a button of the window does, by the name the markup gives it (`data-action`) */
+    const actions: Record<string, (() => unknown)|undefined> = {
       city: () => this.change('weather', '/api/setup/city', { city: this.part('city').value }),
       'city-auto': () => this.change('weather', '/api/setup/city', { auto: true }),
       'city-off': () => this.change('weather', '/api/setup/city', { off: true }),
@@ -71,32 +73,37 @@ export class SetupSheet {
       close: () => this.close(),
     };
     // (a change that is asked for while another is on its way is not sent: see `change`; the window can be shut at any moment)
-    root.addEventListener('click', (event: EventOf<Element>) => {
+    /** Does what a button of that name does; a name no button of the window has does nothing. */
+    const act = (name: string|undefined) => {
+      const action = name ? actions[name] : undefined;
+      if (action) action();
+    };
+    listen(root, 'click', (event: EventOf<Element>) => {
       const button: HTMLButtonElement|null = event.target.closest('button[data-action]');
-      if (button) actions[button.dataset.action]();
+      if (button) act(button.dataset.action);
     });
     // (Enter in a field does what the button under it does)
-    for (const [field, action] of [['city', 'city'], ['token', 'token']]) {
+    for (const field of ['city', 'token'] as const) {
       this.part(field).addEventListener('keydown', event => {
-        if (event.key === 'Enter') actions[action]();
+        if (event.key === 'Enter') act(field);
       });
     }
-    this.part('detail').addEventListener('change', (event: EventOf<HTMLSelectElement>) => this.change('sending', '/api/setup/sending', { detail: event.target.value }));
-    for (const name of ['digest', 'showCity']) {
-      this.part(name).addEventListener('change', (event: EventOf<HTMLInputElement>) => this.change('sending', '/api/setup/sending', { [name]: event.target.checked }));
+    listen(this.part('detail'), 'change', (event: EventOf<HTMLSelectElement>) => this.change('sending', '/api/setup/sending', { detail: event.target.value }));
+    for (const name of ['digest', 'showCity'] as const) {
+      listen(this.part(name), 'change', (event: EventOf<HTMLInputElement>) => this.change('sending', '/api/setup/sending', { [name]: event.target.checked }));
     }
-    this.part('letters').addEventListener('change', async (event: EventOf<HTMLInputElement>) => {
+    listen(this.part('letters'), 'change', async (event: EventOf<HTMLInputElement>) => {
       const box = event.target;
       // (a switch the town did not take stays as it was: what the town says beside it tells why)
       if (!await this.change('letters', '/api/setup/sending', { letters: box.checked })) box.checked = !box.checked;
     });
     // (the questions of the agents in Telegram too: a setting of the collector, like the letters they are a part of)
-    this.part('questions').addEventListener('change', async (event: EventOf<HTMLInputElement>) => {
+    listen(this.part('questions'), 'change', async (event: EventOf<HTMLInputElement>) => {
       const box = event.target;
       if (!await this.change('questions', '/api/setup/sending', { questions: box.checked })) box.checked = !box.checked;
     });
     // (whether a letter is the person's own word: a change of its own, it saves no setting of the collector)
-    this.part('ownWord').addEventListener('change', async (event: EventOf<HTMLInputElement>) => {
+    listen(this.part('ownWord'), 'change', async (event: EventOf<HTMLInputElement>) => {
       const box = event.target;
       if (!await this.change('word', '/api/setup/word', { on: box.checked })) box.checked = !box.checked;
     });
@@ -109,17 +116,17 @@ export class SetupSheet {
   open() {
     this.root.hidden = false;
     this.say(null, '');
-    /** the fields are filled once, when the window opens: afterwards they are the person's */
+    // (the fields are filled anew: see `show`)
     this.filled = false;
     this.ask();
     // (opened while it is open: the asking it had begun is not left running beside the new one)
-    clearInterval(this.timer);
+    if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => this.ask(), ASK_EVERY_MS);
   }
 
   close() {
     this.root.hidden = true;
-    clearInterval(this.timer);
+    if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
 
@@ -201,7 +208,7 @@ export class SetupSheet {
     this.part('bot').hidden = !parts.botForm;
     this.part('bot-how').hidden = !parts.botHow;
     this.part('token').placeholder = parts.tokenHint;
-    this.root.querySelector('button[data-action="token"]').textContent = parts.tokenButton;
+    partIn(this.root, 'button[data-action="token"]').textContent = parts.tokenButton;
     this.part('link-step').hidden = !parts.link;
     if (parts.link) this.part('link').href = parts.link;
     else this.part('link').removeAttribute('href');
@@ -217,12 +224,12 @@ export class SetupSheet {
       this.filled = true;
       this.part('city').value = state.weather.mode === 'named' && state.weather.city ? state.weather.city : '';
     }
-    for (const name of ['detail', 'digest', 'showCity', 'letters']) {
-      /** a field of the window: the list has a value, a switch is besides on or off */
-      const field: HTMLElement & {value: string, checked?: boolean} = this.part(name);
-      if (document.activeElement === field) continue;
-      if (name === 'detail') field.value = state.sending.detail;
-      else field.checked = name === 'letters' ? state.sending.letters.wanted : state.sending[name];
+    const detail = this.part('detail');
+    if (document.activeElement !== detail) detail.value = state.sending.detail;
+    for (const name of ['digest', 'showCity', 'letters'] as const) {
+      const box = this.part(name);
+      if (document.activeElement === box) continue;
+      box.checked = name === 'letters' ? state.sending.letters.wanted : state.sending[name];
     }
     // (the questions come and are answered the way letters are: without letters the switch is not to be pressed)
     const questions = this.part('questions');

@@ -24,19 +24,20 @@ const VOLUME = 0.5;
 /** The longest any cue sounds, with a margin: after this long in silence nothing is left to play out. */
 const TAIL_MS = 2500;
 
+/**
+ * The audio of the page, as it is made on demand (`wake`), all of it at once: the context, the one
+ * volume everything goes through, and one second of noise.
+ */
+type Audio = {ctx: AudioContext, master: GainNode, noise: AudioBuffer};
+
 export class Synth {
-  declare ctx: AudioContext|null;
-  declare master: GainNode|null;
-  declare noise: AudioBuffer|null;
+  declare made: Audio|null;
   declare dozing: ReturnType<typeof setTimeout>|null;
   declare pulses: Map<number, PeriodicWave>;
 
   constructor() {
-    this.ctx = null;
-    /** the one volume everything goes through */
-    this.master = null;
-    /** one second of noise */
-    this.noise = null;
+    /** the audio, once the person has asked for sound: null until then */
+    this.made = null;
     /** the timer that puts the audio to sleep once the last sounds have played out */
     this.dozing = null;
     /** duty cycle -> the wave of a pulse with it */
@@ -45,33 +46,35 @@ export class Synth {
 
   /** Creates the audio context if there is none and lets it run. Call from a click or a key press. */
   wake() {
-    if (!this.ctx) {
+    if (!this.made) {
       const Context = window.AudioContext || window.webkitAudioContext;
       if (!Context) return false; // a browser without Web Audio stays silent
-      this.ctx = new Context();
+      const ctx = new Context();
       // everything goes through one volume and a compressor, so that many sounds at once do not crackle
-      const squash = this.ctx.createDynamicsCompressor();
-      squash.connect(this.ctx.destination);
-      this.master = this.ctx.createGain();
-      this.master.connect(squash);
+      const squash = ctx.createDynamicsCompressor();
+      squash.connect(ctx.destination);
+      const master = ctx.createGain();
+      master.connect(squash);
       // one second of noise, replayed at different speeds for different colours of hiss
-      this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
-      const samples = this.noise.getChannelData(0);
+      const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const samples = noise.getChannelData(0);
       for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+      this.made = { ctx, master, noise };
     }
-    clearTimeout(this.dozing);
-    this.master.gain.value = VOLUME;
+    const { ctx, master } = this.made;
+    if (this.dozing) clearTimeout(this.dozing);
+    master.gain.value = VOLUME;
     // The browser lets the audio run a moment later, and only when asked from inside a press: so it
     // is asked on every one, and a refusal (asked too early) is nothing to report.
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return true;
   }
 
   /** Calls `then` at once when the audio runs, otherwise when its state next changes (whether it runs then is for the caller to see). */
   atNextState(then: () => void) {
-    if (!this.ctx) return;
+    if (!this.made) return;
     if (this.awake) then();
-    else this.ctx.addEventListener('statechange', () => then(), { once: true });
+    else this.made.ctx.addEventListener('statechange', () => then(), { once: true });
   }
 
   /**
@@ -79,20 +82,30 @@ export class Synth {
    * switched on again: it plays out unheard, and only then the audio is put to sleep.
    */
   sleep() {
-    if (!this.ctx) return;
-    this.master.gain.value = 0;
-    clearTimeout(this.dozing);
+    if (!this.made) return;
+    const { ctx, master } = this.made;
+    master.gain.value = 0;
+    if (this.dozing) clearTimeout(this.dozing);
     this.dozing = setTimeout(() => {
-      if (this.ctx.state === 'running') this.ctx.suspend();
+      if (ctx.state === 'running') ctx.suspend();
     }, TAIL_MS);
   }
 
   get awake() {
-    return this.ctx !== null && this.ctx.state === 'running';
+    return this.made !== null && this.made.ctx.state === 'running';
+  }
+
+  /**
+   * The audio, for whoever makes a sound: they have seen that it runs (`awake`), so it was made.
+   * Asked for before that, it is a mistake of whoever asks, and is said as one.
+   */
+  get audio(): Audio {
+    if (!this.made) throw new Error('a sound was asked for before the audio was made (see `wake`)');
+    return this.made;
   }
 
   get now() {
-    return this.ctx.currentTime;
+    return this.audio.ctx.currentTime;
   }
 
   /**
@@ -102,33 +115,36 @@ export class Synth {
    * @returns the node to connect voices to
    */
   place(level: number, pan: number): AudioNode {
-    const gain = this.ctx.createGain();
+    const { ctx, master } = this.audio;
+    const gain = ctx.createGain();
     gain.gain.value = level;
-    if (this.ctx.createStereoPanner) {
-      const panner = this.ctx.createStereoPanner();
+    if (ctx.createStereoPanner) {
+      const panner = ctx.createStereoPanner();
       panner.pan.value = pan;
-      gain.connect(panner).connect(this.master);
+      gain.connect(panner).connect(master);
     } else {
-      gain.connect(this.master);
+      gain.connect(master);
     }
     return gain;
   }
 
   /** The wave of a pulse that is high for `duty` of its period (0.5 is a square). @param duty */
-  pulseWave(duty: number) {
-    if (!this.pulses.has(duty)) {
+  pulseWave(duty: number): PeriodicWave {
+    let wave = this.pulses.get(duty);
+    if (!wave) {
       const size = 32;
       const real = new Float32Array(size);
       const imag = new Float32Array(size);
       for (let n = 1; n < size; n++) real[n] = (2 / (n * Math.PI)) * Math.sin(n * Math.PI * duty);
-      this.pulses.set(duty, this.ctx.createPeriodicWave(real, imag));
+      wave = this.audio.ctx.createPeriodicWave(real, imag);
+      this.pulses.set(duty, wave);
     }
-    return this.pulses.get(duty);
+    return wave;
   }
 
   /** An oscillator that plays `note` from `at` for `dur` seconds, gliding by `slide` semitones. */
   oscillator(at: number, dur: number, note: number, slide: number = 0) {
-    const osc = this.ctx.createOscillator();
+    const osc = this.audio.ctx.createOscillator();
     osc.frequency.setValueAtTime(hertz(note), at);
     if (slide) osc.frequency.exponentialRampToValueAtTime(hertz(note + slide), at + dur);
     osc.start(at);
@@ -141,7 +157,7 @@ export class Synth {
    * @param out the node it goes to
    */
   fading(at: number, dur: number, vol: number, out: AudioNode) {
-    const gain = this.ctx.createGain();
+    const gain = this.audio.ctx.createGain();
     gain.gain.setValueAtTime(vol, at);
     gain.gain.linearRampToValueAtTime(0, at + dur);
     gain.connect(out);
@@ -172,8 +188,9 @@ export class Synth {
    *        is replayed: below 1 it rumbles, above it hisses
    */
   hiss(out: AudioNode, { at, dur, vol = 0.3, speed = 1 }: Omit<Voice, 'note'|'slide'> & {speed?: number}) {
-    const source = this.ctx.createBufferSource();
-    source.buffer = this.noise;
+    const { ctx, noise } = this.audio;
+    const source = ctx.createBufferSource();
+    source.buffer = noise;
     source.loop = true;
     source.playbackRate.value = speed;
     source.connect(this.fading(at, dur, vol, out));
@@ -192,12 +209,13 @@ export class Synth {
   fm(out: AudioNode, { at, dur, note, vol = 0.3, ratio = 1, index = 2, slide = 0 }: Voice & {ratio?: number, index?: number}) {
     const carrier = this.oscillator(at, dur, note, slide);
     const modulator = this.oscillator(at, dur, note + 12 * Math.log2(ratio), slide);
-    const depth = this.ctx.createGain();
+    const { ctx } = this.audio;
+    const depth = ctx.createGain();
     // the shaking dies away faster than the note: a bright strike, a mellow tail
     depth.gain.setValueAtTime(index * hertz(note), at);
     depth.gain.exponentialRampToValueAtTime(Math.max(1, index * hertz(note) * 0.1), at + dur);
     modulator.connect(depth).connect(carrier.frequency);
-    const gain = this.ctx.createGain();
+    const gain = ctx.createGain();
     gain.gain.setValueAtTime(QUIET, at);
     gain.gain.exponentialRampToValueAtTime(vol, at + 0.006);
     gain.gain.exponentialRampToValueAtTime(QUIET, at + dur);

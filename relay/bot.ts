@@ -153,7 +153,7 @@ function telegramApi(token: string): (method: string, params?: object, timeoutMs
       answer = await response.json() as ApiAnswer;
     } catch (err) {
       // (fetch, and the reading of what it brought, reject with an Error)
-      throw new Error(`${method}: ${failureReason(err as Error)}`);
+      throw new Error(`${method}: ${failureReason(err)}`);
     }
     if (answer.ok) return answer.result;
     const error: ApiFailure = new Error(`${method}: ${answer.description || response.status}`);
@@ -198,6 +198,15 @@ interface TelegramUpdate {
   message?: TelegramMessage;
   callback_query?: TelegramQuery;
 }
+
+/** What a bot that takes letters to agents takes them with: where they go, and which of its messages was about which agent. */
+interface Mailing {
+  post: ReturnType<typeof createPost>;
+  threads: InstanceType<typeof Threads>;
+}
+
+/** What a command of the bot is given besides who sent it: the word after the command, and the sender as Telegram names them. */
+type Command = (userId: string, said: {word: string, from: TelegramUser}) => void;
 
 /** Whatever the bot says to a person, as it waits in the queue of their chat (relay/outbox.ts). */
 interface Saying {
@@ -247,8 +256,12 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   let username: string|null = null;
   /** userId -> { text, at }: a letter the person wrote without saying whom it is for */
   const drafts: Map<string, {text: string, at: number}> = new Map();
-  /** whether this bot takes letters to agents: it needs a post to hand them to, and a memory of what its messages were about */
-  const mailing = Boolean(post && threads);
+  /**
+   * with what this bot takes letters to agents: a post to hand them to, and a memory of what its
+   * messages were about; null where it takes none (whatever has to do with letters is given the two
+   * by whoever saw that they are there)
+   */
+  const mailing: Mailing|null = post && threads ? { post, threads } : null;
   /** the questions of agents that are put to people and not answered yet */
   const asks = createAsks();
 
@@ -256,7 +269,18 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
     ? { inline_keyboard: [[{ text: '🏙 Открыть городок', web_app: { url: config.publicUrl } }]] }
     : undefined;
 
-  const pairing = (userId: string) => pairingCommands(config.publicUrl, codes.issue(userId, store.get(userId).generation));
+  /**
+   * The person the bot is doing something for. They are registered before anything is done for them
+   * (`handle` sees to it; so does whoever asks for `sendPairing`): one who is not is a mistake of this
+   * program, and is said as one.
+   */
+  function userOf(userId: string) {
+    const user = store.get(userId);
+    if (!user) throw new Error('the bot was asked to do something for a person who is not registered');
+    return user;
+  }
+
+  const pairing = (userId: string) => pairingCommands(config.publicUrl, codes.issue(userId, userOf(userId).generation));
 
   function pairingText(userId: string) {
     const commands = pairing(userId);
@@ -425,7 +449,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
    * not go into one message, the meanings are left out: the buttons name the variants all the same.
    * @param item which of the things asked
    */
-  function askHtml(ask: import('./asks.ts').Ask, item: number) {
+  function askHtml(ask: Ask, item: number) {
     const part = ask.items[item];
     const which = ask.items.length > 1 ? ` (${item + 1} из ${ask.items.length})` : '';
     const lines = (meanings: boolean) => [
@@ -467,12 +491,14 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   /**
    * A part of a question has got its answer. When all of them have, the answers go to the computer
    * the agent is on, the way a letter does; the person is told what became of them there (see `settled`).
+   * @param item the part that has just got its answer
    */
-  function answered(userId, ask, item) {
+  function answered({ post }: Mailing, userId: string, ask: Ask, item: number) {
     if (!complete(ask)) {
       withoutButtons(userId, ask, item);
       const left = ask.answers.filter(answer => answer === null).length;
-      say(userId, `Принято: «${escapeHtml(cut(ask.answers[item], 200))}». Осталось ответить на ${left === 1 ? 'один вопрос' : `вопросов: ${left}`}.`, {}, ask.agent);
+      // (`!`: the answer of this very part is what brought us here)
+      say(userId, `Принято: «${escapeHtml(cut(ask.answers[item]!, 200))}». Осталось ответить на ${left === 1 ? 'один вопрос' : `вопросов: ${left}`}.`, {}, ask.agent);
       return;
     }
     const now = Date.now();
@@ -496,7 +522,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
    * @param query the press, as Telegram tells it
    * @param pressed what the button carries: which kind of press, of which question, of which part and variant
    */
-  function pressedAsk(userId: string, query: Record<string, any>, [, what, short, itemText, optionText]: string[]) {
+  function pressedAsk(letters: Mailing, userId: string, query: TelegramQuery, [, what, short, itemText, optionText]: string[]) {
     const ask = asks.of(userId, short);
     if (!ask) {
       // (buttons of a question this bot does not remember: it was started anew since, or the question is long over)
@@ -509,12 +535,12 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
     const part = ask.items[item];
     if (!part) return;
     if (what === 'a') {
-      if (choose(ask, item, option)) answered(userId, ask, item);
+      if (choose(ask, item, option)) answered(letters, userId, ask, item);
     } else if (what === 'm') {
       // (the marks are shown on the buttons themselves: the message is given its buttons anew)
       if (toggle(ask, item, option) && query.message) api('editMessageReplyMarkup', { chat_id: userId, message_id: query.message.message_id, reply_markup: askButtons(ask, item) }).catch(() => {});
     } else if (what === 'd') {
-      if (settle(ask, item)) answered(userId, ask, item);
+      if (settle(ask, item)) answered(letters, userId, ask, item);
       else if (part.multiSelect) say(userId, 'Отметьте хотя бы один вариант или напишите свой ответ.', {}, ask.agent);
     } else {
       // the person will write the answer themself: what they answer to this message is it
@@ -532,34 +558,40 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
    * Hands a letter of a person to the post, for an agent. When it cannot be handed over, the person
    * is told why, at once; when it can, they are told what became of it (see `settled`).
    */
-  function mail(userId, agentId, text) {
+  function mail({ post }: Mailing, userId: string, agentId: string, text: string) {
     const now = Date.now();
     const where = hub.computerOf(userId, agentId, now);
-    const name = where ? nameOf(userId, where.fact, now) : null;
+    if (!where) {
+      say(userId, escapeHtml('Этой сессии уже нет в городке: сообщение не передано.'));
+      return;
+    }
+    const name = nameOf(userId, where.fact, now);
     let refusal = null;
-    if (!where) refusal = 'Этой сессии уже нет в городке: сообщение не передано.';
-    else if (!where.online) refusal = `Компьютер, на котором работает ${name}, не на связи: сообщение не передано.`;
+    if (!where.online) refusal = `Компьютер, на котором работает ${name}, не на связи: сообщение не передано.`;
     else if (!where.letters) refusal = `На том компьютере сообщения агентам не включены. ${TURN_ON}`;
     else if (!where.fact.takesLetters) refusal = `${name} сейчас не принимает сообщения: его сессия закрыта или ещё не закончила ни одного хода с тех пор, как сообщения включили. Напишите ей на компьютере или откройте её заново.`;
     else if (text.length > LETTER_MAX) refusal = `Слишком длинно: агенту можно передать до ${LETTER_MAX} знаков за раз.`;
     else if (!post.send(userId, where.machine, { agent: agentId, name, text })) refusal = 'Подождите: предыдущие сообщения ещё не переданы.';
-    if (refusal) say(userId, escapeHtml(refusal), {}, where ? agentId : null);
+    if (refusal) say(userId, escapeHtml(refusal), {}, agentId);
   }
 
-  /** The person wrote something that is no command: a letter to one of their agents. */
-  function written(userId, message) {
-    const text = message.text.trim();
-    const replied = message.reply_to_message;
+  /**
+   * The person wrote something that is no command: a letter to one of their agents.
+   * @param said what they wrote
+   * @param replied the message they wrote it in answer to, when it answers one
+   */
+  function written(letters: Mailing, userId: string, said: string, replied: TelegramMessage['reply_to_message']) {
+    const text = said.trim();
     // An answer to a message that shows a part of an open question is the answer to that part, in
     // the person's own words: the agent that asks is in the middle of its turn, and takes no letter.
     const part = replied ? asks.byMessage(userId, replied.message_id) : null;
     if (part) {
-      if (own(part.ask, part.item, text)) answered(userId, part.ask, part.item);
+      if (own(part.ask, part.item, text)) answered(letters, userId, part.ask, part.item);
       else say(userId, `Слишком длинно: ответ на вопрос может быть до ${OWN_MAX} знаков.`, {}, part.ask.agent);
       return;
     }
-    const agent = replied ? threads.agentOf(userId, replied.message_id) : null;
-    if (agent) return mail(userId, agent, text);
+    const agent = replied ? letters.threads.agentOf(userId, replied.message_id) : null;
+    if (agent) return mail(letters, userId, agent, text);
     const now = Date.now();
     const agents = reachable(userId, now);
     if (!agents.length) return say(userId, escapeHtml(whyNobody(userId, now)));
@@ -572,18 +604,18 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
    * the letter, and their answer to the question is it. `to:<agent>`: the letter they have just
    * written is for that agent.
    */
-  function pressed(query) {
+  function pressed(query: TelegramQuery) {
     const userId = String(query.from.id);
     const data = typeof query.data === 'string' ? query.data : '';
     const [, kind, agentId] = /^(re|to):(.+)$/s.exec(data) || [];
     // (a button of a question: `qa` a variant, `qm` a variant marked, `qd` the marking done, `qo` an answer in words)
     const ofAsk = /^q([amdo]):([A-Za-z0-9_-]{4,16}):(\d)(?::(\d))?$/.exec(data);
     if (mailing && ofAsk) {
-      pressedAsk(userId, query, ofAsk);
+      pressedAsk(mailing, userId, query, ofAsk);
     } else if (mailing && kind === 'to') {
       const draft = drafts.get(userId);
       drafts.delete(userId);
-      if (draft && Date.now() - draft.at <= DRAFT_MS) mail(userId, agentId, draft.text);
+      if (draft && Date.now() - draft.at <= DRAFT_MS) mail(mailing, userId, agentId, draft.text);
       else say(userId, 'Этого сообщения я уже не помню: напишите его ещё раз.');
     } else if (mailing && kind === 're') {
       const now = Date.now();
@@ -608,7 +640,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
    * @param userId in a private chat the chat id is the user id
    * @param said what else the message held: the word after the command, and who sent it
    */
-  const commands = {
+  const commands: Record<string, Command> = {
     '/start'(userId, { word, from }) {
       store.update(userId, { started: true });
       // Start by the link the settings of the local town offer: the sender is the person of the computer this
@@ -630,7 +662,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
       say(userId, pairingText(userId), { reply_markup: openButton });
     },
     '/newcode'(userId) {
-      store.update(userId, { generation: store.get(userId).generation + 1 });
+      store.update(userId, { generation: userOf(userId).generation + 1 });
       say(userId, `Код заменён: запущенные со старым кодом сборщики остановятся.\n\n${pairingText(userId)}`);
     },
     '/status'(userId) {
@@ -647,7 +679,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
       else say(userId, 'Кому написать?', { reply_markup: choiceOf(userId, agents, 're', now) });
     },
     '/notify'(userId) {
-      const notify = !store.get(userId).notify;
+      const notify = !userOf(userId).notify;
       store.update(userId, { notify });
       hub.publish(userId, Date.now());
       say(userId, notify
@@ -669,7 +701,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
    * @returns resolves when the update is dealt with; what the bot has to say in
    *          answer is queued by then, and goes out in its own time (see `idle`)
    */
-  async function handle(update): Promise<void> {
+  async function handle(update: TelegramUpdate): Promise<void> {
     const query = update.callback_query;
     const message = query ? query.message : update.message;
     const from = query ? query.from : message && message.from;
@@ -688,21 +720,23 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
       pressed(query);
       return;
     }
-    if (typeof message.text !== 'string') {
+    const said = message.text;
+    if (typeof said !== 'string') {
       // (a picture or a voice in answer to a message about an agent: said, so that it is not thought delivered)
-      const meant = mailing && message.reply_to_message && threads.agentOf(userId, message.reply_to_message.message_id);
+      const meant = mailing && message.reply_to_message && mailing.threads.agentOf(userId, message.reply_to_message.message_id);
       if (meant) say(userId, 'Агентам можно писать только текстом.');
       return;
     }
     // ("/start word": what a link to the bot carries comes as the word after the command)
-    const [first, word = ''] = message.text.trim().split(/\s+/);
+    const [first, word = ''] = said.trim().split(/\s+/);
     const command = first.replace(/@\w+$/, '').toLowerCase();
     if (mailing && !command.startsWith('/')) {
-      written(userId, message);
+      written(mailing, userId, said, message.reply_to_message);
       return;
     }
     const action = Object.prototype.hasOwnProperty.call(commands, command) ? commands[command] : commands['/help'];
-    action(userId, { word, from: message.from });
+    // (no button was pressed: who sent the message is who the command is of)
+    action(userId, { word, from });
   }
 
   async function poll() {
@@ -726,7 +760,9 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
         }
       } catch (err) {
         if (stopped) return;
-        if (err.code === 401) {
+        // (what a call of the Bot API rejects with: see `telegramApi`)
+        const failure = err as ApiFailure;
+        if (failure.code === 401) {
           state = 'bad-token';
           console.error('[бот] Telegram не принял токен: проверьте TELEGRAM_BOT_TOKEN. Бот остановлен, остальное работает.');
           return;
@@ -734,11 +770,11 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
         state = 'retrying';
         if (lostAt === null) {
           lostAt = Date.now();
-          console.error(err.code === 409
+          console.error(failure.code === 409
             ? `[бот] ${logTime()} сообщения из Telegram уже забирает кто-то ещё: второй экземпляр сервера или вебхук у этого бота. Повторяю.`
-            : `[бот] ${logTime()} нет связи с Telegram (${err.message}). Повторяю, пока не вернётся.`);
+            : `[бот] ${logTime()} нет связи с Telegram (${failure.message}). Повторяю, пока не вернётся.`);
         }
-        await sleep(err.retryAfter ? err.retryAfter * 1000 : pause);
+        await sleep(failure.retryAfter ? failure.retryAfter * 1000 : pause);
         pause = Math.min(pause * 2, timing.pollRetryMaxMs);
       }
     }
@@ -784,15 +820,17 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
           poll();
           return me;
         } catch (err) {
+          // (what a call of the Bot API rejects with: see `telegramApi`)
+          const failure = err as ApiFailure;
           // (401: a token Telegram does not know; 404: one that is no token at all)
-          if (err.code === 401 || err.code === 404) {
+          if (failure.code === 401 || failure.code === 404) {
             state = 'bad-token';
             throw err;
           }
           if (stopped) throw err;
-          if (state !== 'retrying') console.error(`[бот] ${logTime()} не удалось начать работу с Telegram (${err.message}). Повторяю, пока не получится.`);
+          if (state !== 'retrying') console.error(`[бот] ${logTime()} не удалось начать работу с Telegram (${failure.message}). Повторяю, пока не получится.`);
           state = 'retrying';
-          await sleep(err.retryAfter ? err.retryAfter * 1000 : pause);
+          await sleep(failure.retryAfter ? failure.retryAfter * 1000 : pause);
           pause = Math.min(pause * 2, timing.pollRetryMaxMs);
         }
       }
@@ -808,10 +846,10 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
      * notifications on and has started the bot, an answer to their own letter for whoever wrote it.
      * A text too long for one message goes as several.
      */
-    notify(userId, news) {
+    notify(userId: string, news: News) {
       // A question that was put to the person is held no more on its computer (it was answered in the
       // window of the session, or the turn was stopped): its buttons go, without a word.
-      if (news.askOver) {
+      if (news.askOver !== undefined) {
         const ask = news.agent ? asks.held(userId, news.agent, news.askOver) : null;
         if (ask) closeAsk(userId, ask);
         return;
@@ -846,13 +884,13 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
     idle: (): Promise<void> => outbox.idle(),
 
     /** Sends the connection command to the person's chat. @returns whether Telegram accepted it */
-    async sendPairing(userId): Promise<boolean> {
+    async sendPairing(userId: string): Promise<boolean> {
       try {
         await send(userId, pairingText(userId), { reply_markup: openButton });
         store.update(userId, { started: true });
         return true;
       } catch (err) {
-        if (err.code === 403) return false; // the bot may not write first: the person has to open the chat and press Start
+        if ((err as ApiFailure).code === 403) return false; // the bot may not write first: the person has to open the chat and press Start
         throw err;
       }
     },

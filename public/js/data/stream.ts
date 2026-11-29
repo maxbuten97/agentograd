@@ -20,7 +20,7 @@ const LOST_AFTER_MS = 4000;
 
 export class StreamSource {
   declare url: string;
-  declare headers: { authorization: string; } | { authorization?: undefined; };
+  declare headers: Record<string, string>;
   declare facts: Sheet[]|null;
   declare meta: Partial<StreamState>;
   declare connected: boolean|null;
@@ -58,12 +58,13 @@ export class StreamSource {
           return;
         }
         if (!response.ok) throw new Error(`the server answered ${response.status}`);
+        if (!response.body) throw new Error('the server answered with no stream');
         pause = 1000;
         await this.consume(response.body);
       } catch (err) {
         if (this.abort.signal.aborted) return;
         // the connection dropped or was refused: shown as "no connection" and tried again
-        console.warn('[agentograd] stream interrupted:', err.message);
+        console.warn('[agentograd] stream interrupted:', err instanceof Error ? err.message : err);
       }
       this.connected = false;
       if (this.downSince === null) this.downSince = Date.now();
@@ -98,7 +99,8 @@ export class StreamSource {
       else if (line.startsWith('data:')) data += line.slice(5).trim();
     }
     if (event !== 'state' || !data) return;
-    const message = JSON.parse(data);
+    /** (what a server of the town says with every message of its stream: types/stream.ts) */
+    const message: StreamState = JSON.parse(data);
     this.facts = message.agents;
     this.meta = message;
     // the timestamps in the fact sheets are on the server's clock, which may differ from this device's
