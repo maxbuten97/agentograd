@@ -47,13 +47,13 @@ describe('the settings file and the programs that keep the city in it', () => {
    */
   const inHome = (home: string, zone = 'UTC') => environment(home, { TZ: zone });
 
-  const started = (home: string, zone?: string) => ({ env: inHome(home, zone), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const started = (home: string, zone?: string) => ({ env: inHome(home, zone), cwd: ROOT, encoding: 'utf8' as const, timeout: 60000, windowsHide: true });
   /** Runs a script in a process whose home is `home`; the script gets `home` and `args` as its arguments. */
-  const runScript = (home: string, script: string, ...args) => spawnSync(process.execPath, ['-e', script, home, ...args], started(home));
+  const runScript = (home: string, script: string, ...args: string[]) => spawnSync(process.execPath, ['-e', script, home, ...args], started(home));
   /** The same, on a clock in the time zone `zone`. */
-  const runIn = (zone: string, home: string, script: string, ...args) => spawnSync(process.execPath, ['-e', script, home, ...args], started(home, zone));
+  const runIn = (zone: string, home: string, script: string, ...args: string[]) => spawnSync(process.execPath, ['-e', script, home, ...args], started(home, zone));
   const runProgram = (home: string, program: string, args: string[]) => spawnSync(process.execPath, [path.join(ROOT, program), ...args], started(home));
-  const describeRun = result => `status ${result.status}, signal ${result.signal}, error ${result.error && result.error.message}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`;
+  const describeRun = (result: ReturnType<typeof runProgram>) => `status ${result.status}, signal ${result.signal}, error ${result.error && result.error.message}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`;
 
   /** The result a script printed, or null (with the test skipped) when its home could not be redirected. */
   function outputOf(t: test.TestContext, result: ReturnType<typeof runScript> | ReturnType<typeof runIn>) {
@@ -91,7 +91,7 @@ describe('the settings file and the programs that keep the city in it', () => {
       out.done = true;
       print();
     `;
-    const run = (field: string) => new Promise(resolve => {
+    const run = (field: string) => new Promise<{ status: number | null, stdout: string, stderr: string }>(resolve => {
       const child = spawn(process.execPath, ['-e', writer(field), home], { env: environment(home), cwd: ROOT, windowsHide: true });
       let stdout = '';
       let stderr = '';
@@ -404,16 +404,20 @@ describe('the settings file and the programs that keep the city in it', () => {
       process.exit(0);
     }, 1600);
   `;
-  const pushesOf = calls => calls.filter(call => call.url === 'http://relay.example.test/api/collector/push');
-  const weatherCalls = calls => calls.filter(call => new URL(call.url).hostname.endsWith('open-meteo.com'));
-  const addressCalls = calls => calls.filter(call => new URL(call.url).hostname === 'ipwho.is');
+  /** What the collector's `fetch` was asked (as the script prints it): the body is the parsed JSON, null when there was none. */
+  type Call = { url: string, body: Record<string, unknown> | null, signed: boolean };
+  /** A push to the relay always has a body. */
+  type Push = Call & { body: Record<string, unknown> };
+  const pushesOf = (calls: Call[]) => calls.filter(call => call.url === 'http://relay.example.test/api/collector/push') as Push[];
+  const weatherCalls = (calls: Call[]) => calls.filter(call => new URL(call.url).hostname.endsWith('open-meteo.com'));
+  const addressCalls = (calls: Call[]) => calls.filter(call => new URL(call.url).hostname === 'ipwho.is');
   const PAIRED = ['--code', 'ag1.test.1.code', '--server', 'http://relay.example.test'];
 
   /**
    * Nothing a push says tells where the town is: the place it has for the name of the city is empty,
    * and neither a name nor a coordinate is anywhere else in it.
    */
-  function saysNothingOfThePlace(push) {
+  function saysNothingOfThePlace(push: Push) {
     const { place, ...rest } = push.body;
     assert.equal(place, null, 'the name of the city is not sent unless the person said so');
     assert.doesNotMatch(JSON.stringify(rest), /Berlin|Берлин|Потсдам|Бранденбург|Германия|52\.52|13\.41|52\.4|13\.07|latitude|longitude|place|city|zone|Europe/);
@@ -428,9 +432,9 @@ describe('the settings file and the programs that keep the city in it', () => {
     assert.match(out.saved.machine, /^[0-9a-f-]{36}$/);
 
     const pushes = pushesOf(out.calls);
-    assert.ok(pushes.length >= 2, `a push at once and another when the weather came: ${JSON.stringify(out.calls.map(call => call.url))}`);
+    assert.ok(pushes.length >= 2, `a push at once and another when the weather came: ${JSON.stringify(out.calls.map((call: Call) => call.url))}`);
     assert.equal(pushes[0].body.weather, null, 'the weather is not known yet when the first report goes');
-    assert.deepEqual(pushes.at(-1).body.weather, REPORT);
+    assert.deepEqual(pushes.at(-1)!.body.weather, REPORT);
     for (const push of pushes) {
       assert.equal(push.signed, true);
       saysNothingOfThePlace(push);
@@ -444,13 +448,13 @@ describe('the settings file and the programs that keep the city in it', () => {
       assert.doesNotMatch(call.url, /ag1|relay\.example|machine/);
     }
     assert.deepEqual(addressCalls(out.calls), [], 'the city was named: nobody is asked where the computer is');
-    assert.ok(out.lines.some(line => /Погода: Берлин, Германия/.test(line)), out.lines.join('\n'));
+    assert.ok(out.lines.some((line: string) => /Погода: Берлин, Германия/.test(line)), out.lines.join('\n'));
 
     // the next run needs no --city; --no-city ends it
     const again = outputOf(t, runScript(home, COLLECTOR, JSON.stringify([])));
     assert.deepEqual(again.saved, out.saved);
     assert.deepEqual(weatherCalls(again.calls).map(call => new URL(call.url).hostname), ['api.open-meteo.com'], 'the place is known: only its weather is asked');
-    assert.deepEqual(pushesOf(again.calls).at(-1).body.weather, REPORT);
+    assert.deepEqual(pushesOf(again.calls).at(-1)!.body.weather, REPORT);
 
     const off = outputOf(t, runScript(home, COLLECTOR, JSON.stringify(['--no-city'])));
     const { city, place, ...collectorsOwn } = out.saved;
@@ -465,7 +469,7 @@ describe('the settings file and the programs that keep the city in it', () => {
     const shown = outputOf(t, runScript(home, COLLECTOR, JSON.stringify([...PAIRED, '--city', 'Берлин', '--show-city'])));
     if (!shown) return;
     assert.equal(shown.saved.showCity, true);
-    assert.ok(shown.lines.some(line => /--hide-city/.test(line)), shown.lines.join('\n'));
+    assert.ok(shown.lines.some((line: string) => /--hide-city/.test(line)), shown.lines.join('\n'));
     const withWeather = pushesOf(shown.calls).filter(push => push.body.weather);
     assert.ok(withWeather.length >= 1);
     for (const push of withWeather) {
@@ -479,12 +483,12 @@ describe('the settings file and the programs that keep the city in it', () => {
     // remembered: the next run sends it without being told again
     const again = outputOf(t, runScript(home, COLLECTOR, JSON.stringify([])));
     assert.equal(again.saved.showCity, true);
-    assert.equal(pushesOf(again.calls).at(-1).body.place, 'Берлин');
+    assert.equal(pushesOf(again.calls).at(-1)!.body.place, 'Берлин');
 
     // --hide-city: no longer sent, and no longer written down
     const hidden = outputOf(t, runScript(home, COLLECTOR, JSON.stringify(['--hide-city'])));
     assert.equal('showCity' in hidden.saved, false);
-    assert.deepEqual(pushesOf(hidden.calls).at(-1).body.weather, REPORT);
+    assert.deepEqual(pushesOf(hidden.calls).at(-1)!.body.weather, REPORT);
     for (const push of pushesOf(hidden.calls)) saysNothingOfThePlace(push);
     const after = outputOf(t, runScript(home, COLLECTOR, JSON.stringify([])));
     for (const push of pushesOf(after.calls)) saysNothingOfThePlace(push);
@@ -509,15 +513,15 @@ describe('the settings file and the programs that keep the city in it', () => {
       assert.doesNotMatch(call.url, /ag1|relay\.example|machine/);
     }
     assert.deepEqual(weatherCalls(out.calls).map(call => new URL(call.url).searchParams.get('name') || 'forecast'), ['forecast'], 'no name is looked up');
-    assert.deepEqual(pushesOf(out.calls).at(-1).body.weather, REPORT);
+    assert.deepEqual(pushesOf(out.calls).at(-1)!.body.weather, REPORT);
     for (const push of pushesOf(out.calls)) saysNothingOfThePlace(push);
     assert.deepEqual(out.saved.place, { ...POTSDAM, for: 'zone:Europe/Berlin', by: 'address' });
     assert.equal(out.saved.city, undefined);
-    assert.ok(out.lines.some(line => /Потсдам.*по интернет-адресу/.test(line)), out.lines.join('\n'));
+    assert.ok(out.lines.some((line: string) => /Потсдам.*по интернет-адресу/.test(line)), out.lines.join('\n'));
 
     // told to show the city, it shows the one it found
     const shown = outputOf(t, runIn('Europe/Berlin', home, COLLECTOR, JSON.stringify(['--show-city']), JSON.stringify(ADDRESS)));
-    assert.equal(pushesOf(shown.calls).at(-1).body.place, 'Потсдам');
+    assert.equal(pushesOf(shown.calls).at(-1)!.body.place, 'Потсдам');
   });
 
   test('behind a VPN, or with a silent address service, the collector reports the weather of the city of its time zone', t => {
@@ -525,11 +529,11 @@ describe('the settings file and the programs that keep the city in it', () => {
       const out = outputOf(t, runIn('Europe/Berlin', freshHome(), COLLECTOR, JSON.stringify(PAIRED), whereabouts));
       if (!out) return;
       assert.deepEqual(weatherCalls(out.calls).map(call => new URL(call.url).searchParams.get('name') || 'forecast'), ['Berlin', 'forecast']);
-      assert.deepEqual(pushesOf(out.calls).at(-1).body.weather, REPORT);
+      assert.deepEqual(pushesOf(out.calls).at(-1)!.body.weather, REPORT);
       for (const push of pushesOf(out.calls)) saysNothingOfThePlace(push);
       assert.deepEqual(out.saved.place, { ...BERLIN, for: 'zone:Europe/Berlin', by: 'zone' });
       assert.equal(out.saved.city, undefined);
-      assert.equal(out.lines.some(line => /VPN/.test(line)), Boolean(whereabouts), out.lines.join('\n'));
+      assert.equal(out.lines.some((line: string) => /VPN/.test(line)), Boolean(whereabouts), out.lines.join('\n'));
     }
   });
 

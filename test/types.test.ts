@@ -17,10 +17,14 @@ const ROOT = path.join(import.meta.dirname, '..');
 const COMPILER = path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 const skip = !fs.existsSync(COMPILER) && 'the compiler is a tool of development: "npm install" brings it';
 
-/** The projects the compiler checks, each in its own surroundings: Node for the programs, a browser for the page. */
+/**
+ * The projects the compiler checks, each in its own surroundings: Node for the programs, a browser for
+ * the page, both for the tests (which run the programs, and the page without a browser).
+ */
 const PROJECTS = [
   ['the programs (server, relay, keeper)', 'tsconfig.json'],
   ['the page', 'tsconfig.page.json'],
+  ['the tests and their kit', 'tsconfig.test.json'],
 ];
 
 for (const [what, config] of PROJECTS) {
@@ -35,4 +39,13 @@ for (const [what, config] of PROJECTS) {
 test('every project the compiler checks is one that "npm run typecheck" runs', () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   for (const [, config] of PROJECTS) assert.ok(scripts.typecheck.includes(`-p ${config.split(path.sep).join('/')}`), config);
+});
+
+test('every project is checked strictly: none turns the strictness of the common settings off, or any part of it', () => {
+  const settingsOf = (config: string) => JSON.parse(fs.readFileSync(path.join(ROOT, config), 'utf8')).compilerOptions || {};
+  assert.equal(settingsOf('tsconfig.base.json').strict, true);
+  for (const [, config] of PROJECTS) {
+    const loosened = Object.entries(settingsOf(config)).filter(([name, value]) => (name === 'strict' || /^(strict[A-Z]|noImplicit|useUnknownInCatch|alwaysStrict)/.test(name)) && value === false);
+    assert.deepEqual(loosened, [], config);
+  }
 });

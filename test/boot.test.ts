@@ -12,11 +12,12 @@ describe('the machine is switched on: for a moment its own screen, then the town
   const NAME = 'АГЕНТОГРАД';
   const WHAT = 'ГОРОДОК АГЕНТОВ';
   /** What is written on the screen, each text once whatever its colours: "<text>@<how many times larger than the font>". */
-  const written = page => [...new Set(page.texts().map(entry => `${entry.text}@${entry.scale}`))].sort();
+  type Page = Awaited<ReturnType<typeof open>>;
+  const written = (page: Page) => [...new Set(page.texts().map(entry => `${entry.text}@${entry.scale}`))].sort();
   const large = (text: string) => `${read(text)}@4`;
   const small = (text: string) => `${read(text)}@1`;
   /** Whether the town is on the screen: its buttons are. (Two that are not lit: the stand-in canvas takes black ink for an outline.) */
-  const town = page => page.has('ДЕМО') && page.has('ИТОГИ');
+  const town = (page: Page) => page.has('ДЕМО') && page.has('ИТОГИ');
 
   test('the 16-bit machine: a screen that warms up, the name of the town in large letters, what the town is; then the town', async () => {
     // (a picture every tenth of a second: after `run(n)` the last one is n - 0.1 seconds after the machine was switched on)
@@ -116,7 +117,7 @@ describe('the machine is switched on: for a moment its own screen, then the town
     const { bootOf } = await import('../public/js/ui/boot.ts');
     const { MACHINES } = await import('../public/js/gfx/machines.ts');
     /** What a machine writes on a screen of 400 by 282, `t` seconds after it was switched on. */
-    const writes = (machine, t: number) => {
+    const writes = (machine: Parameters<typeof bootOf>[0], t: number) => {
       const canvas = new Canvas();
       canvas.width = 400;
       canvas.height = 282;

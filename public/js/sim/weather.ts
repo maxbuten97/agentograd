@@ -7,9 +7,9 @@
 
 import { DAYLIGHT, WEATHER_FRESH_MS } from '../config.ts';
 import { lookup } from '../lookup.ts';
-import type { Weather } from '../../../types/facts.ts';
+import type { Weather, Sky } from '../../../types/facts.ts';
 
-export const SKIES = ['clear', 'cloudy', 'overcast', 'fog', 'rain', 'snow', 'storm'];
+export const SKIES: Sky[] = ['clear', 'cloudy', 'overcast', 'fog', 'rain', 'snow', 'storm'];
 
 export interface Air {
   sky: 'clear'|'cloudy'|'overcast'|'fog'|'rain'|'snow'|'storm';

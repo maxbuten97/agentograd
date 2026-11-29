@@ -28,7 +28,7 @@ import { ROOT, SETTINGS_NAME, REAL_SETTINGS, pause, freePort, environment, start
 
 let sandbox: string;
 let folders = 0;
-let real;
+let real: { settings: ReturnType<typeof snapshot>, secrets: ReturnType<typeof snapshot> };
 
 before(() => {
   sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-setup-'));
@@ -48,7 +48,7 @@ function folder(name = 'folder') {
 }
 
 /** Waits until something has happened; fails when it has not in time. */
-async function until(happened, what: string, ms = 15000) {
+async function until(happened: () => unknown, what: string, ms = 15000) {
   for (const deadline = Date.now() + ms; !(await happened());) {
     assert.ok(Date.now() < deadline, `it did not happen in ${ms} ms: ${what}`);
     await pause(50);
@@ -202,13 +202,15 @@ async function ownTown({ zone = 'UTC', secrets = null, kept = true, env: more = 
   fs.writeFileSync(stage, WEATHER_STAGE);
 
   /** (`busy`: while it is set, the stand-in keeper takes its time over starting programs anew: until it is settled) */
-  const keeper = { asked: [] as string[], states: { server: 'running', tunnel: 'refused', collector: 'refused' }, pipe: null as Awaited<ReturnType<typeof listen>> | null, busy: null };
+  const keeper = { asked: [] as string[], states: { server: 'running', tunnel: 'refused', collector: 'refused' } as Record<string, string>, pipe: null as Awaited<ReturnType<typeof listen>> | null, busy: null as Promise<unknown> | null };
   if (kept) {
-    keeper.pipe = await listen(state, async (question, said) => {
-      keeper.asked.push(question === 'restart' ? `restart ${said.programs.join(' ')}` : question);
+    // (the stand-in keeper answers as the real one does, but says only a name and a state of each program)
+    type Standing = { name: string, state: string };
+    keeper.pipe = await listen<{ status: { pid: number, programs: Standing[] }, restart: { restarted: string[], programs: Standing[] } }>(state, async (question, said) => {
+      keeper.asked.push(question === 'restart' ? `restart ${(said.programs as string[]).join(' ')}` : question);
       if (question === 'restart' && keeper.busy) await keeper.busy;
       const programs = Object.entries(keeper.states).map(([name, itsState]) => ({ name, state: itsState }));
-      return question === 'restart' ? { restarted: said.programs.filter(name => name in keeper.states), programs } : { pid: 1, programs };
+      return question === 'restart' ? { restarted: (said.programs as string[]).filter(name => name in keeper.states), programs } : { pid: 1, programs };
     });
   }
 
@@ -228,12 +230,12 @@ async function ownTown({ zone = 'UTC', secrets = null, kept = true, env: more = 
   /** What the page is told now. */
   const told = async () => (await get('/api/setup')).body;
   /** A request as the page of the town sends it, or with what is said in `headers` instead. */
-  const post = async (pathname, body, headers = {}) => {
+  const post = async (pathname: string, body: unknown, headers: Record<string, string | null> = {}) => {
     const key = headers.key === undefined ? (await told()).key : headers.key;
-    const sent = { 'content-type': 'application/json', origin, 'sec-fetch-site': 'same-origin', 'x-agentograd-setup': key, ...headers };
+    const sent: Record<string, string | null> = { 'content-type': 'application/json', origin, 'sec-fetch-site': 'same-origin', 'x-agentograd-setup': key, ...headers };
     delete sent.key;
     for (const [name, value] of Object.entries(sent)) if (value === null) delete sent[name];
-    const response = await fetch(`${base}${pathname}`, { method: 'POST', headers: sent, body: typeof body === 'string' ? body : JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+    const response = await fetch(`${base}${pathname}`, { method: 'POST', headers: sent as Record<string, string>, body: typeof body === 'string' ? body : JSON.stringify(body), signal: AbortSignal.timeout(30000) });
     return { status: response.status, body: await response.json() };
   };
   const settingsFile = path.join(home, SETTINGS_NAME);
@@ -246,7 +248,7 @@ async function ownTown({ zone = 'UTC', secrets = null, kept = true, env: more = 
         try {
           return fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')) : null;
         } catch (err) {
-          if (!['EPERM', 'EBUSY', 'EACCES'].includes(err.code) || attempt >= 50) throw err;
+          if (!['EPERM', 'EBUSY', 'EACCES'].includes((err as NodeJS.ErrnoException).code!) || attempt >= 50) throw err;
         }
       }
     },
@@ -296,7 +298,7 @@ describe('server/setup.ts: what the page of the town is told, and who may change
       ['plain text', { 'content-type': 'text/plain' }, 415],
       ['something that only begins like JSON', { 'content-type': 'application/jsonp' }, 415],
       ['no content type at all', { 'content-type': null }, 415],
-    ];
+    ] as Array<[string, Record<string, string | null>, number]>;
     for (const [what, headers, status] of refused) {
       const answer = await it.post('/api/setup/city', good, headers);
       assert.equal(answer.status, status, what);
@@ -518,7 +520,7 @@ describe('server/setup.ts: where there is no keeper, or one that keeps other pro
     const told = await it.told();
     assert.match(told.trouble, /^Файл настроек .+\.agentograd\.json повреждён\./);
     assert.deepEqual(told.sending, { detail: 'names', digest: false, showCity: false, letters: NO_LETTERS, questions: false }, 'what cannot be read is taken for nothing saved');
-    for (const [pathname, body] of [['/api/setup/city', { city: 'Берлин' }], ['/api/setup/city', { off: true }], ['/api/setup/sending', { detail: 'full' }], ['/api/setup/telegram', { token: TOKEN }], ['/api/setup/computer', { untie: true }]]) {
+    for (const [pathname, body] of [['/api/setup/city', { city: 'Берлин' }], ['/api/setup/city', { off: true }], ['/api/setup/sending', { detail: 'full' }], ['/api/setup/telegram', { token: TOKEN }], ['/api/setup/computer', { untie: true }]] as Array<[string, object]>) {
       const answer = await it.post(pathname, body);
       assert.deepEqual([answer.status, answer.body], [409, { error: told.trouble }], pathname);
     }
@@ -582,7 +584,7 @@ describe('server/setup.ts: this computer in Telegram (the relay runs for real; T
     if (relay) await relay.end();
   });
 
-  const noSecrets = said => {
+  const noSecrets = (said: unknown) => {
     for (const secret of [relay.token.split(':')[1], 'ag1.']) assert.equal(JSON.stringify(said).includes(secret), false, `the page was told a secret: ${secret}`);
   };
 
@@ -591,7 +593,7 @@ describe('server/setup.ts: this computer in Telegram (the relay runs for real; T
    * it, to the last thing it does (asking the keeper to start the collector anew). A test that goes
    * on before that would find that asking among its own.
    */
-  async function tiedBy(link, person: { id: number; first_name: string; username: string; } | { id: number; first_name: string; }) {
+  async function tiedBy(link: string, person: { id: number; first_name: string; username: string; } | { id: number; first_name: string; }) {
     it.keeper.asked.length = 0;
     relay.write(`/start ${new URL(link).searchParams.get('start')}`, person);
     await until(() => it.saved() && it.saved().code, 'the collector was given a code');
@@ -801,7 +803,7 @@ describe('server/setup.ts: this computer in Telegram (the relay runs for real; T
       [{ letters: false, questions: true }, /^Сначала включите сообщения агентам\.$/],
       [{ letters: false, detail: 'everything' }, /^Уровень деталей должен быть одним из: /],
       [{ questions: true, digest: 'yes' }, /^Неизвестное значение\.$/],
-    ]) {
+    ] as Array<[object, RegExp]>) {
       const answer = await it.post('/api/setup/sending', body);
       assert.equal(answer.status, 400, JSON.stringify(body));
       assert.match(answer.body.error, error);

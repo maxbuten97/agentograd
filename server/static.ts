@@ -81,3 +81,4 @@ function createStaticHandler(rootDir: string, { index = 'index.html', headers = 
 }
 
 export { createStaticHandler, send, MIME };
+export type { Reply };

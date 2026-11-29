@@ -11,6 +11,7 @@ import { cleanWeather, cleanPlace } from '../relay/sanitize.ts';
 import { Hub } from '../relay/hub.ts';
 import { wire } from '../testkit/wire.ts';
 import { BERLIN, FORECAST, REPORT } from '../testkit/weather.ts';
+import type { Sky, Weather, Sheet, Activity } from '../types/facts.ts';
 
 // ---------------------------------------------------------------------------------------------
 // On the way through the relay
@@ -24,7 +25,7 @@ describe('the weather at the relay', () => {
   });
 
   test('how the clock of the place stands is told apart from the sun, and is taken from the sun where a collector says it only there', () => {
-    const offsetOf = raw => cleanWeather(raw)!.offsetMin;
+    const offsetOf = (raw: unknown) => cleanWeather(raw)!.offsetMin;
     // a place where the sun does not rise today has a clock all the same
     assert.deepEqual(cleanWeather({ ...REPORT, sun: null, offsetMin: 420 }), { ...REPORT, sun: null, offsetMin: 420 });
     // a collector of an earlier version: the clock is said with the sun, or not at all
@@ -49,14 +50,14 @@ describe('the weather at the relay', () => {
   });
 
   test('only the documented fields get through: a city sent along is not kept', () => {
-    const clean = cleanWeather({ ...REPORT, city: 'Берлин', place: BERLIN, latitude: 52.52, sun: { ...REPORT.sun, timezone: 'Europe/Berlin' }, __proto__: { extra: 1 } });
+    const clean = cleanWeather({ ...REPORT, city: 'Берлин', place: BERLIN, latitude: 52.52, sun: { ...REPORT.sun, timezone: 'Europe/Berlin' }, __proto__: { extra: 1 } })!;
     assert.deepEqual(clean, REPORT);
     assert.deepEqual(Object.keys(clean).sort(), Object.keys(REPORT).sort());
-    assert.deepEqual(Object.keys(clean.sun).sort(), ['offsetMin', 'rise', 'set']);
+    assert.deepEqual(Object.keys(clean.sun!).sort(), ['offsetMin', 'rise', 'set']);
   });
 
   test('numbers are put where they can be; a sky nothing falls from has no force, one that falls has some', () => {
-    const cleaned = changes => cleanWeather({ ...REPORT, ...changes });
+    const cleaned = (changes: Record<string, unknown>) => cleanWeather({ ...REPORT, ...changes });
     assert.equal(cleaned({ sky: 'clear', force: 3 })!.force, 0);
     assert.equal(cleaned({ sky: 'fog', force: 2 })!.force, 0);
     assert.equal(cleaned({ sky: 'snow', force: 0 })!.force, 1);
@@ -79,7 +80,7 @@ describe('the weather at the relay', () => {
   });
 
   test('a day that does not begin and end within the day is no day', () => {
-    const sunOf = sun => cleanWeather({ ...REPORT, sun })!.sun;
+    const sunOf = (sun: unknown) => cleanWeather({ ...REPORT, sun })!.sun;
     for (const sun of [undefined, null, 'x', 5, [], {}, { rise: 9, set: 8, offsetMin: 0 }, { rise: 9, set: 9.2, offsetMin: 0 }, { rise: -1, set: 10, offsetMin: 0 },
       { rise: 5, set: 25, offsetMin: 0 }, { rise: 5, set: 20 }, { rise: '5', set: 20, offsetMin: 0 }, { rise: 5, set: 20, offsetMin: 'east' }]) {
       assert.equal(sunOf(sun), null, JSON.stringify(sun));
@@ -192,7 +193,7 @@ describe('the air of the town', () => {
     north.forEach((season, month) => {
       assert.equal(air.seasonOf(day(month)), season, `month ${month + 1}`);
       assert.equal(air.seasonOf(day(month), false), season);
-      assert.equal(air.seasonOf(day(month), true), turned[season], `month ${month + 1}, south`);
+      assert.equal(air.seasonOf(day(month), true), turned[season as keyof typeof turned],`month ${month + 1}, south`);
     });
     assert.equal(air.seasonOf(new Date(2026, 1, 28, 23, 59)), 'winter');
     assert.equal(air.seasonOf(new Date(2026, 2, 1, 0, 0)), 'spring');
@@ -234,11 +235,11 @@ describe('the air of the town', () => {
   });
 
   test('the weather is the report\'s or the calendar\'s guess: there is no third, and nothing to pick it by', () => {
-    assert.equal(air.WEATHER_CHOICES, undefined, 'no list of skies to choose from');
+    assert.equal((air as Record<string, unknown>).WEATHER_CHOICES, undefined, 'no list of skies to choose from');
     assert.equal(air.airOf.length, 2, 'the air is made of a report and a date, and of nothing else');
     // whatever else is handed over, the air is the report's
-    assert.deepEqual(air.airOf(REPORT, JULY, 'fog'), air.airOf(REPORT, JULY));
-    assert.deepEqual(air.airOf(null, JULY, 'snow'), air.airOf(null, JULY));
+    assert.deepEqual((air.airOf as (...args: unknown[]) => unknown)(REPORT, JULY, 'fog'), air.airOf(REPORT, JULY));
+    assert.deepEqual((air.airOf as (...args: unknown[]) => unknown)(null, JULY, 'snow'), air.airOf(null, JULY));
 
     for (const sky of air.SKIES) {
       for (const force of [0, 1, 2, 3]) {
@@ -283,12 +284,12 @@ describe('the air of the town', () => {
     const own = { weekday: device.getDay(), hour: 3, minute: 4, ofCity: false };
     assert.deepEqual(air.townClock(null, now, device), own);
     assert.deepEqual(air.townClock({ ...REPORT, sun: null, offsetMin: null }, now, device), own);
-    assert.deepEqual(air.townClock({ ...REPORT, offsetMin: undefined }, now, device), own);
+    assert.deepEqual(air.townClock({ ...REPORT, offsetMin: undefined as never }, now, device), own);
 
     // the sky and the clock agree on the hour
     const shown = air.townClock(there(420), now, device);
     const hour = shown.hour + shown.minute / 60;
-    assert.ok(Math.abs(air.skyHour({ sun: { rise: 0, set: 24, offsetMin: 420 } }, now, 99) - (config.DAYLIGHT.sunrise + (hour / 24) * (config.DAYLIGHT.sunset - config.DAYLIGHT.sunrise))) < 0.02);
+    assert.ok(Math.abs(air.skyHour({ sun: { rise: 0, set: 24, offsetMin: 420 } } as Weather, now, 99) - (config.DAYLIGHT.sunrise + (hour / 24) * (config.DAYLIGHT.sunset - config.DAYLIGHT.sunrise))) < 0.02);
   });
 
   test('the clock in words', () => {
@@ -304,7 +305,7 @@ describe('the air of the town', () => {
     /** the moment the clock of that place shows `hour` */
     const at = (hour: number) => Date.UTC(2026, 10, 22) + (hour - 3) * 3600e3;
     const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} is not ${expected}`);
-    const hourAt = (hour: number) => air.skyHour({ sun }, at(hour), 99);
+    const hourAt = (hour: number) => air.skyHour({ sun } as Weather, at(hour), 99);
 
     near(hourAt(8), sunrise);
     near(hourAt(12), (sunrise + sunset) / 2);
@@ -340,8 +341,8 @@ describe('the air of the town', () => {
     assert.equal(text.degrees(3), '+3°');
     assert.equal(text.degrees(-12), '−12°');
     assert.equal(text.degrees(0), '0°');
-    const lineOf = report => text.weatherLine(air.airOf(report, JULY));
-    const wordOf = report => text.skyWord(air.airOf(report, JULY));
+    const lineOf = (report: Weather | null) => text.weatherLine(air.airOf(report, JULY));
+    const wordOf = (report: Weather | null) => text.skyWord(air.airOf(report, JULY));
     assert.equal(lineOf({ ...REPORT, sky: 'rain', force: 1, tempC: 5 }), '+5° ДОЖДИК');
     assert.equal(lineOf({ ...REPORT, sky: 'rain', force: 2, tempC: 5 }), '+5° ДОЖДЬ');
     assert.equal(lineOf({ ...REPORT, sky: 'rain', force: 3, tempC: 18 }), '+18° ЛИВЕНЬ');
@@ -365,8 +366,8 @@ describe('the air of the town', () => {
   });
 
   test('the roof sign tells of the weather turning, and of nothing less', () => {
-    const of = (sky: string, force = 2) => air.airOf({ ...REPORT, sky, force }, JULY);
-    const news = (before: string, after: string) => text.weatherNews(of(before), of(after));
+    const of = (sky: Sky, force = 2) => air.airOf({ ...REPORT, sky, force }, JULY);
+    const news = (before: Sky, after: Sky) => text.weatherNews(of(before), of(after));
     assert.equal(news('clear', 'rain'), 'ПОШЁЛ ДОЖДЬ');
     assert.equal(news('overcast', 'snow'), 'ПОШЁЛ СНЕГ');
     assert.equal(news('snow', 'rain'), 'ПОШЁЛ ДОЖДЬ');
@@ -410,10 +411,10 @@ describe('the air of the town', () => {
   });
 
   test('the weather the demo invents has the shape of a real report, with snow only in the months of snow', () => {
-    for (const [month, falls] of [[0, ['snow']], [6, ['rain', 'storm']], [10, ['rain', 'storm']]]) {
+    for (const [month, falls] of [[0, ['snow']], [6, ['rain', 'storm']], [10, ['rain', 'storm']]] as Array<[number, string[]]>) {
       const start = new Date(2026, month, 15, 12).getTime();
       const source = new demo.DemoSource(start);
-      const seen = new Set();
+      const seen = new Set<string>();
       for (let second = 0; second < 240; second += 12) {
         source.read(start + second * 1000);
         const { weather } = source.meta;
@@ -446,8 +447,8 @@ describe('the clock, the city and the degrees at the top of the screen', () => {
   });
 
   const MONDAY = { weekday: 1, hour: 21, minute: 22 };
-  const textsOf = line => line.parts.map(part => part.text);
-  const kindsOf = line => line.parts.map(part => part.kind);
+  const textsOf = (line: ReturnType<typeof clockLine>) => line.parts.map(part => part.text);
+  const kindsOf = (line: ReturnType<typeof clockLine>) => line.parts.map(part => part.kind);
 
   test('the day and the time, the city in brackets, the degrees: in that order, each only when it is known', () => {
     const whole = clockLine({ clock: MONDAY, place: 'Томск', tempC: 3 }, 400, 400);
@@ -499,10 +500,10 @@ describe('the clock, the city and the degrees at the top of the screen', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('the town in the weather', () => {
-  let Director;
+  let Director: typeof import('../public/js/sim/director.ts').Director;
   let air: typeof import('../public/js/sim/weather.ts');
   let map: typeof import('../public/js/world/map.ts');
-  let tiers;
+  let tiers: import('../public/js/config.ts').Tiers;
   let text: typeof import('../public/js/ui/text.ts');
 
   before(async () => {
@@ -519,15 +520,16 @@ describe('the town in the weather', () => {
   const NOW = 1_800_000_000_000;
   const JULY = new Date(2026, 6, 15, 12);
   /** The air of a town whose city reports this sky. */
-  const skyOfTown = (sky: string | boolean) => air.airOf({ ...REPORT, sky, force: 2, snowCm: 0 }, JULY);
+  const skyOfTown = (sky: Sky) => air.airOf({ ...REPORT, sky, force: 2, snowCm: 0 }, JULY);
   /** Fact sheets of sessions whose turn ended long enough ago to be out in town. */
   const idlers = (count: number) => Array.from({ length: count }, (_, i) => ({
     id: `session-${i}`, role: 'main', parentId: null, phase: 'done', ended: 'completed', endId: `end-${i}`, project: 'shop',
-    lastEventAt: NOW - (tiers.breakMs + tiers.leisureMs) / 2, turnStartedAt: null, pending: [], recent: [], turn: { calls: 0, failed: 0, files: 0 },
-  }));
-  const cast = director => [...director.actors.values()].sort((a, b) => a.slot - b.slot);
-  const spotsOf = director => cast(director).map(actor => actor.spot);
-  const allDifferent = spots => new Set(spots.map(spot => spot.id)).size === spots.length;
+    lastEventAt: NOW - (tiers.breakMs + tiers.leisureMs) / 2, turnStartedAt: null, pending: [] as Activity[], recent: [] as Activity[], turn: { calls: 0, failed: 0, files: 0 },
+  } as Sheet));
+  type Town = InstanceType<typeof Director>;
+  const cast = (director: Town) => [...director.actors.values()].sort((a, b) => a.slot - b.slot);
+  const spotsOf = (director: Town) => cast(director).map(actor => actor.spot);
+  const allDifferent = (spots: Array<{ id: string }>) => new Set(spots.map(spot => spot.id)).size === spots.length;
 
   /** A town in fair weather with `count` idlers seated on the first `count` places of the town: three in the open, the rest under roofs. */
   function seated(count: number) {
@@ -568,7 +570,7 @@ describe('the town in the weather', () => {
   });
 
   test('snow does the same; a fog and an overcast sky send nobody anywhere', () => {
-    for (const [sky, moved] of [['snow', true], ['storm', true], ['fog', false], ['overcast', false], ['cloudy', false]]) {
+    for (const [sky, moved] of [['snow', true], ['storm', true], ['fog', false], ['overcast', false], ['cloudy', false]] as Array<[Sky, boolean]>) {
       const director = seated(3);
       director.setAir(skyOfTown(sky));
       director.cast(idlers(3), NOW + 200);
@@ -620,11 +622,11 @@ describe('the town in the weather', () => {
     director.setAir(skyOfTown('clear'));
     assert.equal(director.sign.headline, null);
     director.setAir(skyOfTown('rain'));
-    assert.equal(director.sign.headline.text, 'ПОШЁЛ ДОЖДЬ');
-    const { until } = director.sign.headline;
+    assert.equal(director.sign.headline!.text, 'ПОШЁЛ ДОЖДЬ');
+    const { until } = director.sign.headline!;
     director.update(1);
     director.setAir(skyOfTown('rain'));
-    assert.equal(director.sign.headline.until, until, 'the same rain is not announced again');
+    assert.equal(director.sign.headline!.until, until, 'the same rain is not announced again');
     assert.equal(director.scene.headline, 'ПОШЁЛ ДОЖДЬ');
     director.update(10);
     assert.equal(director.scene.headline, null);
@@ -648,11 +650,11 @@ describe('the town in the weather', () => {
 
     // a turn of the real weather is news
     opening.setAir(air.airOf({ ...REPORT, sky: 'clear', force: 0 }, JULY));
-    assert.equal(opening.sign.headline.text, 'ДОЖДЬ УТИХ');
+    assert.equal(opening.sign.headline!.text, 'ДОЖДЬ УТИХ');
     opening.setAir(skyOfTown('storm'));
-    assert.equal(opening.sign.headline.text, 'ГРОЗА!');
+    assert.equal(opening.sign.headline!.text, 'ГРОЗА!');
     opening.setAir(air.airOf({ ...REPORT, sky: 'clear', force: 0 }, JULY));
-    assert.equal(opening.sign.headline.text, 'ДОЖДЬ УТИХ');
+    assert.equal(opening.sign.headline!.text, 'ДОЖДЬ УТИХ');
   });
 
   test('nobody is ever sent to a place somebody has: a full house, a full room', () => {
@@ -671,8 +673,8 @@ describe('the town in the weather', () => {
     // three agents wait for their helpers, and there are two places by the robots: the third works from its desk
     const office = new Director(tiers);
     office.setAir(skyOfTown('clear'));
-    const delegating = Array.from({ length: 3 }, (_, i) => {
-      const waited = { id: `d${i}`, kind: 'delegate', tool: 'Agent', detail: null, detailType: null, at: NOW - 60e3, failed: false };
+    const delegating = Array.from({ length: 3 }, (_, i): Sheet => {
+      const waited: Activity = { id: `d${i}`, kind: 'delegate', tool: 'Agent', detail: null, detailType: null, at: NOW - 60e3, failed: false };
       return { ...idlers(3)[i], phase: 'tool', ended: null, endId: null, lastEventAt: NOW - 1000, turnStartedAt: NOW - 120e3, pending: [waited], recent: [waited] };
     });
     office.cast(delegating, NOW);

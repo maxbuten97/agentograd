@@ -9,16 +9,19 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { standInPage, START } from '../testkit/page.ts';
+import type { StreamState } from '../types/stream.ts';
 
 const SKY_WORDS = ['ЯСНО', 'ОБЛАЧНО', 'ПАСМУРНО', 'ТУМАН', 'ДОЖДИК', 'ДОЖДЬ', 'ЛИВЕНЬ', 'СНЕЖОК', 'СНЕГ', 'СНЕГОПАД', 'ГРОЗА'];
 
 describe('the page, as a person reads it', () => {
   const { open, read, Canvas, font, clockThere, clockHere, AHEAD, agent, overcast } = standInPage();
 
+  type Page = Awaited<ReturnType<typeof open>>;
+
   const TOP = 5;
   const UNDER = 17;
   /** A window wide enough for the clock, a city and the degrees to stand beside the buttons: 450 game pixels. */
-  const WIDE = [900, 564, 1];
+  const WIDE: [number, number, number] = [900, 564, 1];
   const BUTTONS = ['КАМЕРА', 'CRT', 'ЧАС:АВТО', 'СЕГА', 'ЗВУК', 'ИТОГИ', 'ДЕМО', '⚙', '?'];
 
   test('the stand-in canvas reads back what the font writes', () => {
@@ -110,7 +113,7 @@ describe('the page, as a person reads it', () => {
     await page.tell({ agents: [], day: null, weather: overcast(AHEAD) });
     assert.deepEqual(page.row(TOP), [clockThere(AHEAD), '+3°', ...BUTTONS].map(read));
     for (const odd of [5, { name: 'Томск' }, '', ['Томск']]) {
-      await page.tell({ agents: [], day: null, weather: overcast(AHEAD), place: odd });
+      await page.tell({ agents: [], day: null, weather: overcast(AHEAD), place: odd as never });
       assert.deepEqual(page.row(TOP), [clockThere(AHEAD), '+3°', ...BUTTONS].map(read), JSON.stringify(odd));
     }
 
@@ -134,7 +137,7 @@ describe('the page, as a person reads it', () => {
    * The lines of the open help window, with where each ends. (The window is the last thing drawn
    * in a picture: its texts are those from its heading on.)
    */
-  function helpOf(page) {
+  function helpOf(page: Page) {
     const texts = page.texts();
     const from = texts.findIndex(entry => entry.text === read('КАК ЭТО РАБОТАЕТ'));
     assert.ok(from >= 0, 'the help window is not open');
@@ -143,7 +146,7 @@ describe('the page, as a person reads it', () => {
   }
 
   test('the help window says whose weather it is and how to change that, and cuts nothing short: long lines are broken', async () => {
-    for (const [place, how] of [['Томск', {}], ['Петропавловск-Камчатский', {}], ['Ростов-на-Дону', { telegram: true, touch: true, window: [375, 812, 2] }], [null, { telegram: true, touch: true, window: [375, 812, 2] }], [null, {}]]) {
+    for (const [place, how] of [['Томск', {}], ['Петропавловск-Камчатский', {}], ['Ростов-на-Дону', { telegram: true, touch: true, window: [375, 812, 2] }], [null, { telegram: true, touch: true, window: [375, 812, 2] }], [null, {}]] as Array<[string | null, NonNullable<Parameters<typeof open>[0]>]>) {
       const page = await open(how);
       const also = how!.telegram ? { collector: { online: true, seenAt: START }, settings: { notify: false, botCanWrite: false } } : {};
       await page.tell({ agents: [agent('s1')], day: null, weather: overcast(AHEAD), place, ...also });
@@ -177,11 +180,11 @@ describe('the page, as a person reads it', () => {
 
   test('when the town\'s program stops answering, that is said over whoever was there, with how to start it: and no longer once it answers', async () => {
     const NOTICE = ['ГОРОДОК НЕ ЗАПУЩЕН', 'ОТКРОЙТЕ ЯРЛЫК «АГЕНТОГРАД»', 'ИЛИ: NODE KEEPER.JS START'];
-    const said = page => NOTICE.filter(line => page.has(line));
+    const said = (page: Page) => NOTICE.filter(line => page.has(line));
     /** how many residents a screen reader is told of (the line about the weather is none) */
-    const residents = page => page.lines().filter(line => !line.startsWith('погода')).length;
+    const residents = (page: Page) => page.lines().filter(line => !line.startsWith('погода')).length;
     /** whether the small note beside the clock is shown at some moment of a second (it blinks) */
-    const noted = async page => {
+    const noted = async (page: Page) => {
       for (let i = 0; i < 10; i++) {
         await page.pass(0.1);
         if (page.has('НЕТ СВЯЗИ', { y: TOP })) return true;
@@ -192,7 +195,7 @@ describe('the page, as a person reads it', () => {
     // ornament, gives way to it (a window of the middle width has room for one of the two). Where the
     // city and the degrees leave it no room either, the notice is all that is said.
     const air = { weather: overcast(AHEAD), place: 'Томск' };
-    for (const [label, window, more, room] of [['a wide window', [1100, 564, 1], {}, true], ['a window of the middle width', [860, 564, 1], {}, true], ['a narrow window', [800, 564, 1], {}, true], ['a window whose line is full', [860, 564, 1], air, false]]) {
+    for (const [label, window, more, room] of [['a wide window', [1100, 564, 1], {}, true], ['a window of the middle width', [860, 564, 1], {}, true], ['a narrow window', [800, 564, 1], {}, true], ['a window whose line is full', [860, 564, 1], air, false]] as Array<[string, [number, number, number], Partial<StreamState>, boolean]>) {
       const page = await open({ window });
       await page.tell({ agents: [agent('s1')], day: null, ...more });
       assert.equal(residents(page), 1, `${label}: one resident`);

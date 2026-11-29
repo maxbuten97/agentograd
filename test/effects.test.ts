@@ -5,11 +5,17 @@
 import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
+import type { SheetEvent } from '../public/js/sim/events.ts';
+import type { Actor } from '../public/js/sim/actor.ts';
+import type { Presence } from '../public/js/sim/presence.ts';
+import type { Spot } from '../public/js/world/map.ts';
+import type { Activity } from '../types/facts.ts';
+
 describe('words over the heads of the agents', () => {
   let Effects: typeof import('../public/js/world/effects.ts').Effects;
   let wordTop: typeof import('../public/js/world/effects.ts').wordTop;
   let font: typeof import('../public/js/gfx/font.ts');
-  let Director;
+  let Director: typeof import('../public/js/sim/director.ts').Director;
   let demo: typeof import('../public/js/data/demo.ts');
   let config: typeof import('../public/js/config.ts');
 
@@ -25,8 +31,11 @@ describe('words over the heads of the agents', () => {
     config = configModule;
   });
 
+  type Word = InstanceType<typeof Effects>['words'][number];
+  type Box = { left: number, right: number, top: number, bottom: number };
+
   /** The pixels a word covers right now, outline included; null while it has not appeared. */
-  function boxOf(word) {
+  function boxOf(word: Word) {
     const top = wordTop(word);
     if (top === null) return null;
     const width = font.textWidth(word.text);
@@ -34,15 +43,15 @@ describe('words over the heads of the agents', () => {
     return { left: left - 1, right: left + width + 1, top: top - 1, bottom: top + font.GLYPH_H + 1 };
   }
 
-  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const overlap = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
   /** The pairs of words that are drawn over each other at this moment. */
-  function collisions(effects) {
+  function collisions(effects: InstanceType<typeof Effects>) {
     const shown = effects.words.map(word => ({ word, box: boxOf(word) })).filter(entry => entry.box);
     const found = [];
     for (let i = 0; i < shown.length; i++) {
       for (let j = i + 1; j < shown.length; j++) {
-        if (overlap(shown[i].box, shown[j].box)) found.push(`«${shown[i].word.text}» and «${shown[j].word.text}»`);
+        if (overlap(shown[i].box!, shown[j].box!)) found.push(`«${shown[i].word.text}» and «${shown[j].word.text}»`);
       }
     }
     return found;
@@ -53,8 +62,8 @@ describe('words over the heads of the agents', () => {
    * @returns for every word, the second it appeared at; and
    *          the largest number of words that were on the screen together
    */
-  function watch(effects, { step = 1 / 60, seconds = 30, each = () => {} } = {}): {seen: Map<string, number>, most: number} {
-    const seen = new Map();
+  function watch(effects: InstanceType<typeof Effects>, { step = 1 / 60, seconds = 30, each = () => {} }: { step?: number, seconds?: number, each?: (time: number) => void } = {}): {seen: Map<string, number>, most: number} {
+    const seen = new Map<string, number>();
     let most = 0;
     for (let time = 0; time <= seconds && effects.words.length; time += step) {
       const shown = effects.words.filter(word => wordTop(word) !== null);
@@ -189,7 +198,7 @@ describe('words over the heads of the agents', () => {
     for (const step of [1 / 60, 1 / 30, 0.1, 0.37]) {
       for (let round = 0; round < 40; round++) {
         const effects = new Effects();
-        const seen = new Set();
+        const seen = new Set<Word>();
         for (let time = 0; time < 14; time += step) {
           // a dozen words in the first seconds, from three speakers standing a few pixels apart in both directions
           if (time < 6 && random() < 4 * step) {
@@ -358,7 +367,7 @@ describe('words over the heads of the agents', () => {
   test('a word from nowhere is not said, and holds nothing up', () => {
     const effects = new Effects();
     effects.word(100, 50, '✓ a.js', 'good');
-    for (const [x, y] of [[100, NaN], [NaN, 50], [NaN, NaN], [100, Infinity], [-Infinity, 50], [100, undefined], ['100', 50], [100, null]]) {
+    for (const [x, y] of [[100, NaN], [NaN, 50], [NaN, NaN], [100, Infinity], [-Infinity, 50], [100, undefined], ['100', 50], [100, null]] as Array<[never, never]>) {
       assert.equal(effects.word(x, y, '✓ lost.js', 'good'), false, `${x}, ${y}`);
       assert.equal(effects.word(x, y, 'ГОТОВО!', 'cheer', { final: true }), false, `${x}, ${y}, the last word`);
     }
@@ -369,15 +378,16 @@ describe('words over the heads of the agents', () => {
 
   test('the director: what an agent did between two looks is said in its own voice, and the end of its turn is its last word', () => {
     const director = new Director(config.TIERS.demo);
+    // (a part of an agent — where it stands and what it is at: as far as the director looks at one when it has it react — taken for a whole one)
     const actorAt = (id: string, x: number) => ({
-      id, hidden: false, x, y: 100, facing: 1, arrived: true, spot: { zone: 'desk' }, name: id.toUpperCase(),
-      intent: { mode: 'break' }, reactWith: () => {}, reacting: () => false,
-    });
+      id, hidden: false, x, y: 100, facing: 1, arrived: true, spot: { zone: 'desk' } as Spot, name: id.toUpperCase(),
+      intent: { mode: 'break' } as Presence, reactWith: () => {}, reacting: () => false,
+    } as Partial<Actor<'agent'>> as Actor<'agent'>);
     const actor = actorAt('байт', 200);
     const neighbour = actorAt('пинг', 236);
-    const saved = (name: string) => ({ type: 'finished', call: { id: name, kind: 'code', detail: name, detailType: 'file', failed: false } });
-    const failed = (name: string) => ({ type: 'finished', call: { id: name, kind: 'code', detail: name, detailType: 'file', failed: true } });
-    const ran = (id: string) => ({ type: 'finished', call: { id, kind: 'terminal', detail: 'npm test', detailType: 'text', failed: false } });
+    const saved = (name: string): SheetEvent => ({ type: 'finished', call: { id: name, kind: 'code', detail: name, detailType: 'file', failed: false } as Activity });
+    const failed = (name: string): SheetEvent => ({ type: 'finished', call: { id: name, kind: 'code', detail: name, detailType: 'file', failed: true } as Activity });
+    const ran = (id: string): SheetEvent => ({ type: 'finished', call: { id, kind: 'terminal', detail: 'npm test', detailType: 'text', failed: false } as Activity });
     const texts = () => director.effects.words.map(word => word.text);
     const clear = () => { director.effects.words.length = 0; };
 
@@ -390,10 +400,10 @@ describe('words over the heads of the agents', () => {
     assert.equal(most, 2);
 
     // every way a turn ends is the last word: it drops what the agent had not got to say
-    for (const [event, word] of [['turnDone', 'ГОТОВО!'], ['turnBroken', 'СБОЙ'], ['turnStopped', 'СТОП']]) {
-      director.react(actor, [saved('hud.ts'), saved('main.ts'), ran('t1'), { type: event }]);
+    for (const [event, word] of [['turnDone', 'ГОТОВО!'], ['turnBroken', 'СБОЙ'], ['turnStopped', 'СТОП']] as Array<[SheetEvent['type'], string]>) {
+      director.react(actor, [saved('hud.ts'), saved('main.ts'), ran('t1'), { type: event } as SheetEvent]);
       assert.deepEqual(texts(), ['✓ hud.ts', word], event);
-      assert.equal(director.effects.words.at(-1).final, true, event);
+      assert.equal(director.effects.words.at(-1)!.final, true, event);
       clear();
     }
 
@@ -416,7 +426,7 @@ describe('words over the heads of the agents', () => {
     const STEP = 0.1;
     let words = 0;
     let together = 0;
-    const known = new Set();
+    const known = new Set<Word>();
     for (let second = 0; second < 300; second += STEP) {
       const now = start + second * 1000;
       if (Math.round(second / STEP) % 2 === 0) director.cast(source.read(now), now);

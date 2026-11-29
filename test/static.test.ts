@@ -16,10 +16,10 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-static-'));
 after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
 
 /** What a request for `pathname` is answered with. */
-function answered(serve, pathname: string | undefined) {
-  return new Promise(resolve => {
-    let status = null;
-    let type = null;
+function answered(serve: ReturnType<typeof createStaticHandler>, pathname: string) {
+  return new Promise<{ status: number | null, type: string | null, body: string }>(resolve => {
+    let status: number | null = null;
+    let type: string | null = null;
     serve({
       writeHead(code, headers) {
         status = code;
@@ -33,7 +33,7 @@ function answered(serve, pathname: string | undefined) {
 }
 
 /** What a module names of others, as a browser reads it: in the statements that begin its lines, and by import() where it is needed. */
-const namedBy = script => [...script.matchAll(/^(?:import|export)\s(?:[^;'"]*?\sfrom\s+)?(['"])([^'"\n]+)\1\s*;|\bimport\(\s*(['"])([^'"\n]+)\3\s*\)/gm)].map(found => found[2] || found[4]);
+const namedBy = (script: string) => [...script.matchAll(/^(?:import|export)\s(?:[^;'"]*?\sfrom\s+)?(['"])([^'"\n]+)\1\s*;|\bimport\(\s*(['"])([^'"\n]+)\3\s*\)/gm)].map(found => found[2] || found[4]);
 
 describe('a module of the page on its way to a browser', () => {
   const serve = createStaticHandler(PUBLIC);
@@ -55,10 +55,10 @@ describe('a module of the page on its way to a browser', () => {
       const html = fs.readFileSync(path.join(PUBLIC, page), 'utf8');
       const entries = [...html.matchAll(/<script type="module" src="([^"]+)"/g)].map(found => `/${found[1]}`);
       assert.deepEqual(entries, ['/js/main.ts'], page);
-      const seen = new Set();
+      const seen = new Set<string>();
       const queue = [...entries];
       while (queue.length) {
-        const pathname = queue.shift();
+        const pathname = queue.shift()!;
         if (seen.has(pathname)) continue;
         seen.add(pathname);
         const { status, type, body } = await answered(serve, pathname);

@@ -12,6 +12,7 @@ import { REFRESH_MS, STALE_MS, ADDRESS_EVERY_MS } from '../server/weather.ts';
 import { ADDRESS_URL } from '../server/whereabouts.ts';
 import { UsageError, readFlags, CITY_FLAGS, cityAsked } from '../server/args.ts';
 import { GEOCODING, BERLIN, FORECAST, REPORT, ADDRESS, POTSDAM, ADDRESS_ABROAD, ok, unreachable, service, watchOver, watchByItself } from '../testkit/weather.ts';
+import type { Place } from '../server/forecast.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Keeping the weather current
@@ -49,8 +50,8 @@ describe('WeatherWatch', () => {
     const { watch } = watchOver(net);
     await watch.refresh();
     for (const { options } of net.asked) {
-      assert.deepEqual(Object.keys(options).sort(), ['headers', 'signal']);
-      assert.deepEqual(options.headers, { accept: 'application/json' });
+      assert.deepEqual(Object.keys(options!).sort(), ['headers', 'signal']);
+      assert.deepEqual(options!.headers, { accept: 'application/json' });
     }
   });
 
@@ -319,7 +320,7 @@ describe('WeatherWatch: the place the program finds out by itself', () => {
   });
 
   test('the zone names no city the weather service knows: the address may still tell the place, in its time', async () => {
-    let answer = null;
+    let answer: typeof ADDRESS | null = null;
     const net = service({ address: () => (answer ? ok(answer) : unreachable()), place: () => ok({ generationtime_ms: 0.05 }), weather: () => ok(FORECAST) });
     const { watch, said, found, time } = watchByItself(net);
     assert.equal(await watch.refresh(), REFRESH_MS, 'not the end: there is another way to find the place');
@@ -373,7 +374,7 @@ describe('WeatherWatch: the place the program finds out by itself', () => {
     // (the service measures a city a little differently from one day to the next)
     // At first the address service is silent, so it is asked again ten minutes later, while the
     // weather known so far is still fresh; and just then the weather service does not answer.
-    let answer = null;
+    let answer: typeof ADDRESS | null = null;
     let weatherUp = true;
     const net = service({ address: () => (answer ? ok(answer) : unreachable()), place: () => ok(GEOCODING), weather: () => (weatherUp ? ok(FORECAST) : unreachable()) });
     const { watch, found, time } = watchByItself(net, { place: POTSDAM, by: 'address' });
@@ -414,14 +415,14 @@ describe('WeatherWatch: the place the program finds out by itself', () => {
     time.now += ADDRESS_EVERY_MS;
     await watch.refresh();
     assert.equal(found.length, 1);
-    assert.equal(found[0].latitude, 54.4);
+    assert.equal((found as Place[])[0].latitude, 54.4);
   });
 
   test('when the town moves, the weather of the place it left is not shown as the weather of the new one', async () => {
     // The address service is silent at first: the town stands in the city of the zone and has its
     // weather. Ten minutes later the address answers, and just then the weather service does not:
     // the weather known is fresh, and it is Berlin's.
-    let answer = null;
+    let answer: typeof ADDRESS | null = null;
     let weatherUp = true;
     const net = service({ address: () => (answer ? ok(answer) : unreachable()), place: () => ok(GEOCODING), weather: () => (weatherUp ? ok(FORECAST) : unreachable()) });
     const { watch, time } = watchByItself(net);
@@ -483,9 +484,9 @@ describe('WeatherWatch: the place the program finds out by itself', () => {
     }
     assert.equal(net.asked[0].url, ADDRESS_URL);
     for (const { options } of net.asked) {
-      assert.deepEqual(Object.keys(options).sort(), ['headers', 'signal']);
-      assert.deepEqual(options.headers, { accept: 'application/json' });
-      assert.ok(options.signal instanceof AbortSignal);
+      assert.deepEqual(Object.keys(options!).sort(), ['headers', 'signal']);
+      assert.deepEqual(options!.headers, { accept: 'application/json' });
+      assert.ok(options!.signal instanceof AbortSignal);
     }
     assert.equal(patience.length, 2);
     const [forAddress, forWeather] = patience;
@@ -498,7 +499,7 @@ describe('WeatherWatch: the place the program finds out by itself', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('the command line of the programs', () => {
-  const FLAGS = { '--code': 'value', '--forget': 'switch', ...CITY_FLAGS };
+  const FLAGS = { '--code': 'value', '--forget': 'switch', ...CITY_FLAGS } as const;
 
   test('flags are read with their values, in either spelling', () => {
     assert.deepEqual(readFlags([], FLAGS), {});

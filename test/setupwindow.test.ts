@@ -12,29 +12,35 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SWITCH } from '../server/letterText.ts';
 import { standInPage } from '../testkit/page.ts';
+import type { SetupState, SetupTelegram, SetupComputer } from '../types/setup.ts';
+import type { FetchOptions } from '../types/fetch.ts';
+
+type Letters = SetupState['sending']['letters'];
 
 /** How the letters to the agents stand where nobody has turned them on. */
-const NO_LETTERS = { wanted: false, on: false, trouble: null, ownWord: false };
+const NO_LETTERS: Letters = { wanted: false, on: false, trouble: null, ownWord: false };
 
-/** What the town tells its page of a computer nothing was set up on (server/setup.ts). */
-const BARE = {
+/** What the town tells its page of a computer nothing was set up on (server/setup.ts); a town of an older version leaves out what it does not know yet. */
+const BARE: SetupState = {
   key: 'the-key-of-the-page-0000',
   trouble: null,
   weather: { mode: 'none', city: null, place: null, by: null, known: false },
   telegram: { token: 'none', trouble: null, bot: null, address: null, link: null, computer: null },
-  sending: { detail: 'names', digest: false, showCity: false, letters: NO_LETTERS },
+  sending: { detail: 'names', digest: false, showCity: false, letters: NO_LETTERS } as SetupState['sending'],
   programs: { server: 'running', tunnel: 'refused', collector: 'refused' },
 };
-const withState = changes => ({
+/** What a test says of how the town stands, over what a bare computer says. */
+type Changes = { weather?: Partial<SetupState['weather']>, telegram?: Partial<SetupTelegram>, sending?: Partial<SetupState['sending']>, programs?: SetupState['programs'], trouble?: string | null };
+const withState = (changes: Changes): SetupState => ({
   ...BARE,
   ...changes,
   weather: { ...BARE.weather, ...changes.weather },
   telegram: { ...BARE.telegram, ...changes.telegram },
   sending: { ...BARE.sending, ...changes.sending },
 });
-const TOMSK = { mode: 'named', city: 'Томск', place: 'Томск, Томская Область, Россия', by: 'city', known: true };
-const BOT = { state: 'polling', username: 'my_town_bot' };
-const ANNA = { where: 'here', person: { name: 'Анна', username: 'anna_k' }, online: true };
+const TOMSK: SetupState['weather'] = { mode: 'named', city: 'Томск', place: 'Томск, Томская Область, Россия', by: 'city', known: true };
+const BOT: NonNullable<SetupTelegram['bot']> = { state: 'polling', username: 'my_town_bot' };
+const ANNA: SetupComputer = { where: 'here', person: { name: 'Анна', username: 'anna_k' }, online: true };
 
 describe('what the window says', () => {
   let text: typeof import('../public/js/ui/setuptext.ts');
@@ -43,7 +49,7 @@ describe('what the window says', () => {
   });
 
   test('of the weather: whose city it is, how it was found, and whether the weather is known', () => {
-    const line = weather => text.weatherLine({ ...BARE.weather, ...weather });
+    const line = (weather: Partial<SetupState['weather']>) => text.weatherLine({ ...BARE.weather, ...weather });
     assert.deepEqual(line(TOMSK), { text: 'Томск, Томская Область, Россия — город назван вами.', tone: 'good' });
     assert.deepEqual(line({ ...TOMSK, known: false }), { text: 'Томск, Томская Область, Россия — город назван вами. Погода пока не получена: open-meteo.com не отвечает.', tone: 'plain' });
     assert.deepEqual(line({ mode: 'named', city: 'Томск' }), { text: 'Ищу город «Томск»…', tone: 'plain' });
@@ -55,11 +61,11 @@ describe('what the window says', () => {
   });
 
   test('of Telegram: from no bot at all to a bot that works and a computer that is tied', () => {
-    const line = (telegram, programs = BARE.programs) => text.telegramLine({ ...BARE.telegram, ...telegram }, programs);
+    const line = (telegram: Partial<SetupTelegram>, programs: SetupState['programs'] = BARE.programs) => text.telegramLine({ ...BARE.telegram, ...telegram }, programs);
     assert.deepEqual(line({}), { text: 'Свой бот не подключён: городок виден только на этом компьютере.', tone: 'plain' });
 
     // the token is there, and the relay does not answer yet: why, as far as the keeper tells
-    const silent = (programs: { tunnel: string; server: string; collector: string; } | { server: string; tunnel: string; collector: string; } | { server: string; } | null) => line({ token: 'file' }, programs);
+    const silent = (programs: SetupState['programs']) => line({ token: 'file' }, programs);
     assert.deepEqual(silent({ ...BARE.programs, tunnel: 'running' }), { text: 'Открываю адрес для Telegram и запускаю бота: это занимает до минуты…', tone: 'plain' });
     assert.equal(silent({ ...BARE.programs, tunnel: 'waiting' }).tone, 'bad');
     assert.match(silent({ ...BARE.programs, tunnel: 'waiting' }).text, /не запускается, смотритель пробует снова.*tunnel\.log/);
@@ -77,13 +83,13 @@ describe('what the window says', () => {
     assert.deepEqual(line({ token: 'file', bot: { state: 'retrying', username: 'my_town_bot' }, address: 'https://x.lhr.life', computer: ANNA }, running), { text: 'Нет связи с Telegram: бот @my_town_bot пробует снова…', tone: 'plain' });
     assert.deepEqual(line({ token: 'file', bot: { state: 'bad-token', username: null } }, running), { text: 'Telegram не принял токен. Проверьте, что он скопирован целиком, и вставьте его ещё раз.', tone: 'bad' });
 
-    const works = { token: 'file', bot: BOT, address: 'https://x.lhr.life' };
+    const works: Partial<SetupTelegram> = { token: 'file', bot: BOT, address: 'https://x.lhr.life' };
     assert.deepEqual(line(works, running), { text: 'Бот @my_town_bot работает. Компьютер пока не привязан.', tone: 'plain' });
     assert.deepEqual(line({ ...works, computer: ANNA }, running), { text: 'Бот @my_town_bot работает. Компьютер привязан: Анна (@anna_k). Сборщик на связи.', tone: 'good' });
     assert.deepEqual(line({ ...works, computer: { ...ANNA, online: false } }, running).text, 'Бот @my_town_bot работает. Компьютер привязан: Анна (@anna_k). Сборщик пока не на связи.');
     assert.deepEqual(line({ ...works, address: null, computer: ANNA }, running), { text: 'Бот @my_town_bot работает. Компьютер привязан: Анна (@anna_k). Сборщик на связи. Адрес для Telegram ещё открывается: кнопка «Городок» появится у бота чуть позже.', tone: 'plain' });
     // a person as far as they are known: a name, a nick, both, or neither (a computer that was tied by a command)
-    const tied = (person: { name: string; username: null; } | { name: null; username: string; } | { name: null; username: null; } | null) => line({ ...works, computer: { where: 'here', person, online: null } }, running).text;
+    const tied = (person: Extract<SetupComputer, { where: 'here' }>['person']) => line({ ...works, computer: { where: 'here', person, online: null } }, running).text;
     assert.equal(tied({ name: 'Анна', username: null }), 'Бот @my_town_bot работает. Компьютер привязан: Анна.');
     assert.equal(tied({ name: null, username: 'anna_k' }), 'Бот @my_town_bot работает. Компьютер привязан: @anna_k.');
     assert.equal(tied({ name: null, username: null }), 'Бот @my_town_bot работает. Компьютер привязан.');
@@ -91,7 +97,7 @@ describe('what the window says', () => {
     assert.equal(line({ ...works, bot: { state: 'polling', username: null } }, running).text, 'Бот работает. Компьютер пока не привязан.');
 
     // a collector that reports to a relay elsewhere, with a bot here or without
-    const elsewhere = { where: 'elsewhere', server: 'https://relay.example' };
+    const elsewhere: SetupComputer = { where: 'elsewhere', server: 'https://relay.example' };
     assert.deepEqual(line({ ...works, computer: elsewhere }, running), { text: 'Бот @my_town_bot работает. Сборщик этого компьютера отчитывается другому серверу: https://relay.example.', tone: 'plain' });
     assert.deepEqual(line({ computer: elsewhere }), { text: 'Своего бота нет. Сборщик этого компьютера отчитывается другому серверу: https://relay.example.', tone: 'plain' });
 
@@ -100,7 +106,7 @@ describe('what the window says', () => {
   });
 
   test('which of its parts it shows', () => {
-    const parts = telegram => text.partsShown(withState({ telegram }));
+    const parts = (telegram: Partial<SetupTelegram>) => text.partsShown(withState({ telegram }));
     assert.deepEqual(parts({}), { botForm: true, botHow: true, tokenHint: '123456789:AAE…', tokenButton: 'Подключить бота', link: null, sending: false, untie: false, telegramOff: false });
     // a bot that works, a computer tied to nobody: the link, and nothing of what the collector sends
     const link = 'https://t.me/my_town_bot?start=word';
@@ -119,11 +125,22 @@ describe('what the window says', () => {
 // The sheet
 // ---------------------------------------------------------------------------------------------
 
+/** What the sheet reads of an element and sets on it (and what a test does to it): not a whole element of a page. */
+type Part = {
+  hidden: boolean, textContent: string, value: string, checked: boolean, className: string, dataset: Record<string, string>, attributes: Record<string, string>,
+  href?: string, placeholder?: string, disabled?: boolean,
+  classList: { toggle: (name: string, on: boolean) => unknown, has: (name: string) => boolean },
+  addEventListener: (type: string, listener: (event: object) => void) => unknown,
+  removeAttribute: (name: string) => void,
+  happen: (type: string, event?: object) => void,
+  querySelector?: (selector: string) => Part,
+};
+
 /** An element that remembers what is made of it, and lets a test do to it what a person would. */
-function standInElement(about = {}) {
-  const listeners = [];
-  const classes = new Set();
-  const element = {
+function standInElement(about: Partial<Part> = {}) {
+  const listeners: Array<[string, (event: object) => void]> = [];
+  const classes = new Set<string>();
+  const element: Part = {
     hidden: false, textContent: '', value: '', checked: false, className: '', dataset: {}, attributes: {},
     ...about,
     classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)), has: name => classes.has(name) },
@@ -142,8 +159,8 @@ function standInElement(about = {}) {
 
 /** The sheet of index.html, as far as ui/setup.ts reaches into it. */
 function standInSheet() {
-  const parts = {};
-  const buttons = {};
+  const parts: Record<string, Part> = {};
+  const buttons: Record<string, Part> = {};
   const root = standInElement({ hidden: true });
   root.querySelector = selector => {
     const part = /^\[data-part="([\w-]+)"\]$/.exec(selector);
@@ -154,7 +171,7 @@ function standInSheet() {
   };
   /** A press of the button of an action (the sheet finds the button from where the press lands). */
   const press = (action: string) => root.happen('click', { target: { closest: () => ({ dataset: { action } }) } });
-  return { root, part: (name: string) => root.querySelector(`[data-part="${name}"]`), button: (name: string) => root.querySelector(`button[data-action="${name}"]`), press };
+  return { root, part: (name: string) => root.querySelector!(`[data-part="${name}"]`), button: (name: string) => root.querySelector!(`button[data-action="${name}"]`), press };
 }
 
 describe('what the window says of the letters to the agents', () => {
@@ -174,26 +191,26 @@ describe('what the window says of the letters to the agents', () => {
 
 describe('the sheet', () => {
   let SetupSheet: typeof import('../public/js/ui/setup.ts').SetupSheet;
-  const replaced = new Map();
+  const replaced = new Map<string, PropertyDescriptor | undefined>();
   /** what the stand-in town answers next, and what it was asked */
-  let town;
-  let timers;
+  let town: { state: SetupState, asked: Array<{ url: string, method: string, headers: Record<string, string>, body: unknown }>, answers: Array<{ status: number, body: unknown, wait?: Promise<unknown> }>, down: boolean };
+  let timers: Array<{ work: () => void, every: number, cleared?: boolean }>;
 
-  const standIn = (name: string, value) => {
+  const standIn = (name: string, value: unknown) => {
     replaced.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   };
 
   before(async () => {
     standIn('document', { activeElement: null });
-    standIn('setInterval', (work, every) => {
+    standIn('setInterval', (work: () => void, every: number) => {
       timers.push({ work, every });
       return timers.length;
     });
-    standIn('clearInterval', id => {
+    standIn('clearInterval', (id: number) => {
       if (timers[id - 1]) timers[id - 1].cleared = true;
     });
-    standIn('fetch', async (url, options = {}) => {
+    standIn('fetch', async (url: string, options: FetchOptions = {}) => {
       const asked = { url: String(url), method: options.method || 'GET', headers: options.headers || {}, body: options.body ? JSON.parse(options.body) : null };
       town.asked.push(asked);
       if (town.down) throw new TypeError('Failed to fetch');
@@ -207,7 +224,7 @@ describe('the sheet', () => {
   after(() => {
     for (const [name, descriptor] of replaced) {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else delete globalThis[name];
+      else delete (globalThis as Record<string, unknown>)[name];
     }
   });
 
@@ -216,11 +233,12 @@ describe('the sheet', () => {
   };
 
   /** A sheet over a stand-in town that tells `state`. */
-  function made(state = BARE) {
+  function made(state: SetupState = BARE) {
     town = { state, asked: [], answers: [], down: false };
     timers = [];
     const page = standInSheet();
-    const sheet = new SetupSheet(page.root);
+    // (the stand-in of the window is no element of a browser: it has what the sheet reads and sets, and is handed as one here, the one place it meets the page's code)
+    const sheet = new SetupSheet(page.root as unknown as HTMLElement);
     return { ...page, sheet, posts: () => town.asked.filter(asked => asked.method === 'POST') };
   }
 
@@ -319,7 +337,7 @@ describe('the sheet', () => {
   });
 
   test('letters to the agents: the switch follows the town, a change goes to the town, and a switch the town did not take goes back', async () => {
-    const tied = (letters: { wanted: boolean; on: boolean; trouble: null; ownWord: boolean; }) => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters } });
+    const tied = (letters: Letters) => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters } });
     const { sheet, part, posts } = made(tied(NO_LETTERS));
     sheet.open();
     await settled();
@@ -355,7 +373,7 @@ describe('the sheet', () => {
   });
 
   test('the questions of the agents in Telegram: a switch of the letters, not to be pressed without them; its change is a setting of what the collector does', async () => {
-    const tied = (letters: { wanted: boolean; on: boolean; trouble: null; ownWord: boolean; }, questions: boolean) => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters, questions } });
+    const tied = (letters: Letters, questions: boolean) => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters, questions } });
     const { sheet, part, posts } = made(tied(NO_LETTERS, false));
     sheet.open();
     await settled();
@@ -384,14 +402,14 @@ describe('the sheet', () => {
     await settled();
     assert.deepEqual([refusedBox.checked, part('said-questions').textContent, part('said-questions').classList.has('failed')], [true, 'Файл настроек Claude Code не читается как настройки.', true]);
     // a town of an older version says nothing of the questions: taken for off
-    town.state = withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters: { wanted: true, on: true, trouble: null } } });
+    town.state = withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters: { wanted: true, on: true, trouble: null } as Letters } });
     timers[0].work();
     await settled();
     assert.deepEqual([part('questions').checked, part('questions').disabled], [false, false]);
   });
 
   test('a letter as the person\'s own word: the switch is theirs to press only where letters are taken, follows the town, and its change goes to the town by itself', async () => {
-    const tied = (letters: { wanted: boolean; on: boolean; trouble: null; ownWord: boolean; } | { wanted: boolean; on: boolean; trouble: null; }) => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters } });
+    const tied = (letters: Letters) => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters } });
     const { sheet, part, posts } = made(tied(NO_LETTERS));
     sheet.open();
     await settled();
@@ -429,7 +447,7 @@ describe('the sheet', () => {
     assert.deepEqual([part('ownWord').checked, part('ownWord').disabled], [false, true]);
 
     // a town of an older version says nothing of the word: taken for none
-    town.state = tied({ wanted: true, on: true, trouble: null });
+    town.state = tied({ wanted: true, on: true, trouble: null } as Letters);
     timers[0].work();
     await settled();
     assert.deepEqual([part('ownWord').checked, part('ownWord').disabled], [false, false]);
@@ -537,14 +555,14 @@ describe('the sheet', () => {
     assert.equal(part('city').value, 'Томск');
     // the person types another city; the town is asked again and tells the old one
     part('city').value = 'Барна';
-    globalThis.document.activeElement = part('detail');
+    (globalThis.document as { activeElement: unknown }).activeElement = part('detail');
     part('detail').value = 'full';
     town.state = withState({ weather: TOMSK, telegram: { computer: ANNA }, sending: { detail: 'none', digest: true, showCity: true, letters: NO_LETTERS } });
     timers[0].work();
     await settled();
     assert.equal(part('city').value, 'Барна', 'the field is the person\'s once the window is open');
     assert.deepEqual([part('detail').value, part('digest').checked, part('showCity').checked], ['full', true, true], 'the switch that is held stays; the others follow the town');
-    globalThis.document.activeElement = null;
+    (globalThis.document as { activeElement: unknown }).activeElement = null;
     timers[0].work();
     await settled();
     assert.equal(part('detail').value, 'none');
@@ -577,9 +595,9 @@ describe('the window is opened from the town', () => {
   test('by the cog-wheel among the buttons and by the key P; while it is open the keys are its own, but for the one that shuts it', async () => {
     const page = await open();
     page.run(1);
-    const sheet = () => page.named('setup');
+    const sheet = () => page.named('setup')!;
     assert.equal(sheet().hidden, true);
-    const button = page.texts().find(entry => entry.text === read('⚙') && entry.y === TOP);
+    const button = page.texts().find(entry => entry.text === read('⚙') && entry.y === TOP)!;
     assert.ok(button, 'the town of the computer itself has the button too');
 
     page.click(button.x + 2, TOP + 2);
@@ -600,7 +618,7 @@ describe('the window is opened from the town', () => {
 
   test('the two pages have each a button of their own for it, and name its key by what it opens', async () => {
     const BUTTONS_TOP = 5;
-    const top = page => page.texts().filter(entry => entry.y === BUTTONS_TOP).map(entry => entry.text);
+    const top = (page: Awaited<ReturnType<typeof open>>) => page.texts().filter(entry => entry.y === BUTTONS_TOP).map(entry => entry.text);
     const here = await open();
     here.run(1);
     assert.ok(top(here).includes(read('⚙')) && !top(here).includes(read('ПК')), 'the town of the computer itself: a cog-wheel');
@@ -628,18 +646,18 @@ describe('the window is opened from the town', () => {
     const page = await open({ demo: true });
     page.run(1);
     page.press('KeyP');
-    assert.equal(page.named('setup').hidden, false);
+    assert.equal(page.named('setup')!.hidden, false);
   });
 
   test('in Telegram the same button and key open the sheet that connects a computer', async () => {
     const page = await open({ telegram: true });
     await page.tell({ agents: [], day: null, collector: { online: true, seenAt: 1 }, settings: { notify: false, botCanWrite: false } });
-    assert.equal(page.named('pairing').hidden, true);
+    assert.equal(page.named('pairing')!.hidden, true);
     assert.equal(page.named('setup'), undefined, 'the Mini App has no window that sets a computer up');
     page.press('KeyP');
-    assert.equal(page.named('pairing').hidden, false);
+    assert.equal(page.named('pairing')!.hidden, false);
     page.press('Escape');
-    assert.equal(page.named('pairing').hidden, true);
+    assert.equal(page.named('pairing')!.hidden, true);
   });
 
   test('the page says which machine it is shown on, so that its forms are dressed for that one', async () => {
