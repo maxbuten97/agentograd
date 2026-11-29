@@ -10,6 +10,7 @@ import { inWords } from '../testkit/words.ts';
 import { createNotifier } from '../relay/notifier.ts';
 import { loadTown } from '../relay/town.ts';
 import { cleanFacts } from '../relay/sanitize.ts';
+import type { Activity, Ending, Fact, Kind } from '../types/facts.ts';
 
 const T0 = 1800000000000;
 const SEC = 1000;
@@ -31,13 +32,13 @@ before(async () => {
   hintMs = deps.tiers.blockedHintMs;
 });
 
-const notifierWith = (options = {}) => inWords(createNotifier({ ...deps, minTurnMs: MIN_TURN_MS, ...options }));
+const notifierWith = (options: { minTurnMs?: number } = {}) => inWords(createNotifier({ ...deps, minTurnMs: MIN_TURN_MS, ...options }));
 
 /** A tool call; like a real one it has an id of its own (here made of what tells the test's calls apart). */
-const call = (kind: string, tool: string, at: number, detail = null, detailType = 'text') => ({ id: `${tool}@${at}`, kind, tool, detail, detailType: detail === null ? null : detailType, at, failed: false });
+const call = (kind: Kind, tool: string, at: number, detail: string | null = null, detailType: 'file' | 'text' = 'text'): Activity => ({ id: `${tool}@${at}`, kind, tool, detail, detailType: detail === null ? null : detailType, at, failed: false });
 
 /** A fact sheet as server/sessionState.ts toFact builds it. */
-const sheet = (overrides = {}) => ({
+const sheet = (overrides: Partial<Fact> = {}) => ({
   id: 'session-1',
   role: 'main',
   parentId: null,
@@ -52,24 +53,24 @@ const sheet = (overrides = {}) => ({
   ended: null,
   error: null,
   activity: null,
-  pending: [],
+  pending: [] as Activity[],
   apiRetry: null,
   lastEventAt: T0,
   turnStartedAt: T0,
-  recent: [],
+  recent: [] as Activity[],
   ...overrides,
-});
+} as Fact);
 
 /** The model is generating: a turn is running. */
-const thinking = (lastEventAt: number, overrides = {}) => sheet({ phase: 'thinking', lastEventAt, ...overrides });
+const thinking = (lastEventAt: number, overrides: Partial<Fact> = {}) => sheet({ phase: 'thinking', lastEventAt, ...overrides });
 
 /** Tool calls that have no result yet. */
-const calling = (calls, overrides = {}) => sheet({
+const calling = (calls: Activity[], overrides: Partial<Fact> = {}) => sheet({
   phase: 'tool', pending: calls, activity: calls[calls.length - 1], recent: calls, lastEventAt: Math.max(...calls.map(item => item.at)), ...overrides,
 });
 
 /** The turn is over. */
-const ended = (how: string, lastEventAt, overrides = {}) => sheet({ phase: 'done', ended: how, lastEventAt, ...overrides });
+const ended = (how: Ending, lastEventAt: number, overrides: Partial<Fact> = {}) => sheet({ phase: 'done', ended: how, lastEventAt, ...overrides });
 
 const helperOf = (parentId: string, finished: boolean, lastEventAt: number) => sheet({
   id: `${parentId}/agent-7`, role: 'sub', parentId, finished, title: 'Look for usages', agentType: 'Explore',
@@ -83,10 +84,10 @@ const kindOf = (message: string) => (
         : message.startsWith('⚠') ? 'error'
           : `unknown: ${message}`
 );
-const kinds = (messages: string[] | undefined) => messages!.map(kindOf);
+const kinds = (messages: Array<string | undefined> | undefined) => (messages as string[] | undefined)!.map(kindOf);
 
 /** What arrives at the relay: the value after a trip through JSON and the sanitizer. */
-const received = sheets => cleanFacts(JSON.parse(JSON.stringify(sheets)), 0);
+const received = (sheets: Fact[]) => cleanFacts(JSON.parse(JSON.stringify(sheets)), 0)!;
 
 describe('notifier: questions', () => {
   const question = (at: number) => call('ask', 'AskUserQuestion', at, 'Which database should I use?');
@@ -95,8 +96,8 @@ describe('notifier: questions', () => {
     const notifier = notifierWith();
     const messages = notifier.review('u1', [calling([question(T0)])], T0 + SEC, unwatched);
     assert.deepEqual(kinds(messages), ['question']);
-    assert.ok(messages[0].includes('shop'), messages[0]);
-    assert.ok(messages[0].includes('Which database should I use?'), messages[0]);
+    assert.ok(messages[0]!.includes('shop'), messages[0]);
+    assert.ok(messages[0]!.includes('Which database should I use?'), messages[0]);
   });
 
   test('the question is not repeated on later reviews', () => {
@@ -116,7 +117,7 @@ describe('notifier: questions', () => {
     const second = calling([call('ask', 'AskUserQuestion', T0 + 20 * SEC, 'Second question?')]);
     const messages = notifier.review('u1', [second], T0 + 21 * SEC, unwatched);
     assert.deepEqual(kinds(messages), ['question']);
-    assert.ok(messages[0].includes('Second question?'), messages[0]);
+    assert.ok(messages[0]!.includes('Second question?'), messages[0]);
     assert.deepEqual(notifier.review('u1', [second], T0 + 22 * SEC, unwatched), []);
   });
 
@@ -137,12 +138,12 @@ describe('notifier: questions', () => {
     const notifier = notifierWith();
     const messages = notifier.review('u1', [calling([call('ask', 'AskUserQuestion', T0)], { project: null, title: null, branch: null })], T0 + SEC, unwatched);
     assert.deepEqual(kinds(messages), ['question']);
-    assert.doesNotMatch(messages[0], /null|undefined/);
+    assert.doesNotMatch(messages[0]!, /null|undefined/);
   });
 });
 
 describe('notifier: waiting for approval', () => {
-  const held = [
+  const held: Array<[Kind, string, string, 'file' | 'text']> = [
     ['code', 'Edit', 'app.js', 'file'],
     ['research', 'Read', 'README.md', 'file'],
     ['plan', 'TodoWrite', 'Write the tests', 'text'],
@@ -157,8 +158,8 @@ describe('notifier: waiting for approval', () => {
       assert.deepEqual(notifier.review('u1', [waiting], T0 + hintMs - 1, unwatched), []);
       const messages = notifier.review('u1', [waiting], T0 + hintMs + 1, unwatched);
       assert.deepEqual(kinds(messages), ['approval']);
-      assert.ok(messages[0].includes('shop'), messages[0]);
-      assert.ok(messages[0].includes(detail), messages[0]);
+      assert.ok(messages[0]!.includes('shop'), messages[0]);
+      assert.ok(messages[0]!.includes(detail), messages[0]);
       assert.deepEqual(notifier.review('u1', [waiting], T0 + hintMs + 2, unwatched), []);
       assert.deepEqual(notifier.review('u1', [waiting], T0 + 5 * MIN, unwatched), []);
     });
@@ -180,7 +181,7 @@ describe('notifier: waiting for approval', () => {
   });
 
   test('a long call of another kind is not taken for a wait for approval', () => {
-    for (const [kind, tool] of [['terminal', 'Bash'], ['web', 'WebFetch'], ['delegate', 'Agent'], ['integration', 'mcp__github__create_issue'], ['report', 'Artifact'], ['other', 'Skill']]) {
+    for (const [kind, tool] of [['terminal', 'Bash'], ['web', 'WebFetch'], ['delegate', 'Agent'], ['integration', 'mcp__github__create_issue'], ['report', 'Artifact'], ['other', 'Skill']] as Array<[Kind, string]>) {
       const notifier = notifierWith();
       const waiting = calling([call(kind, tool, T0, 'something long')]);
       for (const later of [SEC, hintMs + SEC, 10 * MIN]) {
@@ -199,7 +200,7 @@ describe('notifier: waiting for approval', () => {
     assert.deepEqual(notifier.review('u1', [second], T0 + MIN + SEC, unwatched), []);
     const messages = notifier.review('u1', [second], T0 + MIN + hintMs + SEC, unwatched);
     assert.deepEqual(kinds(messages), ['approval']);
-    assert.ok(messages[0].includes('new.js'), messages[0]);
+    assert.ok(messages[0]!.includes('new.js'), messages[0]);
   });
 });
 
@@ -210,7 +211,7 @@ describe('notifier: the end of a turn', () => {
     const done = ended('completed', T0 + 45 * SEC);
     const messages = notifier.review('u1', [done], T0 + 46 * SEC, unwatched);
     assert.deepEqual(kinds(messages), ['finished']);
-    assert.ok(messages[0].includes('shop'), messages[0]);
+    assert.ok(messages[0]!.includes('shop'), messages[0]);
     for (const later of [47 * SEC, 2 * MIN, 10 * MIN, 3 * 60 * MIN]) {
       assert.deepEqual(notifier.review('u1', [done], T0 + later, unwatched), [], `after ${later} ms`);
     }
@@ -256,7 +257,7 @@ describe('notifier: the end of a turn', () => {
   });
 
   test('only a turn that lasted at least minTurnMs is reported', () => {
-    for (const [lasted, expected] of [[SEC, []], [MIN_TURN_MS - 1, []], [MIN_TURN_MS, ['finished']], [MIN_TURN_MS + 1, ['finished']], [10 * MIN, ['finished']]]) {
+    for (const [lasted, expected] of [[SEC, []], [MIN_TURN_MS - 1, []], [MIN_TURN_MS, ['finished']], [MIN_TURN_MS + 1, ['finished']], [10 * MIN, ['finished']]] as Array<[number, string[]]>) {
       const notifier = notifierWith();
       notifier.review('u1', [thinking(T0 + 1)], T0 + 2, unwatched);
       const messages = notifier.review('u1', [ended('completed', T0 + lasted)], T0 + lasted + SEC, unwatched);
@@ -270,7 +271,7 @@ describe('notifier: the end of a turn', () => {
     notifier.review('u1', [thinking(T0 + 4 * MIN)], T0 + 4 * MIN + SEC, unwatched);
     const messages = notifier.review('u1', [ended('completed', T0 + 5 * MIN)], T0 + 5 * MIN + SEC, unwatched);
     assert.deepEqual(kinds(messages), ['finished']);
-    assert.match(messages[0], /ход закончен за 5 мин/);
+    assert.match(messages[0]!, /ход закончен за 5 мин/);
   });
 
   test('a turn whose beginning the collector did not read is reported without a duration', () => {
@@ -279,13 +280,13 @@ describe('notifier: the end of a turn', () => {
     notifier.review('u1', received([thinking(T0 + 20 * MIN, midway)]), T0 + 20 * MIN, unwatched);
     const messages = notifier.review('u1', received([ended('completed', T0 + 25 * MIN, midway)]), T0 + 25 * MIN + SEC, unwatched);
     assert.deepEqual(kinds(messages), ['finished']);
-    assert.ok(messages[0].includes('shop'), messages[0]);
-    assert.doesNotMatch(messages[0], / за |мин/, 'five minutes is how long it was watched, not how long it took');
+    assert.ok(messages[0]!.includes('shop'), messages[0]);
+    assert.doesNotMatch(messages[0]!, / за |мин/, 'five minutes is how long it was watched, not how long it took');
   });
 
   test('such a turn is reported once it was seen running for minTurnMs', () => {
     const midway = { turnStartedAt: null };
-    for (const [seenFor, expected] of [[SEC, []], [MIN_TURN_MS - 1, []], [MIN_TURN_MS, ['finished']], [10 * MIN, ['finished']]]) {
+    for (const [seenFor, expected] of [[SEC, []], [MIN_TURN_MS - 1, []], [MIN_TURN_MS, ['finished']], [10 * MIN, ['finished']]] as Array<[number, string[]]>) {
       const notifier = notifierWith();
       notifier.review('u1', [thinking(T0, midway)], T0, unwatched);
       const messages = notifier.review('u1', [ended('completed', T0 + seenFor, midway)], T0 + seenFor + SEC, unwatched);
@@ -298,7 +299,7 @@ describe('notifier: the end of a turn', () => {
     const held = calling([call('research', 'Read', T0)]);
     const messages = notifier.review('u1', [held], T0 + hintMs + SEC, unwatched);
     assert.deepEqual(kinds(messages), ['approval']);
-    assert.ok(messages[0].endsWith('\nЧитает файл'), messages[0]);
+    assert.ok(messages[0]!.endsWith('\nЧитает файл'), messages[0]);
   });
 
   test('minTurnMs is taken from the options', () => {
@@ -319,7 +320,7 @@ describe('notifier: the end of a turn', () => {
   });
 
   test('a session first seen already finished gives nothing', () => {
-    for (const how of ['completed', 'error', 'interrupted']) {
+    for (const how of ['completed', 'error', 'interrupted'] as Ending[]) {
       const notifier = notifierWith();
       const done = ended(how, T0 + 10 * MIN, { error: how === 'error' ? 'rate_limit' : null });
       for (const context of [unwatched, watched, unwatched]) {
@@ -336,7 +337,7 @@ describe('notifier: the end of a turn', () => {
       const broken = ended('error', T0 + 45 * SEC, { error: 'rate_limit' });
       const messages = notifier.review('u1', [broken], T0 + 46 * SEC, context);
       assert.deepEqual(kinds(messages), ['error']);
-      assert.ok(messages[0].includes('shop'), messages[0]);
+      assert.ok(messages[0]!.includes('shop'), messages[0]);
       assert.deepEqual(notifier.review('u1', [broken], T0 + 47 * SEC, context), []);
       assert.deepEqual(notifier.review('u1', [broken], T0 + 10 * MIN, unwatched), []);
     }
@@ -488,14 +489,14 @@ describe('notifier: several people', () => {
       thinking(T0 + SEC, { id: 's2', project: 'boris-blog', title: 'Boris\'s other title' }),
     ];
     const first = { anna: notifier.review('anna', annas, T0 + 2 * SEC, unwatched), boris: notifier.review('boris', borises, T0 + 2 * SEC, unwatched) };
-    const finish = sheets => [sheets[0], ended('completed', T0 + 50 * SEC, { id: 's2', project: sheets[1].project, title: sheets[1].title })];
+    const finish = (sheets: Fact[]) => [sheets[0], ended('completed', T0 + 50 * SEC, { id: 's2', project: sheets[1].project, title: sheets[1].title })];
     const second = { anna: notifier.review('anna', finish(annas), T0 + 51 * SEC, unwatched), boris: notifier.review('boris', finish(borises), T0 + 51 * SEC, unwatched) };
     assert.deepEqual(kinds(first.anna), ['question']);
     assert.deepEqual(kinds(first.boris), ['question']);
     assert.deepEqual(kinds(second.anna), ['finished']);
     assert.deepEqual(kinds(second.boris), ['finished']);
-    for (const message of [...first.anna, ...second.anna]) assert.doesNotMatch(message, /boris/i);
-    for (const message of [...first.boris, ...second.boris]) assert.doesNotMatch(message, /anna/i);
+    for (const message of [...first.anna, ...second.anna] as string[])assert.doesNotMatch(message, /boris/i);
+    for (const message of [...first.boris, ...second.boris] as string[])assert.doesNotMatch(message, /anna/i);
   });
 
   test('several agents of one person are each reported', () => {
@@ -513,7 +514,7 @@ describe('notifier: several people', () => {
       ended('completed', T0 + 50 * SEC, { id: 's3', project: 'docs' }),
       ended('error', T0 + 50 * SEC, { id: 's4', project: 'api', error: 'server_error' }),
     ];
-    const messages = notifier.review('u1', later, T0 + 51 * SEC, unwatched);
+    const messages = notifier.review('u1', later, T0 + 51 * SEC, unwatched) as string[];
     assert.deepEqual(kinds(messages).sort(), ['approval', 'error', 'finished']);
     assert.ok(messages.find(message => kindOf(message) === 'approval')!.includes('blog'));
     assert.ok(messages.find(message => kindOf(message) === 'finished')!.includes('docs'));
@@ -559,8 +560,8 @@ describe('notifier: fact sheets from a hostile collector, as the sanitizer lets 
   test('every message is text of a length Telegram accepts, whatever the sheet holds', () => {
     const long = 'я&<'.repeat(50000);
     const hostile = (overrides?: { turnStartedAt: number; }) => ({ id: long, title: long, project: long, branch: long, agentType: long, model: long, entrypoint: long, error: long, ...overrides });
-    const longCall = (kind: string, at: number) => ({ id: `long-${at}`, kind, tool: long, detail: long, detailType: 'text', at, failed: false });
-    const runs = [
+    const longCall = (kind: Kind, at: number): Activity => ({ id: `long-${at}`, kind, tool: long, detail: long, detailType: 'text', at, failed: false });
+    const runs: Array<[Fact[], number]> = [
       [received([calling([longCall('ask', T0)], hostile())]), T0 + SEC],
       [received([calling([longCall('code', T0)], hostile())]), T0 + hintMs + SEC],
       [received([ended('completed', T0 + 10 * MIN, hostile())]), T0 + 10 * MIN + SEC],
@@ -568,7 +569,7 @@ describe('notifier: fact sheets from a hostile collector, as the sanitizer lets 
       [received([ended('error', T0 + 30 * MIN, hostile())]), T0 + 30 * MIN + SEC],
     ];
     const notifier = notifierWith();
-    const all = runs.flatMap(([sheets, now]) => notifier.review('u1', sheets, now, unwatched));
+    const all = runs.flatMap(([sheets, now]) => notifier.review('u1', sheets, now, unwatched)) as string[];
     assert.deepEqual(kinds(all), ['question', 'approval', 'finished', 'error']);
     for (const message of all) {
       assert.equal(typeof message, 'string');

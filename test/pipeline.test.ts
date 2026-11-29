@@ -22,6 +22,7 @@ import { Hub } from '../relay/hub.ts';
 import { createNotifier } from '../relay/notifier.ts';
 import { loadTown } from '../relay/town.ts';
 import { wire } from '../testkit/wire.ts';
+import type { Fact, Sheet } from '../types/facts.ts';
 
 const SEC = 1000;
 const MIN = 60 * SEC;
@@ -42,15 +43,15 @@ const kindOf = (message: string) => (
         : message.startsWith('⚠') ? 'error'
           : `unknown: ${message}`
 );
-const kinds = (messages: string[]) => messages.map(kindOf);
+const kinds = (messages: Array<string | undefined> | undefined) => (messages as string[]).map(kindOf);
 
 let projectsDir: string;
 /** The moment the transcripts below start at: two minutes before the tests run. */
 let base: number;
 let now: number;
 /** Fact sheets as the collector reads them from the transcripts. */
-let facts;
-let notifierDeps;
+let facts: Sheet[];
+let notifierDeps: Parameters<typeof createNotifier>[0];
 
 /** Writes the transcripts of four sessions the way Claude Code lays them out on disk. */
 function writeTranscripts() {
@@ -58,7 +59,7 @@ function writeTranscripts() {
   const context = (cwd: string) => ({ cwd, gitBranch: 'feature/login', entrypoint: 'cli' });
   const prompt = (ms: number, cwd: string, text: string) => ({ type: 'user', timestamp: iso(ms), ...context(cwd), origin: { kind: 'human' }, message: { role: 'user', content: text } });
   const request = (ms: number) => ({ type: 'api-request', timestamp: iso(ms) });
-  const toolUse = (ms: number, cwd: string, calls) => ({
+  const toolUse = (ms: number, cwd: string, calls: Array<[string, string, unknown]>) => ({
     type: 'assistant', timestamp: iso(ms), ...context(cwd),
     message: { role: 'assistant', model: 'claude-fable-5-2', stop_reason: 'tool_use', content: calls.map(([id, name, input]) => ({ type: 'tool_use', id, name, input })) },
   });
@@ -71,7 +72,7 @@ function writeTranscripts() {
     message: { role: 'assistant', model: 'claude-fable-5-2', stop_reason: 'end_turn', content: [{ type: 'text', text }] },
   });
 
-  const write = (file: string, entries) => {
+  const write = (file: string, entries: unknown[]) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, entries.map(entry => `${JSON.stringify(entry)}\n`).join(''));
   };
@@ -159,7 +160,7 @@ after(() => {
   fs.rmSync(projectsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-const byId = (id: string) => facts.find(fact => fact.id === id);
+const byId = (id: string) => facts.find(fact => fact.id === id)!;
 
 describe('pipeline: from the collector to the relay', () => {
   test('the collector reads the transcripts as expected (the tests below rest on this)', () => {
@@ -198,7 +199,7 @@ describe('pipeline: from the collector to the relay', () => {
     assert.deepEqual(asking.recent.map(item => item.at), byId(ASKING).recent.map(item => item.at + shift));
     assert.deepEqual(asking.pending.map(item => item.at), byId(ASKING).pending.map(item => item.at + shift));
     assert.equal(cleaned.find(fact => fact.id === RETRYING)!.apiRetry!.at, base + 40000 + shift);
-    const timeless = sheets => JSON.parse(JSON.stringify(sheets, (key, value) => (['at', 'lastEventAt', 'turnStartedAt'].includes(key) ? undefined : value)));
+    const timeless = (sheets: unknown) =>JSON.parse(JSON.stringify(sheets, (key, value) => (['at', 'lastEventAt', 'turnStartedAt'].includes(key) ? undefined : value)));
     assert.deepEqual(timeless(cleaned), timeless(sent));
   });
 
@@ -214,7 +215,7 @@ describe('pipeline: from the collector to the relay', () => {
       const { kind } = classifyTool(tool, {});
       seen.add(kind);
       const sheet = { ...byId(FINISHED), activity: { kind, tool, detail: null, detailType: null, at: now, failed: false } };
-      const [cleaned] = cleanFacts(wire([sheet]), 0);
+      const [cleaned] = cleanFacts(wire([sheet]), 0)!;
       assert.ok(cleaned.activity, `${tool} is "${kind}" for the collector, and the relay drops that kind`);
       assert.equal(cleaned.activity.kind, kind);
     }
@@ -238,8 +239,8 @@ describe('pipeline: from the transcripts to the messages', () => {
     const relay = relayWith('full');
     const messages = relay.receive('501', 'machine-1', now);
     assert.deepEqual(kinds(messages), ['question']);
-    assert.ok(messages[0].includes('shop'), messages[0]);
-    assert.ok(messages[0].includes(QUESTION.slice(0, 40)), messages[0]);
+    assert.ok(messages[0]!.includes('shop'), messages[0]);
+    assert.ok(messages[0]!.includes(QUESTION.slice(0, 40)), messages[0]);
     assert.deepEqual(relay.receive('501', 'machine-1', now + 15 * SEC), [], 'the next report brings nothing new');
     assert.deepEqual(relay.receive('501', 'machine-1', now + 30 * SEC), []);
   });
@@ -247,15 +248,15 @@ describe('pipeline: from the transcripts to the messages', () => {
   test('at the names level the message comes without the text of the question', () => {
     const messages = relayWith('names').receive('501', 'machine-1', now);
     assert.deepEqual(kinds(messages), ['question']);
-    assert.ok(messages[0].includes('shop'), messages[0]);
-    assert.ok(!messages[0].includes('PostgreSQL') && !messages[0].includes('баз'), messages[0]);
+    assert.ok(messages[0]!.includes('shop'), messages[0]);
+    assert.ok(!messages[0]!.includes('PostgreSQL') && !messages[0]!.includes('баз'), messages[0]);
   });
 
   test('at the none level the message names neither the project nor the question', () => {
     const messages = relayWith('none').receive('501', 'machine-1', now);
     assert.deepEqual(kinds(messages), ['question']);
-    assert.ok(!messages[0].includes('shop') && !messages[0].includes('PostgreSQL') && !messages[0].includes('Починить'), messages[0]);
-    assert.doesNotMatch(messages[0], /null|undefined/);
+    assert.ok(!messages[0]!.includes('shop') && !messages[0]!.includes('PostgreSQL') && !messages[0]!.includes('Починить'), messages[0]);
+    assert.doesNotMatch(messages[0]!,/null|undefined/);
   });
 
   test('the sessions that are finished, supervising or retrying give no message when first seen', () => {
@@ -277,8 +278,8 @@ describe('pipeline: from the transcripts to the messages', () => {
     const hub = new Hub(HUB_LIMITS);
     const notifier = inWords(createNotifier(notifierDeps));
     const sheet = { ...byId(FINISHED), title: 'Обновить зависимости' };
-    const running = { ...sheet, phase: 'thinking', ended: null, lastEventAt: base + SEC };
-    const done = { ...sheet, phase: 'done', ended: 'completed', lastEventAt: base + 45 * SEC };
+    const running = { ...sheet, phase: 'thinking', ended: null, lastEventAt: base + SEC } as Fact;
+    const done = { ...sheet, phase: 'done', ended: 'completed', lastEventAt: base + 45 * SEC } as Fact;
 
     // the report under the old machine id stays as it was, in the middle of the turn
     hub.accept('501', 'old-machine-id', [running], base + 2 * SEC);

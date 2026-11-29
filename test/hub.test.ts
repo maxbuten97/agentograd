@@ -7,18 +7,27 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Hub } from '../relay/hub.ts';
+import type { View } from '../relay/hub.ts';
+import type { Fact } from '../types/facts.ts';
 
 const LIMITS = { offlineMs: 45e3, keepMs: 12 * 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 };
 const T = 1800000000000;
 
-/** A stand-in for a fact sheet that remembers whose it is. */
-const agent = (owner: string, id: string) => ({ id, owner, role: 'main' });
+/** The stand-in of these tests: a fact sheet with the owner it was made for (the hub never reads it, the tests do) and, in the random run, a key. */
+type Stand = Fact & { owner: string; key: string };
 
-const ids = view => view.agents.map(item => item.id).sort();
+/** What the model of the random run keeps of one computer, and of one watcher. */
+type Stored = { agents: Stand[]; receivedAt: number };
+type Watcher = { userId: string; active: boolean; calls: number; last: View | null; unsubscribe: (() => void) | null };
+
+/** A stand-in for a fact sheet that remembers whose it is. */
+const agent = (owner: string, id: string) => ({ id, owner, role: 'main' } as Stand);
+
+const ids = (view: View) => view.agents.map(item => item.id).sort();
 
 /** Subscribes a recorder; `calls` holds every view it was given. */
 function recorder(hub: Hub, userId: string) {
-  const calls = [];
+  const calls: View[] = [];
   const unsubscribe = hub.watch(userId, view => calls.push(view));
   return { calls, unsubscribe };
 }
@@ -334,7 +343,7 @@ describe('Hub: reports and counts', () => {
     assert.deepEqual([...reports.keys()].sort(), ['anna', 'boris']);
     for (const [userId, view] of reports) {
       assert.deepEqual(view, hub.view(userId, T + 3));
-      for (const item of view.agents) assert.equal(item.owner, userId);
+      for (const item of view.agents as Stand[]) assert.equal(item.owner, userId);
     }
   });
 
@@ -394,13 +403,13 @@ describe('Hub: people are kept apart', () => {
     for (const userId of people) {
       const view = hub.view(userId, T + people.length);
       assert.deepEqual(view.agents, [agent(userId, 'session-1'), agent(userId, 'session-2')], `the town of ${JSON.stringify(userId)}`);
-      const { calls } = watchers.get(userId);
+      const { calls } = watchers.get(userId)!;
       assert.equal(calls.length, 3, `calls of the watcher of ${JSON.stringify(userId)}`);
-      for (const call of calls) for (const item of call.agents) assert.equal(item.owner, userId);
+      for (const call of calls) for (const item of call.agents as Stand[]) assert.equal(item.owner, userId);
     }
-    assert.equal({}.agents, undefined);
-    assert.equal({}.machines, undefined);
-    assert.equal({}.viewers, undefined);
+    assert.equal(({} as Record<string, unknown>).agents, undefined);
+    assert.equal(({} as Record<string, unknown>).machines, undefined);
+    assert.equal(({} as Record<string, unknown>).viewers, undefined);
   });
 
   /**
@@ -421,24 +430,24 @@ describe('Hub: people are kept apart', () => {
         mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
         return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
       };
-      const pick = list => list[Math.floor(random() * list.length)];
+      const pick = <Item>(list: Item[]) => list[Math.floor(random() * list.length)];
 
       const hub = new Hub(limits);
       let now = T;
 
       // the model: what every person's town must show, and what their watchers were last told
-      const stored = new Map(people.map(userId => [userId, new Map()]));
-      const announcedOnline = new Map(people.map(userId => [userId, false]));
-      const watchers = [];
-      const activeOf = userId => watchers.filter(watcher => watcher.userId === userId && watcher.active);
+      const stored = new Map<string, Map<string, Stored>>(people.map(userId => [userId, new Map()]));
+      const announcedOnline = new Map<string, boolean>(people.map(userId => [userId, false]));
+      const watchers: Watcher[] = [];
+      const activeOf = (userId: string | null) => watchers.filter(watcher => watcher.userId === userId && watcher.active);
 
-      const expectedView = userId => {
+      const expectedView = (userId: string) => {
         const reports = [...stored.get(userId)!.values()];
         const seenAt = reports.length ? Math.max(...reports.map(report => report.receivedAt)) : null;
         // a session that several machines report is shown once, from the report that arrived last
         const newestFirst = [...reports].sort((a, b) => b.receivedAt - a.receivedAt);
-        const taken = new Set();
-        const agents = [];
+        const taken = new Set<string>();
+        const agents: Stand[] = [];
         for (const report of newestFirst) {
           for (const item of report.agents) {
             if (taken.has(item.id)) continue;
@@ -451,15 +460,15 @@ describe('Hub: people are kept apart', () => {
           day: null, weather: null, place: null, collector: { online: seenAt !== null && now - seenAt <= limits.offlineMs, seenAt },
         };
       };
-      const sorted = view => ({ ...view, agents: [...view.agents].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)) });
+      const sorted = (view: View) => ({ ...view, agents: [...view.agents as Stand[]].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)) });
 
-      const subscribe = userId => {
-        const watcher = { userId, active: true, calls: 0, last: null, unsubscribe: null as (() => void) | null };
+      const subscribe = (userId: string) => {
+        const watcher: Watcher = { userId, active: true, calls: 0, last: null, unsubscribe: null as (() => void) | null };
         const hadPlace = activeOf(userId).length < limits.maxViewersPerUser;
         watchers.push(watcher);
         watcher.unsubscribe = hub.watch(userId, view => {
           assert.ok(watcher.active, `a watcher of ${userId} was called although it is not subscribed`);
-          for (const item of view.agents) assert.equal(item.owner, userId, `a watcher of ${userId} was shown an agent of ${item.owner}`);
+          for (const item of view.agents as Stand[]) assert.equal(item.owner, userId, `a watcher of ${userId} was shown an agent of ${item.owner}`);
           watcher.calls++;
           watcher.last = view;
         });
@@ -476,13 +485,13 @@ describe('Hub: people are kept apart', () => {
       const seen = { accept: 0, flip: 0, dropped: 0, forget: 0, refused: 0 };
       for (let step = 0; step < steps; step++) {
         now += 1 + Math.floor(random() * 40);
-        const callsBefore = new Map(watchers.map(watcher => [watcher, watcher.calls]));
-        const newCalls = watcher => watcher.calls - (callsBefore.get(watcher) || 0);
-        const toldOnce = userId => {
+        const callsBefore = new Map<Watcher, number>(watchers.map(watcher => [watcher, watcher.calls]));
+        const newCalls = (watcher: Watcher): number => watcher.calls - (callsBefore.get(watcher) || 0);
+        const toldOnce = (userId: string | null) => {
           for (const watcher of watchers) {
             const expected = watcher.active && watcher.userId === userId ? 1 : 0;
             assert.equal(newCalls(watcher), expected, `step ${step}: calls of a watcher of ${watcher.userId} after an event of ${userId}`);
-            if (expected) assert.deepEqual(sorted(watcher.last), sorted(expectedView(userId)), `step ${step}: what a watcher of ${userId} was shown`);
+            if (expected) assert.deepEqual(sorted(watcher.last!), sorted(expectedView(userId!)), `step ${step}: what a watcher of ${userId} was shown`);
           }
         };
 
@@ -492,7 +501,7 @@ describe('Hub: people are kept apart', () => {
           const machineId = pick(machines);
           const agents = Array.from({ length: Math.floor(random() * 4) }, (_, index) => ({
             id: `session-${index}`, owner: userId, role: 'main', key: `${userId}/${machineId}/${index}/${serial++}`,
-          }));
+          } as Stand));
           hub.accept(userId, machineId, agents, now);
           const reports = stored.get(userId)!;
           reports.set(machineId, { agents, receivedAt: now });
@@ -511,13 +520,13 @@ describe('Hub: people are kept apart', () => {
           const active = watchers.filter(watcher => watcher.active);
           if (active.length) {
             const leaving = pick(active);
-            leaving.unsubscribe();
+            leaving.unsubscribe!();
             leaving.active = false;
-            if (random() < 0.3) leaving.unsubscribe();
+            if (random() < 0.3) leaving.unsubscribe!();
           }
           toldOnce(null);
         } else if (dice < 0.9) {
-          const dropped = new Set();
+          const dropped = new Set<string>();
           for (const [owner, reports] of stored) {
             for (const [machineId, report] of reports) {
               if (now - report.receivedAt > limits.keepMs) {
@@ -538,7 +547,7 @@ describe('Hub: people are kept apart', () => {
               if (flipped) assert.equal(calls, 1, `step ${step}: a watcher of ${owner} is told once that the computer went quiet`);
               else if (!dropped.has(owner)) assert.equal(calls, 0, `step ${step}: nothing changed for ${owner}`);
               else assert.ok(calls <= 1, `step ${step}: at most one call per sweep`);
-              if (calls) assert.deepEqual(sorted(watcher.last), sorted(expectedView(owner)), `step ${step}: what a watcher of ${owner} was shown by the sweep`);
+              if (calls) assert.deepEqual(sorted(watcher.last!), sorted(expectedView(owner)), `step ${step}: what a watcher of ${owner} was shown by the sweep`);
             }
           }
           for (const watcher of watchers) if (!watcher.active) assert.equal(newCalls(watcher), 0);
@@ -558,7 +567,7 @@ describe('Hub: people are kept apart', () => {
         }
         const reported = new Map(hub.reports(now));
         for (const [owner, view] of reported) {
-          for (const item of view.agents) assert.equal(item.owner, owner, `step ${step}: reports() mixed people up`);
+          for (const item of view.agents as Stand[]) assert.equal(item.owner, owner, `step ${step}: reports() mixed people up`);
         }
         for (const owner of people) {
           if (stored.get(owner)!.size) assert.ok(reported.has(owner), `step ${step}: reports() misses ${owner}`);

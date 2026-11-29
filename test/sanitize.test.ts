@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 
 import { cleanFacts } from '../relay/sanitize.ts';
 import { wire } from '../testkit/wire.ts';
+import type { Activity, Fact, Question } from '../types/facts.ts';
 
 const T = 1800000000000;
 
@@ -18,7 +19,7 @@ const FACT_FIELDS = [
 ];
 const ACTIVITY_FIELDS = ['id', 'kind', 'tool', 'detail', 'detailType', 'at', 'failed'];
 const RETRY_FIELDS = ['attempt', 'max', 'at'];
-const TEXT_FIELDS = ['title', 'agentType', 'project', 'branch', 'model', 'entrypoint', 'error'];
+const TEXT_FIELDS = ['title', 'agentType', 'project', 'branch', 'model', 'entrypoint', 'error'] as const;
 
 const KINDS = ['code', 'research', 'terminal', 'web', 'delegate', 'plan', 'ask', 'integration', 'report', 'other', 'compact'];
 const PHASES = ['unknown', 'thinking', 'tool', 'done'];
@@ -35,9 +36,9 @@ const MAX_TEXT = 200;
 const PROTOTYPE_NAMES = ['constructor', '__proto__', 'toString', 'valueOf', 'hasOwnProperty', 'prototype'];
 
 /** A tool call as server/sessionState.ts reports it: `id` names the call, and is null only for a compaction. */
-const call = (overrides = {}) => ({ id: 'call-1', kind: 'code', tool: 'Edit', detail: 'app.js', detailType: 'file', at: T - 5000, failed: false, ...overrides });
+const call = (overrides: Record<string, unknown> = {}) => ({ id: 'call-1', kind: 'code', tool: 'Edit', detail: 'app.js', detailType: 'file', at: T - 5000, failed: false, ...overrides });
 
-const sheet = (overrides = {}) => ({
+const sheet = (overrides: Record<string, unknown> = {}) => ({
   id: 'session-1',
   role: 'main',
   parentId: null,
@@ -77,57 +78,57 @@ const sheet = (overrides = {}) => ({
 });
 
 /** An agent whose turn ran to its end, with the gist of its report (sent when the person asked for that). */
-const reported = (report: string | number | boolean | string[] | { text: string; } | null | undefined, overrides = {}) => sheet({
+const reported = (report: unknown, overrides: Record<string, unknown> = {}) => sheet({
   id: 'session-9', phase: 'done', ended: 'completed', endId: 'end-9', activity: null, pending: [], apiRetry: null, report, ...overrides,
 });
-const reportOf = (report: string | number | boolean | string[] | { text: string; } | null | undefined, overrides?: { phase: string; ended: null; endId: null; } | { ended: string; } | { ended: string; error: string; } | { ended: null; }) => clean([reported(report, overrides)])![0].report;
+const reportOf = (report: unknown, overrides?: Record<string, unknown>) => clean([reported(report, overrides)])![0].report;
 
 /** An agent whose turn a limit of the account broke off (server/limit.ts). */
-const limited = (limit, overrides = {}) => sheet({
+const limited = (limit: unknown, overrides: Record<string, unknown> = {}) => sheet({
   id: 'session-8', phase: 'done', ended: 'error', endId: 'end-8', error: 'rate_limit', activity: null, pending: [], apiRetry: null, limit, ...overrides,
 });
-const limitOf = (limit, overrides?: { phase: string; ended: null; endId: null; } | { phase: string; } | { ended: string; error: null; } | { ended: null; } | { error: string; }, shift = 0) => clean([limited(limit, overrides)], shift)![0].limit;
+const limitOf = (limit: unknown, overrides?: Record<string, unknown>, shift = 0) => clean([limited(limit, overrides)], shift)![0].limit;
 
-const helper = (overrides = {}) => sheet({
+const helper = (overrides: Record<string, unknown> = {}) => sheet({
   id: 'session-1/agent-7', role: 'sub', parentId: 'session-1', title: 'Look for usages', agentType: 'Explore', finished: true,
   phase: 'done', ended: 'completed', endId: 'end-of-helper', activity: null, pending: [], apiRetry: null, turnStartedAt: null, recent: [], ...overrides,
 });
 
-const clean = (sheets, shift = 0) => cleanFacts(wire(sheets), shift);
-const cleanOne = (overrides, shift = 0) => clean([sheet(overrides)], shift)![0];
+const clean = (sheets: unknown, shift = 0) => cleanFacts(wire(sheets), shift);
+const cleanOne = (overrides: Record<string, unknown>, shift = 0) => clean([sheet(overrides)], shift)![0];
 
-function everyString(value, visit) {
+function everyString(value: unknown, visit: (text: string) => void) {
   if (typeof value === 'string') visit(value);
   else if (value && typeof value === 'object') for (const item of Object.values(value)) everyString(item, visit);
 }
 
-function everyNumber(value, visit) {
+function everyNumber(value: unknown, visit: (moment: number) => void) {
   if (typeof value === 'number') visit(value);
   else if (value && typeof value === 'object') for (const item of Object.values(value)) everyNumber(item, visit);
 }
 
-const assertKeys = (object, names: string[], what: string) => {
+const assertKeys = (object: object, names: string[], what: string) => {
   assert.equal(Object.getPrototypeOf(object), Object.prototype, `${what} is a plain object`);
   assert.deepEqual(Reflect.ownKeys(object).map(String).sort(), [...names].sort(), `fields of ${what}`);
 };
 
-const textOrNull = value => value === null || (typeof value === 'string' && value.length > 0);
-const momentOrNull = value => value === null || Number.isFinite(value);
-const countOrNull = value => value === null || (Number.isInteger(value) && value >= 0);
+const textOrNull = (value: string | null) => value === null || (typeof value === 'string' && value.length > 0);
+const momentOrNull = (value: number | null) => value === null || Number.isFinite(value);
+const countOrNull = (value: number | null) => value === null || (Number.isInteger(value) && value >= 0);
 
-function assertActivityShape(activity, what: string) {
+function assertActivityShape(activity: Activity, what: string) {
   assertKeys(activity, ACTIVITY_FIELDS, what);
   assert.ok(textOrNull(activity.id), `${what}.id`);
   assert.ok(KINDS.includes(activity.kind), `${what}.kind`);
   assert.ok(textOrNull(activity.tool), `${what}.tool`);
   assert.ok(textOrNull(activity.detail), `${what}.detail`);
-  assert.ok(activity.detail === null ? activity.detailType === null : ['file', 'text'].includes(activity.detailType), `${what}.detailType`);
+  assert.ok(activity.detail === null ? activity.detailType === null : ['file', 'text'].includes(activity.detailType!), `${what}.detailType`);
   assert.ok(Number.isFinite(activity.at), `${what}.at`);
   assert.equal(typeof activity.failed, 'boolean', `${what}.failed`);
 }
 
 /** A question an agent holds for its person: all of it, in the documented shape and size. */
-function assertQuestionShape(question) {
+function assertQuestionShape(question: Question) {
   assertKeys(question, ['key', 'items'], 'a question');
   assert.match(question.key, /^[A-Za-z0-9_-]{4,40}$/);
   assert.ok(Array.isArray(question.items) && question.items.length >= 1 && question.items.length <= 4, 'one to four things asked');
@@ -147,7 +148,7 @@ function assertQuestionShape(question) {
 }
 
 /** The documented fact sheet and nothing else. */
-function assertSheetShape(cleaned) {
+function assertSheetShape(cleaned: Fact) {
   assertKeys(cleaned, FACT_FIELDS, 'a fact sheet');
   assert.ok(typeof cleaned.id === 'string' && cleaned.id.length > 0, 'id');
   assert.ok(['main', 'sub'].includes(cleaned.role), 'role');
@@ -244,8 +245,8 @@ describe('cleanFacts: the limit of the account a turn ran into', () => {
 
   test('the moment is on the clock of the service that set the limit: the clock of the sender does not move it', () => {
     for (const shift of [-3600e3, 0, 90e3, 365 * 24 * 3600e3]) {
-      const [cleaned] = clean([limited({ kind: 'hours', resetsAt: T + 5000 })], shift);
-      assert.equal(cleaned.limit.resetsAt, T + 5000, `with the clocks ${shift} ms apart`);
+      const [cleaned] = clean([limited({ kind: 'hours', resetsAt: T + 5000 })], shift)!;
+      assert.equal(cleaned.limit!.resetsAt, T + 5000, `with the clocks ${shift} ms apart`);
       assert.equal(cleaned.lastEventAt, T - 4000 + shift, 'the moments of the sender are moved');
     }
   });
@@ -255,7 +256,7 @@ describe('cleanFacts: the limit of the account a turn ran into', () => {
     const cleaned = cleanFacts([{ ...wire(limited(null)), limit: sent }], 0)![0].limit;
     assert.deepEqual(cleaned, { kind: 'week', resetsAt: T });
     assert.equal(Object.getPrototypeOf(cleaned), Object.prototype);
-    assert.equal(cleaned.extra, undefined);
+    assert.equal((cleaned as { extra?: unknown }).extra, undefined);
   });
 
   test('only a turn that broke off has run into a limit: on any other sheet it is dropped', () => {
@@ -399,7 +400,7 @@ describe('cleanFacts: junk', () => {
   });
 
   test('fields of the wrong type become null or false, never the junk itself', () => {
-    const junk = [5, 0, true, false, {}, [], ['text'], { toString: 'text' }, ''];
+    const junk: unknown[] = [5, 0, true, false, {}, [], ['text'], { toString: 'text' }, ''];
     for (const value of junk) {
       const overrides = Object.fromEntries(TEXT_FIELDS.map(name => [name, value]));
       const cleaned = clean([sheet({ ...overrides, activity: call({ tool: value, detail: value }) }), helper({ parentId: value })])!;
@@ -464,7 +465,7 @@ describe('cleanFacts: sizes', () => {
       assert.ok(long.startsWith(value) || value.length < 40, 'a clipped string is the beginning of the original');
     });
     assert.ok(strings > 20);
-    for (const name of ['id', ...TEXT_FIELDS]) assert.ok(cleaned[0][name].length > 0 && long.startsWith(cleaned[0][name]), name);
+    for (const name of ['id', ...TEXT_FIELDS] as const) assert.ok(cleaned[0][name]!.length > 0 && long.startsWith(cleaned[0][name]!), name);
     for (const item of [cleaned[0].activity, cleaned[0].pending[0], cleaned[0].recent[0]]) {
       assert.ok(long.startsWith(item!.tool!) && long.startsWith(item!.detail!));
     }
@@ -532,18 +533,18 @@ describe('cleanFacts: prototype keys', () => {
     assert.ok(!JSON.stringify(cleaned).includes('polluted'));
     assert.ok(!JSON.stringify(cleaned).includes('from the prototype'));
     for (const value of [cleaned[0], cleaned[0].activity, cleaned[0].pending[0], cleaned[0].apiRetry]) {
-      assert.equal(value!.polluted, undefined);
-      assert.equal(value!.isAdmin, undefined);
+      assert.equal((value as Record<string, unknown>).polluted, undefined);
+      assert.equal((value as Record<string, unknown>).isAdmin, undefined);
       assert.equal(value!.constructor, Object);
     }
   });
 
   test('nothing is written to Object.prototype or Array.prototype', () => {
     cleanFacts(hostile(), 0);
-    assert.equal({}.polluted, undefined);
-    assert.equal([].polluted, undefined);
-    assert.equal(Object.prototype.polluted, undefined);
-    assert.equal(Object.prototype.isAdmin, undefined);
+    assert.equal(({} as Record<string, unknown>).polluted, undefined);
+    assert.equal(([] as { polluted?: unknown }).polluted, undefined);
+    assert.equal((Object.prototype as Record<string, unknown>).polluted, undefined);
+    assert.equal((Object.prototype as Record<string, unknown>).isAdmin, undefined);
   });
 
   test('a sheet described only through __proto__ is not a sheet', () => {
@@ -573,18 +574,18 @@ describe('cleanFacts: clocks', () => {
     apiRetry: { attempt: 1, max: 10, at: T + 900 },
   });
 
-  const moments = cleaned => ({
+  const moments = (cleaned: Fact): Record<string, number | number[]> => ({
     lastEventAt: cleaned.lastEventAt,
-    turnStartedAt: cleaned.turnStartedAt,
-    activity: cleaned.activity.at,
+    turnStartedAt: cleaned.turnStartedAt!,
+    activity: cleaned.activity!.at,
     pending: cleaned.pending.map(item => item.at),
     recent: cleaned.recent.map(item => item.at),
-    apiRetry: cleaned.apiRetry.at,
+    apiRetry: cleaned.apiRetry!.at!,
   });
 
   test('every timestamp is moved by the shift', () => {
     for (const shift of [0, 1, -1, 5000, -5000, 3600e3, -86400e3, 123456789]) {
-      const [cleaned] = clean([stamped()], shift);
+      const [cleaned] = clean([stamped()], shift)!;
       assert.deepEqual(moments(cleaned), {
         lastEventAt: T + 100 + shift,
         turnStartedAt: T + 200 + shift,
@@ -602,7 +603,7 @@ describe('cleanFacts: clocks', () => {
   });
 
   test('a shift with a fraction moves the timestamps by that much, to the millisecond', () => {
-    const [cleaned] = clean([stamped()], 1234.4);
+    const [cleaned] = clean([stamped()], 1234.4)!;
     const expected = moments(clean([stamped()], 0)![0]);
     const got = moments(cleaned);
     for (const [name, value] of Object.entries(expected)) {
@@ -660,7 +661,7 @@ describe('cleanFacts: the result', () => {
       state = (Math.imul(state, 1103515245) + 12345) >>> 0;
       return state / 4294967296;
     };
-    const pick = list => list[Math.floor(random() * list.length)];
+    const pick = <Item>(list: Item[]) => list[Math.floor(random() * list.length)];
     let kept = 0;
     for (let round = 0; round < 3000; round++) {
       const base = wire(sheet());
