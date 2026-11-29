@@ -21,11 +21,12 @@ function signatureOf(fields: [string, string][], botToken: string) {
 }
 
 /**
- * @param initData the query string from Telegram.WebApp.initData
+ * @param initData the query string from Telegram.WebApp.initData, as whoever asks sent it: of no known
+ *        type until it is looked at here
  * @param options how old the sign-in may be
  * @returns the Telegram user, or null when the data is not genuine or too old
  */
-function readSignIn(initData: string, botToken: string, { maxAgeSec, now = Date.now() }: {maxAgeSec: number, now?: number}): {id: string, firstName: string|null}|null {
+function readSignIn(initData: unknown, botToken: string, { maxAgeSec, now = Date.now() }: {maxAgeSec: number, now?: number}): {id: string, firstName: string|null}|null {
   if (typeof initData !== 'string' || !initData || initData.length > 8192) return null;
   const fields = [...new URLSearchParams(initData)];
   const hash = new Map(fields).get('hash');

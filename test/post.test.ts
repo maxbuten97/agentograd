@@ -21,6 +21,19 @@ import { createBot, partsOf } from '../relay/bot.ts';
 import { createNotifier } from '../relay/notifier.ts';
 import { loadTown } from '../relay/town.ts';
 import { cleanFacts } from '../relay/sanitize.ts';
+import type { Letter } from '../relay/post.ts';
+import type { News } from '../relay/notifier.ts';
+import type { Fact } from '../types/facts.ts';
+
+// What the stand-in for the Bot API is handed and what it keeps, as far as these tests read it.
+type Markup = { inline_keyboard: Array<Array<{ text: string; callback_data: string }>>; force_reply?: boolean };
+type Params = { chat_id?: string; text?: string; reply_markup?: Markup; callback_query_id?: string; commands?: Array<{ command: string }> };
+/** a message Telegram took: the id it gave, and what the bot sent */
+type Taken = { id: number; text: string; chat_id?: string; reply_markup?: Markup };
+// What a person does, as Telegram brings it: a message, or a press of a button.
+type Chat = { id: number; type: string };
+type Message = { message_id: number; from?: { id: number }; chat: Chat; text?: string; reply_to_message?: { message_id: number }; photo?: object[] };
+type Update = { update_id: number; message?: Message; callback_query?: { id: string; from: { id: number }; data: string; message: { message_id: number; chat: Chat } } };
 
 const LIMITS = { offlineMs: 45e3, keepMs: 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 };
 const PACE = { gapMs: 1, retryMs: [2, 4], keepMs: 60e3, pollRetryMs: 2, pollRetryMaxMs: 8 };
@@ -28,7 +41,7 @@ const SHOP = '0a1b2c3d-1111-4222-8333-444455556666';
 const BLOG = 'ffffffff-1111-4222-8333-444455556666';
 
 const settle = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
-async function until(happened, what: string, ms = 5000) {
+async function until(happened: () => boolean, what: string, ms = 5000) {
   for (const deadline = Date.now() + ms; !happened();) {
     assert.ok(Date.now() < deadline, `it did not happen in ${ms} ms: ${what}`);
     await settle(5);
@@ -164,7 +177,7 @@ describe('what the bot remembers its messages to be about', () => {
     threads.note('1', 13, SHOP);
     assert.equal(threads.agentOf('1', 10), null, 'the oldest goes when there are too many');
     assert.equal(threads.agentOf('1', 11), BLOG);
-    for (const [messageId, agentId] of [[1.5, SHOP], ['12', SHOP], [null, SHOP], [14, ''], [14, null], [14, 5]]) threads.note('1', messageId, agentId);
+    for (const [messageId, agentId] of [[1.5, SHOP], ['12', SHOP], [null, SHOP], [14, ''], [14, null], [14, 5]]) threads.note('1', messageId as never, agentId as never);
     assert.equal(threads.agentOf('1', 14), null, 'what is no message, or no agent, is not remembered');
     threads.forget('1');
     assert.equal(threads.agentOf('1', 13), null);
@@ -192,7 +205,8 @@ describe('what the bot remembers its messages to be about', () => {
 });
 
 describe('where an agent is', () => {
-  const fact = (id: string, more = {}) => ({ id, role: 'main', project: 'shop', takesLetters: true, ...more });
+  // (less than a whole sheet: the five things these tests are about)
+  const fact = (id: string, more: Partial<Fact> = {}) => ({ id, role: 'main', project: 'shop', takesLetters: true, ...more } as Fact);
 
   test('the computer whose report shows it, whether that computer reports now, and whether it takes letters', () => {
     const hub = new Hub(LIMITS);
@@ -209,7 +223,7 @@ describe('where an agent is', () => {
     assert.equal(hub.takesLetters('1', now + LIMITS.offlineMs + 1), false, 'a computer that has fallen silent takes none');
     assert.equal(hub.takesLetters('3', now), false);
     for (const said of ['yes', 1, null, undefined, {}]) {
-      hub.accept('4', 'pc-1', [fact(SHOP)], now, { letters: said });
+      hub.accept('4', 'pc-1', [fact(SHOP)], now, { letters: said as never });
       assert.equal(hub.takesLetters('4', now), false, `only a plain yes is a yes: ${JSON.stringify(said)}`);
     }
   });
@@ -225,8 +239,9 @@ describe('where an agent is', () => {
 });
 
 describe('what a collector may say of letters', () => {
-  const sheet = more => ({ id: SHOP, role: 'main', phase: 'done', ended: 'completed', lastEventAt: 1e12, ...more });
-  const clean = more => cleanFacts([sheet(more)], 0)![0];
+  // (what a collector sends: whatever it likes, so the fixture is no sheet)
+  const sheet = (more: Record<string, unknown>) => ({ id: SHOP, role: 'main', phase: 'done', ended: 'completed', lastEventAt: 1e12, ...more });
+  const clean = (more: Record<string, unknown>) => cleanFacts([sheet(more)], 0)![0];
 
   test('that an agent takes letters is a plain yes or it is no; of a helper it is no', () => {
     assert.equal(clean({ takesLetters: true }).takesLetters, true);
@@ -260,12 +275,12 @@ describe('the news an agent makes', () => {
   let town: Awaited<ReturnType<typeof loadTown>>;
   before(async () => { town = await loadTown(); });
   const T0 = 1800000000000;
-  const sheet = more => ({
+  const sheet = (more?: Partial<Fact>) => ({
     id: SHOP, role: 'main', parentId: null, title: null, agentType: null, finished: false, project: 'shop', branch: 'main', model: 'claude-fable-5-2', entrypoint: 'cli',
     phase: 'thinking', ended: null, endId: null, error: null, limit: null, activity: null, pending: [], apiRetry: null, lastEventAt: T0, turnStartedAt: T0, recent: [],
     turn: { calls: 0, failed: 0, files: 0 }, report: null, takesLetters: false, letter: null, answer: null, ...more,
-  });
-  const done = (at: number, more?: { letter: string; answer: string; takesLetters: boolean; } | { letter: string; } | { turnStartedAt: number; takesLetters: boolean; }) => sheet({ phase: 'done', ended: 'completed', endId: `end-${at}`, lastEventAt: at, ...more });
+  } as Fact);
+  const done = (at: number, more?: Partial<Fact>) => sheet({ phase: 'done', ended: 'completed', endId: `end-${at}`, lastEventAt: at, ...more });
   const notifier = () => createNotifier({ ...town, minTurnMs: 30e3 });
 
   test('an answer to a letter is told whole, however short the turn was and whoever is watching: it was asked for', () => {
@@ -326,27 +341,27 @@ describe('the bot takes letters', () => {
    * A bot with a post and a memory of its messages; one person (777) has started it. `sent` are
    * the messages it sent, each with the id Telegram gave it.
    */
-  function office(t: test.TestContext, { withPost = true, admit = () => 'ok', outcomes = [] } = {}) {
+  function office(t: test.TestContext, { withPost = true, admit = () => 'ok', outcomes = [] }: { withPost?: boolean; admit?: (userId: string) => 'ok' | 'closed' | 'full'; outcomes?: Array<Error | null> } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-post-'));
     const store = new Store(dir);
     const hub = new Hub(LIMITS);
     const threads = new Threads(dir);
-    const calls = [];
+    const calls: Array<{ method: string; params: Params }> = [];
     /** the messages Telegram took, each with the id it gave */
-    const taken = [];
+    const taken: Taken[] = [];
     /** what the first sendMessage requests end with, in order: an Error, or null for a message that is taken */
     const pending = [...outcomes];
-    const api = async (method, params) => {
+    const api = async (method: string, params?: object) => {
       if (method === 'getUpdates') {
         await settle(2);
         return [];
       }
-      calls.push({ method, params });
+      calls.push({ method, params } as { method: string; params: Params });
       if (method === 'sendMessage') {
         const failure = pending.shift();
         if (failure) throw failure;
-        taken.push({ id: 101 + taken.length, ...params });
-        return { message_id: taken.at(-1).id };
+        taken.push({ id: 101 + taken.length, ...params } as Taken);
+        return { message_id: taken.at(-1)!.id };
       }
       return method === 'getMe' ? { username: 'test_bot' } : true;
     };
@@ -371,42 +386,43 @@ describe('the bot takes letters', () => {
     const sent = () => [...taken];
     const texts = () => sent().map(message => message.text);
     /** What a person does reaches the bot; resolves when the bot has sent, or given up, all it had to say. */
-    const handed = async update => {
+    const handed = async (update: Update) => {
       await bot.handle(update);
       await bot.idle();
     };
     return {
       bot, store, hub, post, threads, calls, sent, texts, handed,
       /** The person's computer reports its agents. */
-      report(agents: { id: string; role: string; project: string; branch: string; takesLetters: boolean; }[], { machine = 'pc-1', letters = true, at = Date.now(), userId = '777' } = {}) {
+      report(agents: Fact[], { machine = 'pc-1', letters = true, at = Date.now(), userId = '777' } = {}) {
         hub.accept(userId, machine, agents, at, { letters });
       },
-      say: (text: string, { replyTo, from = 777, chat = { id: from, type: 'private' } } = {}) => handed({
+      say: (text: string, { replyTo, from = 777, chat = { id: from, type: 'private' } }: { replyTo?: number; from?: number; chat?: Chat } = {}) => handed({
         update_id: 1, message: { message_id: 5000, from: { id: from }, chat, text, ...(replyTo ? { reply_to_message: { message_id: replyTo } } : {}) },
       }),
-      press: (data: string, { from = 777, chat = { id: from, type: 'private' } } = {}) => handed({ update_id: 1, callback_query: { id: 'q-1', from: { id: from }, data, message: { message_id: 1, chat } } }),
+      press: (data: string, { from = 777, chat = { id: from, type: 'private' } }: { from?: number; chat?: Chat } = {}) => handed({ update_id: 1, callback_query: { id: 'q-1', from: { id: from }, data, message: { message_id: 1, chat } } }),
       /** The letters that wait for a computer of the person. */
       letters: (machine = 'pc-1', userId = '777') => post.ask(userId, machine, {}),
       alerts: () => calls.filter(call => call.method === 'answerCallbackQuery').map(call => call.params),
     };
   }
-  const agent = (id = SHOP, more = {}) => ({ id, role: 'main', project: 'shop', branch: 'main', takesLetters: true, ...more });
+  // (less than a whole sheet: what the bot reads of an agent)
+  const agent = (id = SHOP, more: Partial<Fact> = {}) => ({ id, role: 'main', project: 'shop', branch: 'main', takesLetters: true, ...more } as Fact);
   const REPLY = { text: '✍ Ответить', callback_data: `re:${SHOP}` };
 
   test('an answer to a message about an agent is a letter to that agent: handed to its computer, and its outcome told', async t => {
     const { bot, report, say, sent, texts, letters } = office(t);
     report([agent()]);
-    bot.notify('777', { text: '✅ shop: ход закончен', agent: SHOP, reply: true });
+    bot.notify('777', { text: '✅ shop: ход закончен', agent: SHOP, reply: true } as News);
     await until(() => sent().length === 1, 'the notification');
-    assert.deepEqual(sent()[0].reply_markup.inline_keyboard[0], [REPLY], 'the button that answers the agent, above the one that opens the town');
-    assert.equal(sent()[0].reply_markup.inline_keyboard.length, 2);
+    assert.deepEqual(sent()[0].reply_markup!.inline_keyboard[0], [REPLY], 'the button that answers the agent, above the one that opens the town');
+    assert.equal(sent()[0].reply_markup!.inline_keyboard.length, 2);
 
     await say('  А что с тестами?\nИ с <b>вёрсткой</b>?  ', { replyTo: 101 });
     const [letter] = await letters();
     assert.deepEqual({ agent: letter.agent, text: letter.text }, { agent: SHOP, text: 'А что с тестами?\nИ с <b>вёрсткой</b>?' });
     assert.equal(sent().length, 1, 'nothing is said until the computer says what became of the letter');
 
-    bot.settled('777', { name: 'shop', agent: SHOP }, 'taken');
+    bot.settled('777', { name: 'shop', agent: SHOP } as Letter, 'taken');
     await until(() => sent().length === 2, 'the outcome');
     assert.equal(texts()[1], '✉️ shop: сообщение получено.');
     // (an answer to that message is another letter to the same agent)
@@ -416,8 +432,8 @@ describe('the bot takes letters', () => {
 
   test('what became of a letter is told in words, by the outcome', async t => {
     const { bot, sent, texts } = office(t);
-    const letter = { name: 'shop & <co>', agent: SHOP };
-    for (const outcome of ['taken', 'waiting', 'nobody', 'expired', 'lost']) bot.settled('777', letter, outcome);
+    const letter = { name: 'shop & <co>', agent: SHOP } as Letter;
+    for (const outcome of ['taken', 'waiting', 'nobody', 'expired', 'lost'] as const) bot.settled('777', letter, outcome);
     await until(() => sent().length === 5, 'five messages');
     assert.deepEqual(texts(), [
       '✉️ shop &amp; &lt;co&gt;: сообщение получено.',
@@ -434,7 +450,7 @@ describe('the bot takes letters', () => {
     await press(`re:${SHOP}`);
     assert.equal(sent().length, 1);
     assert.equal(sent()[0].text, 'Напишите сообщение для <b>shop &lt;b&gt;</b> ответом на это.');
-    assert.equal(sent()[0].reply_markup.force_reply, true);
+    assert.equal(sent()[0].reply_markup!.force_reply, true);
     assert.deepEqual(alerts(), [{ callback_query_id: 'q-1' }], 'the button stops waiting');
     await say('Запусти тесты', { replyTo: 101 });
     assert.deepEqual((await letters()).map(one => [one.agent, one.text]), [[SHOP, 'Запусти тесты']]);
@@ -450,12 +466,12 @@ describe('the bot takes letters', () => {
     const { bot, report, say, press, sent, texts, calls, letters } = office(t, { outcomes: [null, noAnswer(), noAnswer(), null, noAnswer(), null, noAnswer(), null] });
     const errors = t.mock.method(console, 'error', () => {});
     report([agent()], { letters: false });
-    bot.notify('777', { text: '✅ shop: ход закончен', agent: SHOP });
+    bot.notify('777', { text: '✅ shop: ход закончен', agent: SHOP } as News);
     await until(() => sent().length === 1, 'the notification');
 
     // the letters are not turned on: said at the third attempt, and not lost with the first
     await say('А что с тестами?', { replyTo: 101 });
-    assert.match(texts().at(-1), /^На том компьютере сообщения агентам не включены\. Они включаются на компьютере/);
+    assert.match(texts().at(-1)!, /^На том компьютере сообщения агентам не включены\. Они включаются на компьютере/);
     assert.equal(calls.filter(call => call.method === 'sendMessage').length, 4);
 
     // a press: the question it brings, and what there is to say of a session that is gone
@@ -479,18 +495,18 @@ describe('the bot takes letters', () => {
     await say('Сделай красиво');
     assert.deepEqual(await letters(), [], 'not even with one agent to choose from would it be sent by itself');
     assert.equal(sent()[0].text, 'Кому передать это сообщение?');
-    assert.deepEqual(sent()[0].reply_markup.inline_keyboard, [[{ text: 'shop', callback_data: `to:${SHOP}` }], [{ text: 'blog', callback_data: `to:${BLOG}` }]]);
+    assert.deepEqual(sent()[0].reply_markup!.inline_keyboard, [[{ text: 'shop', callback_data: `to:${SHOP}` }], [{ text: 'blog', callback_data: `to:${BLOG}` }]]);
 
     await press(`to:${BLOG}`);
     assert.deepEqual((await letters()).map(one => [one.agent, one.text]), [[BLOG, 'Сделай красиво']]);
     await press(`to:${SHOP}`);
     assert.deepEqual((await letters()).length, 1, 'a letter is sent once');
-    assert.equal(sent().at(-1).text, 'Этого сообщения я уже не помню: напишите его ещё раз.');
+    assert.equal(sent().at(-1)!.text, 'Этого сообщения я уже не помню: напишите его ещё раз.');
     assert.deepEqual(alerts().at(-1), { callback_query_id: 'q-1' });
 
     // an answer to a message the bot no longer remembers is asked about likewise
     await say('А это кому?', { replyTo: 9999 });
-    assert.equal(sent().at(-1).text, 'Не помню, о каком агенте было то сообщение. Кому передать ваше?');
+    assert.equal(sent().at(-1)!.text, 'Не помню, о каком агенте было то сообщение. Кому передать ваше?');
     await press(`to:${SHOP}`);
     assert.deepEqual((await letters()).map(one => one.text), ['Сделай красиво', 'А это кому?']);
   });
@@ -500,7 +516,7 @@ describe('the bot takes letters', () => {
     report([agent()]);
     await say('Привет');
     assert.deepEqual(await letters(), []);
-    assert.deepEqual(sent()[0].reply_markup.inline_keyboard, [[{ text: 'shop', callback_data: `to:${SHOP}` }]]);
+    assert.deepEqual(sent()[0].reply_markup!.inline_keyboard, [[{ text: 'shop', callback_data: `to:${SHOP}` }]]);
   });
 
   test('sessions of one project are told apart by their branch, or else by the beginning of their id', async t => {
@@ -508,7 +524,7 @@ describe('the bot takes letters', () => {
     report([agent(SHOP, { branch: 'feature/login' }), agent(BLOG, { branch: null }), agent('cccccccc-1', { project: 'solo' }), agent('helper', { role: 'sub' }), agent('deaf', { takesLetters: false })]);
     await say('/agents');
     assert.equal(sent()[0].text, 'Кому написать?');
-    assert.deepEqual(sent()[0].reply_markup.inline_keyboard.map(([button]) => [button.text, button.callback_data]), [
+    assert.deepEqual(sent()[0].reply_markup!.inline_keyboard.map(([button]) => [button.text, button.callback_data]), [
       ['shop · feature/login', `re:${SHOP}`], ['shop · ffff', `re:${BLOG}`], ['solo', 're:cccccccc-1'],
     ], 'helpers and sessions that take no letters are not offered');
   });
@@ -521,21 +537,21 @@ describe('the bot takes letters', () => {
 
     // whom to write to: the buttons say which session is which
     await say('/agents');
-    assert.deepEqual(sent()[0].reply_markup.inline_keyboard.map(([button]) => [button.text, button.callback_data]), [
+    assert.deepEqual(sent()[0].reply_markup!.inline_keyboard.map(([button]) => [button.text, button.callback_data]), [
       ['shop · Корзина V3', `re:${SHOP}`], ['shop · Проверка оплаты for_backend', `re:${BLOG}`],
     ]);
     // the question a button brings, the line of /status, and what became of the letter: the same name
     await press(`re:${BLOG}`);
     assert.equal(texts().at(-1), 'Напишите сообщение для <b>shop · Проверка оплаты for_backend</b> ответом на это.');
-    await say('Что дальше?', { replyTo: sent().at(-1).id });
+    await say('Что дальше?', { replyTo: sent().at(-1)!.id });
     const [letter] = await letters();
     assert.equal(letter.agent, BLOG);
-    bot.settled('777', { name: 'shop · Проверка оплаты for_backend', agent: BLOG }, 'taken');
-    await until(() => texts().at(-1).startsWith('✉️'), 'the outcome');
+    bot.settled('777', { name: 'shop · Проверка оплаты for_backend', agent: BLOG } as Letter, 'taken');
+    await until(() => texts().at(-1)!.startsWith('✉️'), 'the outcome');
     assert.equal(texts().at(-1), '✉️ shop · Проверка оплаты for_backend: сообщение получено.');
     await say('/status');
-    assert.match(texts().at(-1), /• <b>shop · Корзина V3<\/b> — /);
-    assert.match(texts().at(-1), /• <b>shop · Проверка оплаты for_backend<\/b> — /);
+    assert.match(texts().at(-1)!, /• <b>shop · Корзина V3<\/b> — /);
+    assert.match(texts().at(-1)!, /• <b>shop · Проверка оплаты for_backend<\/b> — /);
 
     // one of the two is closed and gone from the town: the other is the project again
     report([agent(SHOP, catalog)]);
@@ -548,9 +564,9 @@ describe('the bot takes letters', () => {
     const now = Date.now();
     const about = async (id: string, text = 'Письмо') => {
       const before = sent().length;
-      bot.notify('777', { text: `новость о ${id}`, agent: id });
+      bot.notify('777', { text: `новость о ${id}`, agent: id } as News);
       await until(() => sent().length === before + 1, 'the notification');
-      await say(text, { replyTo: sent().at(-1).id });
+      await say(text, { replyTo: sent().at(-1)!.id });
       return texts().at(-1);
     };
     // (each in a project of its own: how sessions of one project are told apart is another test's matter)
@@ -561,7 +577,7 @@ describe('the bot takes letters', () => {
 
     assert.equal(await about('gone-long-ago'), 'Этой сессии уже нет в городке: сообщение не передано.');
     assert.equal(await about('silent-1'), 'Компьютер, на котором работает quiet, не на связи: сообщение не передано.');
-    assert.match(await about(BLOG), /^На том компьютере сообщения агентам не включены\. Они включаются на компьютере, в настройках городка/);
+    assert.match((await about(BLOG))!,/^На том компьютере сообщения агентам не включены\. Они включаются на компьютере, в настройках городка/);
     assert.equal(await about('closed-1'), 'done сейчас не принимает сообщения: его сессия закрыта или ещё не закончила ни одного хода с тех пор, как сообщения включили. Напишите ей на компьютере или откройте её заново.');
     assert.equal(await about(SHOP, 'я'.repeat(3501)), 'Слишком длинно: агенту можно передать до 3500 знаков за раз.');
     assert.deepEqual(await letters('pc-on'), [], 'none of them went anywhere');
@@ -581,7 +597,7 @@ describe('the bot takes letters', () => {
     assert.equal(texts().at(-1), 'Компьютер сейчас не на связи: написать агентам нельзя.');
     report([agent()], { letters: false });
     await say('/agents');
-    assert.match(texts().at(-1), /^Сообщения агентам не включены\. Они включаются на компьютере, в настройках городка: шестерёнка → Telegram → «Сообщения агентам»\.$/);
+    assert.match(texts().at(-1)!, /^Сообщения агентам не включены\. Они включаются на компьютере, в настройках городка: шестерёнка → Telegram → «Сообщения агентам»\.$/);
     report([agent(SHOP, { takesLetters: false })]);
     await say('Привет');
     assert.equal(texts().at(-1), 'Сейчас написать некому: нет открытых сессий, которые принимают сообщения. Сессия, открытая до того, как сообщения были включены, начинает принимать их, когда закончит очередной ход.');
@@ -592,7 +608,7 @@ describe('the bot takes letters', () => {
     store.ensure('888', Date.now());
     store.update('888', { started: true });
     report([agent()]);
-    bot.notify('777', { text: 'о shop', agent: SHOP, reply: true });
+    bot.notify('777', { text: 'о shop', agent: SHOP, reply: true } as News);
     await until(() => sent().length === 1, 'the notification');
     // somebody else answers a message with the same number, and presses a button that names the session
     await say('Чужое письмо', { replyTo: 101, from: 888 });
@@ -600,17 +616,17 @@ describe('the bot takes letters', () => {
     await press(`to:${SHOP}`, { from: 888 });
     assert.deepEqual(await letters(), []);
     assert.deepEqual(await letters('pc-1', '888'), []);
-    assert.equal(sent().filter(message => message.chat_id === '888').at(0).text, 'Компьютер ещё не подключён. Команда для подключения: /code');
+    assert.equal(sent().filter(message => message.chat_id === '888').at(0)!.text,'Компьютер ещё не подключён. Команда для подключения: /code');
   });
 
   test('only words are letters, only private chats are listened to, and a closed bot takes none', async t => {
     const { bot, report, say, press, sent, letters, handed } = office(t);
     report([agent()]);
-    bot.notify('777', { text: 'о shop', agent: SHOP, reply: true });
+    bot.notify('777', { text: 'о shop', agent: SHOP, reply: true } as News);
     await until(() => sent().length === 1, 'the notification');
-    const photo = more => handed({ update_id: 1, message: { message_id: 6000, from: { id: 777 }, chat: { id: 777, type: 'private' }, photo: [{}], ...more } });
+    const photo = (more: Partial<Message>) => handed({ update_id: 1, message: { message_id: 6000, from: { id: 777 }, chat: { id: 777, type: 'private' }, photo: [{}], ...more } });
     await photo({ reply_to_message: { message_id: 101 } });
-    assert.equal(sent().at(-1).text, 'Агентам можно писать только текстом.');
+    assert.equal(sent().at(-1)!.text, 'Агентам можно писать только текстом.');
     await photo({});
     await photo({ reply_to_message: { message_id: 4040 } });
     assert.equal(sent().length, 2, 'a picture that answers nothing about an agent is not the bot\'s to answer');
@@ -633,12 +649,12 @@ describe('the bot takes letters', () => {
     store.update('777', { notify: false });
     bot.notify('777', { text: '✅ shop: ход закончен', agent: SHOP, reply: true, direct: false });
     bot.notify('777', { text: '💬 shop:\nВот ответ.', agent: SHOP, reply: true, direct: true });
-    bot.settled('777', { name: 'shop', agent: SHOP }, 'taken');
+    bot.settled('777', { name: 'shop', agent: SHOP } as Letter, 'taken');
     await until(() => sent().length === 2, 'the two that are answers');
     await settle(40);
     assert.deepEqual(texts(), ['💬 shop:\nВот ответ.', '✉️ shop: сообщение получено.']);
     // and answers are not counted as notifications: an hour of talk does not use the notifications up
-    for (let index = 0; index < 40; index++) bot.notify('777', { text: `ответ ${index}`, agent: SHOP, direct: true });
+    for (let index = 0; index < 40; index++) bot.notify('777', { text: `ответ ${index}`, agent: SHOP, direct: true } as News);
     await until(() => sent().length === 42, 'forty answers more');
   });
 
@@ -650,7 +666,7 @@ describe('the bot takes letters', () => {
     await until(() => sent().length === 3, 'three parts');
     assert.ok(sent().every(message => message.text.length <= 3800));
     assert.deepEqual(sent().map(message => Boolean(message.reply_markup)), [false, false, true]);
-    assert.deepEqual(sent()[2].reply_markup.inline_keyboard[0], [REPLY]);
+    assert.deepEqual(sent()[2].reply_markup!.inline_keyboard[0], [REPLY]);
     await say('На первую часть', { replyTo: 101 });
     await say('На последнюю', { replyTo: 103 });
     assert.deepEqual((await letters()).map(one => one.text), ['На первую часть', 'На последнюю']);
@@ -658,11 +674,11 @@ describe('the bot takes letters', () => {
 
   test('news of an agent that takes no letters has no button to answer it; one too long-named to fit a button has none either', async t => {
     const { bot, sent } = office(t);
-    bot.notify('777', { text: 'без кнопки', agent: SHOP, reply: false });
-    bot.notify('777', { text: 'длинное имя', agent: 'x'.repeat(80), reply: true });
-    bot.notify('777', { text: 'весь город', agent: null, reply: false });
+    bot.notify('777', { text: 'без кнопки', agent: SHOP, reply: false } as News);
+    bot.notify('777', { text: 'длинное имя', agent: 'x'.repeat(80), reply: true } as News);
+    bot.notify('777', { text: 'весь город', agent: null, reply: false } as News);
     await until(() => sent().length === 3, 'three messages');
-    for (const message of sent()) assert.deepEqual(message.reply_markup.inline_keyboard.map(([button]) => button.text), ['🏙 Открыть городок'], message.text);
+    for (const message of sent()) assert.deepEqual(message.reply_markup!.inline_keyboard.map(([button]) => button.text), ['🏙 Открыть городок'], message.text);
   });
 
   test('a bot that was given no post takes no letters: it answers as it always did', async t => {
@@ -673,9 +689,9 @@ describe('the bot takes letters', () => {
     assert.doesNotMatch(texts()[0], /agents|Ответить/);
     await say('/agents');
     assert.equal(texts()[1], texts()[0]);
-    bot.notify('777', { text: 'новость', agent: SHOP, reply: true });
+    bot.notify('777', { text: 'новость', agent: SHOP, reply: true } as News);
     await until(() => sent().length === 3, 'the notification');
-    assert.deepEqual(sent()[2].reply_markup.inline_keyboard.map(([button]) => button.text), ['🏙 Открыть городок']);
+    assert.deepEqual(sent()[2].reply_markup!.inline_keyboard.map(([button]) => button.text), ['🏙 Открыть городок']);
     await press(`re:${SHOP}`);
     assert.equal(sent().length, 3);
   });
@@ -686,7 +702,7 @@ describe('the bot takes letters', () => {
     assert.match(texts()[0], /\/agents — написать агенту/);
     assert.match(texts()[0], /ответьте на моё сообщение о нём или нажмите под ним «Ответить»/);
     await bot.start();
-    const commands = calls.find(call => call.method === 'setMyCommands').params.commands.map(one => one.command);
+    const commands = calls.find(call => call.method === 'setMyCommands')!.params.commands!.map(one => one.command);
     assert.ok(commands.includes('agents'));
   });
 });

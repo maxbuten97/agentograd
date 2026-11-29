@@ -72,7 +72,7 @@ describe('relay/local.ts: the word of the moment', () => {
   });
 
   test('what Telegram says of a person is kept as a short text, or not at all', () => {
-    const named = more => {
+    const named = (more: { first_name?: unknown; username?: unknown }) => {
       const local = createLocal({ botToken: TOKEN });
       local.claim(local.word, from(9, more));
       return local.take();
@@ -117,7 +117,7 @@ describe('a relay on the computer of its person (end to end; Telegram is played 
       await pause(50);
     }
   }
-  const report = code => fetch(`${relay.base}/api/collector/push`, {
+  const report = (code: string) => fetch(`${relay.base}/api/collector/push`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${code}` },
     body: JSON.stringify({ machine: 'pc-of-the-test', sentAt: Date.now(), agents: [], day: null }),

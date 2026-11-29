@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 
 import { letterOf, QUOTE_HEAD, SWITCH } from '../server/letterText.ts';
 import { granted } from '../server/lettersRule.ts';
@@ -34,7 +35,7 @@ const SESSION = '0a1b2c3d-1111-4222-8333-444455556666';
  * Ends a hook the way Claude Code ends one: the shell and the program it started. (On Windows the
  * program is a process of its own under the shell, and outlives a shell that is ended alone.)
  */
-const endHook = child => {
+const endHook = (child: ChildProcess) => {
   if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
   else child.kill();
 };
@@ -43,7 +44,7 @@ let sandbox: string;
 before(() => { sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-chain-')); });
 after(() => removeFolder(sandbox));
 
-const until = async (what, ms = 20000) => {
+const until = async <T>(what: () => T | Promise<T>, ms = 20000) => {
   for (const deadline = Date.now() + ms; Date.now() < deadline;) {
     const found = await what();
     if (found) return found;
@@ -77,9 +78,9 @@ describe('a question of an agent, to Telegram and back', () => {
     const claudeSettings = path.join(home, '.claude', 'settings.json');
     const transcript = path.join(home, '.claude', 'projects', 'C--work-shop', `${SESSION}.jsonl`);
     fs.mkdirSync(path.dirname(transcript), { recursive: true });
-    const writes = entry => fs.appendFileSync(transcript, `${JSON.stringify({ timestamp: new Date().toISOString(), cwd: 'C:\\work\\shop', ...entry })}\n`);
+    const writes = (entry: object) => fs.appendFileSync(transcript, `${JSON.stringify({ timestamp: new Date().toISOString(), cwd: 'C:\\work\\shop', ...entry })}\n`);
     /** The agent asks its person: a call of the tool, which Claude Code is about to show in the window. */
-    const asks = (id: string, toolInput) => writes({ type: 'assistant', uuid: `call-${id}`, message: { id: `m-${id}`, role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name: ASK_TOOL, input: toolInput }] } });
+    const asks = (id: string, toolInput: object) => writes({ type: 'assistant', uuid: `call-${id}`, message: { id: `m-${id}`, role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name: ASK_TOOL, input: toolInput }] } });
 
     const relay = await botRelay(sandbox);
     t.after(() => relay.end());
@@ -98,16 +99,16 @@ describe('a question of an agent, to Telegram and back', () => {
     assert.ok(!('asyncRewake' in hook) && hook.command.includes(` ${ASK}`), JSON.stringify(hook));
 
     /** Claude Code starts the hook, as it does when the window is about to show the question. */
-    function startHook(toolInput) {
-      const [shell, args] = hook.shell === 'powershell'
+    function startHook(toolInput: object) {
+      const [shell, args]: [string, string[]] = hook.shell === 'powershell'
         ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', hook.command]]
-        : [hook.shell === 'bash' ? gitBash() : '/bin/sh', ['-c', hook.command]];
+        : [hook.shell === 'bash' ? gitBash()! : '/bin/sh', ['-c', hook.command]];
       const child = spawn(shell, args, { env: { ...env, CLAUDE_PID: String(process.pid), CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' }, cwd: os.tmpdir(), windowsHide: true });
       let stdout = '';
       child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
       child.stdin.end(JSON.stringify({ session_id: SESSION, transcript_path: transcript, cwd: 'C:\\work\\shop', permission_mode: 'auto', hook_event_name: ASK_EVENT, tool_name: ASK_TOOL, tool_input: toolInput }));
       t.after(() => endHook(child));
-      return { child, ended: new Promise(resolve => child.on('close', code => resolve({ code, stdout }))) };
+      return { child, ended: new Promise<{ code: number | null; stdout: string }>(resolve => child.on('close', code => resolve({ code, stdout }))) };
     }
 
     // ---- a session works, and its agent asks ------------------------------------------------------
@@ -120,10 +121,10 @@ describe('a question of an agent, to Telegram and back', () => {
     const question = await until(() => relay.sent().find(message => message.text.startsWith('❓ <b>shop</b> спрашивает: <b>Цвет</b>')));
     assert.ok(question, relay.messages().join('\n---\n'));
     assert.equal(question.text, '❓ <b>shop</b> спрашивает: <b>Цвет</b>\nКакой цвет выбрать?\n\n• <b>Красный</b> — Тёплый.\n• <b>Синий</b> — Спокойный.');
-    assert.deepEqual(question.markup.inline_keyboard.map(([button]) => button.text), ['Красный', 'Синий', '✍ Свой ответ']);
+    assert.deepEqual(question.markup!.inline_keyboard.map(([button]) => button.text), ['Красный', 'Синий', '✍ Свой ответ']);
 
     // ---- the person presses a variant in Telegram: the hook tells Claude Code, which goes on with it ----
-    relay.press(question.markup.inline_keyboard[1][0].callback_data);
+    relay.press(question.markup!.inline_keyboard[1][0].callback_data);
     const answered = await Promise.race([asker.ended, pause(20e3).then(() => null)]);
     assert.ok(answered, `the hook did not end with the answer. The bot said:\n${relay.messages().slice(1).join('\n---\n')}\nThe collector printed:\n${collector.printed()}`);
     assert.equal(answered.code, 0);
@@ -144,7 +145,7 @@ describe('a question of an agent, to Telegram and back', () => {
     assert.ok(next, relay.messages().join('\n---\n'));
     endHook(second.child);
     await second.ended;
-    relay.press(next.markup.inline_keyboard[0][0].callback_data);
+    relay.press(next.markup!.inline_keyboard[0][0].callback_data);
     // Too late either way, and the person is told so. In which words depends on what the relay knows
     // by the time of the press: that the question is held no more (its computer has reported so: the
     // bot has closed it), or not yet (then the answer goes to the computer, and comes back not needed).
@@ -177,7 +178,7 @@ describe('a letter from Telegram to a session, and the answer back', () => {
     fs.writeFileSync(claudeSettings, `${JSON.stringify({ model: 'fable', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'their-own-hook' }] }] } }, null, 2)}\n`);
 
     /** Claude Code writes a line of the session's transcript, now. */
-    const writes = entry => fs.appendFileSync(transcript, `${JSON.stringify({ timestamp: new Date().toISOString(), cwd: 'C:\\work\\shop', ...entry })}\n`);
+    const writes = (entry: object) => fs.appendFileSync(transcript, `${JSON.stringify({ timestamp: new Date().toISOString(), cwd: 'C:\\work\\shop', ...entry })}\n`);
     const says = (id: string, text: string) => writes({ type: 'assistant', uuid: `end-${id}`, message: { id, role: 'assistant', model: 'claude-fable-5-2', stop_reason: 'end_turn', content: [{ type: 'text', text }] } });
     const asks = () => writes({ type: 'api-request', querySource: 'sdk', params: { model: 'claude-fable-5-2' } });
 
@@ -201,17 +202,17 @@ describe('a letter from Telegram to a session, and the answer back', () => {
      * Claude Code starts the hook: by the shell the hook names, with the command as it stands in
      * the settings, and what it tells hooks on the input.
      */
-    function startHook(event: string): {ended: Promise<{code: number, stderr: string}>, child: object} {
-      const [shell, args] = hook.shell === 'powershell'
+    function startHook(event: string): {ended: Promise<{code: number|null, stderr: string}>, child: object} {
+      const [shell, args]: [string, string[]] = hook.shell === 'powershell'
         ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', hook.command]]
-        : [hook.shell === 'bash' ? gitBash() : '/bin/sh', ['-c', hook.command]];
+        : [hook.shell === 'bash' ? gitBash()! : '/bin/sh', ['-c', hook.command]];
       // (what Claude Code tells its hooks of itself: its process, and that a person runs it, here in VS Code)
       const child = spawn(shell, args, { env: { ...env, CLAUDE_PID: String(process.pid), CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' }, cwd: os.tmpdir(), windowsHide: true });
       let stderr = '';
       child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
       child.stdin.end(JSON.stringify({ session_id: SESSION, transcript_path: transcript, cwd: 'C:\\work\\shop', hook_event_name: event, ...(event === 'Stop' ? { stop_hook_active: false } : { source: 'startup' }) }));
       t.after(() => endHook(child));
-      return { child, ended: new Promise(resolve => child.on('close', code => resolve({ code, stderr }))) };
+      return { child, ended: new Promise<{ code: number | null; stderr: string }>(resolve => child.on('close', code => resolve({ code, stderr }))) };
     }
 
     // ---- a session is opened, works for a while, and ends its turn ------------------------------
@@ -233,7 +234,7 @@ describe('a letter from Telegram to a session, and the answer back', () => {
 
     const report = await until(() => relay.sent().find(message => /^✅ shop: ход закончен/.test(message.text)));
     assert.ok(report, relay.messages().join('\n---\n'));
-    assert.deepEqual(report.markup.inline_keyboard[0], [{ text: '✍ Ответить', callback_data: `re:${SESSION}` }], 'the session takes letters: a waiter waits in it');
+    assert.deepEqual(report.markup!.inline_keyboard[0], [{ text: '✍ Ответить', callback_data: `re:${SESSION}` }], 'the session takes letters: a waiter waits in it');
     // the waiter of the start of the session has left quietly: the one of the end of the turn waits now
     assert.deepEqual(await earlier.ended, { code: 0, stderr: '' });
 
@@ -262,7 +263,7 @@ describe('a letter from Telegram to a session, and the answer back', () => {
     const answer = await until(() => relay.sent().find(message => message.text.startsWith('💬 shop:')));
     assert.ok(answer, relay.messages().join('\n---\n'));
     assert.equal(answer.text, '💬 shop:\nВсе 12 тестов зелёные.\n\n```\nnpm test\n12 passing\n```', 'whole, though the turn took a second and a half; and without the quote of the letter: the person has their own words in Telegram already');
-    assert.deepEqual(answer.markup.inline_keyboard[0], [{ text: '✍ Ответить', callback_data: `re:${SESSION}` }]);
+    assert.deepEqual(answer.markup!.inline_keyboard[0], [{ text: '✍ Ответить', callback_data: `re:${SESSION}` }]);
 
     // ---- the talk goes on: by the button under the answer this time -------------------------------
     relay.press(`re:${SESSION}`);

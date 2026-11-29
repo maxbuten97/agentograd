@@ -26,7 +26,7 @@ const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz';
 const readBase36 = (text: string) => [...text].reduce((value, digit) => value * 36n + BigInt(DIGITS.indexOf(digit)), 0n);
 
 const split = (code: string) => code.split('.');
-const join = (...parts) => parts.join('.');
+const join = (...parts: string[]) => parts.join('.');
 const replaceAt = (text: string, index: number, char: string) => text.slice(0, index) + char + text.slice(index + 1);
 const another = (char: string) => (char === 'A' ? 'B' : 'A');
 
@@ -184,7 +184,7 @@ describe('codes: input that is not a code', () => {
   });
 
   test('anything but a string gives null', () => {
-    const values = [
+    const values: unknown[] = [
       undefined, null, 0, 1, NaN, true, false, 10n, Symbol('code'), {}, [], [good], split(good), { toString: () => good },
       { split: () => split(good), length: good.length }, Buffer.from(good), () => good, new Map(),
     ];

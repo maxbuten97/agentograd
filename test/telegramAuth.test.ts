@@ -20,28 +20,31 @@ const DAY_SEC = 24 * 3600;
 /** The clock of most tests: one minute after the sign-in was issued, one day allowed. */
 const FRESH = { maxAgeSec: DAY_SEC, now: (ISSUED_SEC + 60) * 1000 };
 
-const hmac = (key: NonSharedBuffer | string, text) => crypto.createHmac('sha256', key).update(text).digest();
+/** The fields of initData, by their names. */
+type Fields = Record<string, string>;
 
-const dataCheckString = fields => Object.keys(fields)
+const hmac = (key: NonSharedBuffer | string, text: string) => crypto.createHmac('sha256', key).update(text).digest();
+
+const dataCheckString = (fields: Fields) => Object.keys(fields)
   .filter(name => name !== 'hash')
   .sort()
   .map(name => `${name}=${fields[name]}`)
   .join('\n');
 
 /** Telegram's rule, written independently of the module under test. */
-const telegramHash = (fields, botToken: string) => hmac(hmac('WebAppData', botToken), dataCheckString(fields)).toString('hex');
+const telegramHash = (fields: Fields, botToken: string) => hmac(hmac('WebAppData', botToken), dataCheckString(fields)).toString('hex');
 
 /** A query string as Telegram writes it: names and values percent-encoded, in the given order. */
-const toQuery = pairs => pairs.map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join('&');
+const toQuery = (pairs: string[][]) => pairs.map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join('&');
 
 /** Genuine initData for `fields`. */
-const sign = (fields: { auth_date: string; query_id: string; user: string; } | { query_id: string; user: string; } | { auth_date: string; query_id: string; }, botToken = TOKEN) => toQuery([...Object.entries(fields), ['hash', telegramHash(fields, botToken)]]);
+const sign = (fields: Fields, botToken = TOKEN) => toQuery([...Object.entries(fields), ['hash', telegramHash(fields, botToken)]]);
 
 const userJson = (overrides = {}) => JSON.stringify({
   id: 279058397, first_name: 'Vera', last_name: 'Smith', username: 'vera_s', language_code: 'en', allows_write_to_pm: true, ...overrides,
 });
 
-const genuine = (overrides = {}) => ({ auth_date: String(ISSUED_SEC), query_id: 'AAHdF6IQAAAAAN0XohDhrOrc', user: userJson(), ...overrides });
+const genuine = (overrides: Fields = {}): Fields => ({ auth_date: String(ISSUED_SEC), query_id: 'AAHdF6IQAAAAAN0XohDhrOrc', user: userJson(), ...overrides });
 
 const VERA = { id: '279058397', firstName: 'Vera' };
 
@@ -132,14 +135,14 @@ describe('readSignIn: genuine data', () => {
 describe('readSignIn: data that is not genuine', () => {
   const fields = genuine();
   const hash = telegramHash(fields, TOKEN);
-  const withHash = (changed, givenHash = hash) => toQuery([...Object.entries(changed), ['hash', givenHash]]);
+  const withHash = (changed: Fields, givenHash = hash) => toQuery([...Object.entries(changed), ['hash', givenHash]]);
 
   test('the untouched data is accepted (so the refusals below mean something)', () => {
     assert.deepEqual(readSignIn(withHash(fields), TOKEN, FRESH), VERA);
   });
 
   test('any changed field', () => {
-    const changes = [
+    const changes: Array<(value: string) => string> = [
       value => `${value}x`,
       value => `x${value}`,
       value => value.slice(0, -1),
@@ -319,7 +322,7 @@ describe('readSignIn: the user', () => {
 describe('readSignIn: input that is not sign-in data', () => {
   test('anything but a string gives null', () => {
     const data = sign(genuine());
-    const inputs = [
+    const inputs: unknown[] = [
       undefined, null, 0, 42, NaN, true, false, 10n, Symbol('initData'), {}, [], [data], { toString: () => data },
       Buffer.from(data), new URLSearchParams(data), () => data, new Map([['hash', 'x']]),
     ];
@@ -344,7 +347,7 @@ describe('writeSignIn', () => {
   /** A deliberately plain parser, so that this check does not lean on URLSearchParams either. */
   function parseQuery(query: string) {
     const decode = (text: string) => decodeURIComponent(text.replace(/\+/g, ' '));
-    const fields = {};
+    const fields = {} as { hash: string; auth_date: string; user: string; [name: string]: string };
     for (const pair of query.split('&')) {
       const cut = pair.indexOf('=');
       fields[decode(pair.slice(0, cut))] = decode(pair.slice(cut + 1));

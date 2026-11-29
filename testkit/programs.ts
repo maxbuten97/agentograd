@@ -47,9 +47,9 @@ const REDIRECTED = /^(USERPROFILE|HOME|HOMEDRIVE|HOMEPATH|CLAUDE_CONFIG_DIR|CLAU
 
 /**
  * The environment of this process, with the home directory and the Claude folders pointed at `home`.
- * @param more what else the program is to find in its environment
+ * @param more what else the program is to find in its environment (a name with nothing said for it is not there at all)
  */
-function environment(home: string, more: Record<string, string> = {}) {
+function environment(home: string, more: Record<string, string|undefined> = {}) {
   const own = { USERPROFILE: home, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), ...more };
   // On Windows a name is one in either case, and this process may have been handed it in another
   // case than ours (a shell of another kind writes PROGRAMFILES where Windows writes ProgramFiles).

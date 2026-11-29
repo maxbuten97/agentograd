@@ -31,6 +31,9 @@ import { createMailroom } from '../server/mailroom.ts';
 import { createPost } from '../relay/post.ts';
 import { ROOT, environment, removeFolder, pause } from '../testkit/programs.ts';
 import { NOON, prompt, handed, request, says, call, result, compacted } from '../testkit/transcript.ts';
+import type { Activity, Identity, Sheet } from '../types/facts.ts';
+import type { Fetch } from '../types/fetch.ts';
+import type { Entry } from '../server/jsonl.ts';
 
 const SESSION = '0a1b2c3d-1111-4222-8333-444455556666';
 const OTHER = 'ffffffff-1111-4222-8333-444455556666';
@@ -273,13 +276,13 @@ describe('the letterbox', () => {
     const root = path.join(folder('box'), 'letters');
     const box = letterboxAt(root);
     box.open();
-    for (const name of ['..', '.', '', '../outside', 'a/b', 'a\\b', '-x', 'x'.repeat(81), 'имя', 'a b', 'a.b', null, undefined, 7, {}]) {
+    for (const name of ['..', '.', '', '../outside', 'a/b', 'a\\b', '-x', 'x'.repeat(81), 'имя', 'a b', 'a.b', null, undefined, 7, {}] as never[]) {
       assert.equal(box.names(name), false, String(name));
       assert.equal(box.takes(name), false, String(name));
       assert.throws(() => box.put(name, { id: 'abcd', text: 'x' }), RangeError, String(name));
       assert.throws(() => box.attend(name, { pid: 1, claude: null }), RangeError, String(name));
     }
-    for (const id of ['..', 'a/b', 'abc', '', 'a b c d', 'x'.repeat(41), null]) assert.throws(() => box.put(SESSION, { id, text: 'x' }), RangeError, String(id));
+    for (const id of ['..', 'a/b', 'abc', '', 'a b c d', 'x'.repeat(41), null] as never[]) assert.throws(() => box.put(SESSION, { id, text: 'x' }), RangeError, String(id));
     assert.deepEqual(fs.readdirSync(root), ['open'], 'nothing was written');
     assert.deepEqual(fs.readdirSync(path.dirname(root)), ['letters'], 'and nothing beside the box');
     assert.equal(box.names(SESSION), true);
@@ -423,12 +426,12 @@ describe('the letterbox', () => {
 
 describe('the waiter', () => {
   /** A box and a waiter in it: `living` are the processes that are there. */
-  function scene({ living = [1, 50], waitMs } = {}) {
+  function scene({ living = [1, 50], waitMs }: { living?: number[]; waitMs?: number } = {}) {
     let now = 1e12;
     const alive = new Set(living);
-    const isAlive = pid => alive.has(pid);
+    const isAlive = (pid: number) => alive.has(pid);
     const box = letterboxAt(folder('box'), { clock: () => now, isAlive });
-    const waiter = (session = SESSION, more = {}) => wait({ box, session, claude: 50, pid: 1, clock: () => now, isAlive, lookMs: 5, waitMs, ...more });
+    const waiter = (session = SESSION, more: Partial<Parameters<typeof wait>[0]> = {}) => wait({ box, session, claude: 50, pid: 1, clock: () => now, isAlive, lookMs: 5, waitMs, ...more });
     return { box, waiter, alive, pass: (ms: number) => { now += ms; } };
   }
 
@@ -498,7 +501,7 @@ describe('the waiter', () => {
       ['there is no rule', () => null, null],
       ['the rule cannot be looked at', () => { throw new Error('EACCES'); }, null],
       ['nothing is said of a rule', undefined, null],
-    ]) {
+    ] as Array<[string, (() => { sign: string } | null) | undefined, { sign: string } | null]>) {
       const { box, waiter } = scene();
       box.open();
       box.put(SESSION, { id: 'letter-1', text: 'Коммить.' });
@@ -528,7 +531,7 @@ describe('the waiter', () => {
 
   describe('as the program Claude Code starts', () => {
     /** Starts the waiter as a hook is started: what Claude Code tells a hook comes on its input. */
-    function startWaiter(lettersDir: string, told: string, more = {}, home = folder('home')) {
+    function startWaiter(lettersDir: string, told: string, more: Record<string, string|undefined> = {}, home = folder('home')) {
       const child = spawn(process.execPath, [path.join(ROOT, 'collector.ts'), WAIT], {
         // (Claude Code tells its hooks how it is run: here, in a terminal, by a person)
         env: environment(home, { AGENTOGRAD_LETTERS_DIR: lettersDir, CLAUDE_CODE_ENTRYPOINT: 'cli', ...more }), cwd: os.tmpdir(), windowsHide: true,
@@ -538,7 +541,7 @@ describe('the waiter', () => {
       child.stderr.on('data', chunk => { stderr += chunk; });
       child.stdout.on('data', chunk => { stdout += chunk; });
       child.stdin.end(told);
-      const ended = new Promise(resolve => child.on('close', code => resolve({ code, stderr, stdout })));
+      const ended = new Promise<{ code: number | null; stderr: string; stdout: string }>(resolve => child.on('close', code => resolve({ code, stderr, stdout })));
       return { child, ended };
     }
     const told = (session: string) => JSON.stringify({ session_id: session, transcript_path: 'x.jsonl', cwd: 'C:\\work', hook_event_name: 'Stop', stop_hook_active: true });
@@ -598,7 +601,7 @@ describe('the waiter', () => {
       // (Claude Code learns what the waiter did from how the shell ended: a shell that ends its own way would lose the letter)
       const shells = process.platform === 'win32'
         ? [{ bash: false, file: 'powershell.exe', args: (command: string) => ['-NoProfile', '-NonInteractive', '-Command', command] },
-          ...(gitBash() ? [{ bash: true, file: gitBash(), args: (command: string) => ['-c', command] }] : [])]
+          ...(gitBash() ? [{ bash: true, file: gitBash()!, args: (command: string) => ['-c', command] }] : [])]
         : [{ bash: true, file: '/bin/sh', args: (command: string) => ['-c', command] }];
       for (const shell of shells) {
         const dir = folder('box');
@@ -610,7 +613,7 @@ describe('the waiter', () => {
           let stderr = '';
           child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
           child.stdin.end(told(SESSION));
-          return new Promise(resolve => child.on('close', code => resolve({ code, stderr })));
+          return new Promise<{ code: number | null; stderr: string }>(resolve => child.on('close', code => resolve({ code, stderr })));
         };
         assert.deepEqual(await run(), { code: 0, stderr: '' }, `${hook.shell}: letters are off`);
         box.open();
@@ -698,7 +701,7 @@ describe('the hooks of Claude Code', () => {
 
   test('the bash of Git for Windows is found where Claude Code looks for it, or it is not there', () => {
     const dir = folder('git');
-    const at = (...parts) => {
+    const at = (...parts: string[]) => {
       const file = path.join(dir, ...parts);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, '');
@@ -875,7 +878,7 @@ describe('letters on this computer, on and off', () => {
     assert.equal(fs.existsSync(place.claudeRule), false, 'letters on: no rule is put among the person\'s rules by that');
     setOwnWord(true, place);
     assert.deepEqual(lettersNow(place), { on: true, trouble: null, ownWord: true });
-    const { sign } = granted(place.claudeRule);
+    const { sign } = granted(place.claudeRule)!;
     // letters turned on again (every start of the collector does that): the word stands, with its sign
     setLetters(true, place);
     assert.deepEqual(granted(place.claudeRule), { sign });
@@ -902,7 +905,7 @@ describe('letters on this computer, on and off', () => {
     assert.equal(placeOf(null).program, null);
     // a place that names no rule is a mistake of the program, and is not passed off as a file that cannot be read
     // (it was, once: and an uninstaller that named none left the hooks behind, saying the file "undefined" was unreadable)
-    const without = { ...placeIn(folder('home')), claudeRule: undefined };
+    const without = { ...placeIn(folder('home')), claudeRule: undefined as never };
     for (const work of [() => setLetters(false, without), () => setOwnWord(true, without), () => setOwnWord(false, without), () => lettersNow(without)]) {
       assert.throws(work, error => error instanceof TypeError && !(error instanceof HooksError));
     }
@@ -982,8 +985,8 @@ describe('the collector and --own-word', () => {
 });
 
 describe('a turn that begins with a letter', () => {
-  const IDENTITY = { id: SESSION, role: 'main', parentId: null, title: null, agentType: null, finished: false };
-  const feed = (entries, state = createState()) => {
+  const IDENTITY: Identity = { id: SESSION, role: 'main', parentId: null, title: null, agentType: null, finished: false };
+  const feed = (entries: Entry[], state = createState()) => {
     for (const entry of entries) applyEntry(state, entry);
     return state;
   };
@@ -1079,7 +1082,7 @@ describe('a turn that begins with a letter', () => {
       // (as 2.1.326–2.1.332 write it: the summary was made beforehand, and the boundary comes at once)
       ['the boundary at once', [compacted(60500, 'auto')]],
       ['a request that compacts, then the boundary', [request(60100), compacted(60500, 'auto')]],
-    ]) {
+    ] as Array<[string, Entry[]]>) {
       const state = feed([...firstTurn, handed(60000, LETTER), ...between]);
       assert.deepEqual([toFact(state, IDENTITY).phase, toFact(state, IDENTITY).letter], ['done', null], `${how}: the letter waits for the model`);
       feed([request(61000)], state);
@@ -1100,7 +1103,7 @@ describe('a turn that begins with a letter', () => {
   test('a prompt that has no origin is a prompt all the same: what a program gives through the SDK, what the harness gives by its schedule', () => {
     for (const how of [{ promptSource: 'sdk', turnOrigin: 'sdk' }, { promptSource: 'system', turnOrigin: 'scheduled', isMeta: true }]) {
       const state = feed([...firstTurn, handed(60000, LETTER), request(60100), says(61000, 'm2', 'Ответ на письмо.')]);
-      const given = { ...prompt(120000, 'Проверь сборку'), ...how };
+      const given: Entry = { ...prompt(120000, 'Проверь сборку'), ...how };
       delete given.origin;
       feed([given, request(120100), says(125000, 'm3', 'Сборка в порядке.')], state);
       const fact = toFact(state, IDENTITY);
@@ -1115,12 +1118,13 @@ describe('a turn that begins with a letter', () => {
 });
 
 describe('what of a letter leaves the computer', () => {
-  const sheet = { id: SESSION, role: 'main', title: 'T', project: 'shop', branch: 'main', agentType: null, activity: null, pending: [], recent: [], report: 'gist', letter: 'letter-77', answer: 'The whole answer.' };
+  // (less than a whole sheet: what these tests are about)
+  const sheet = { id: SESSION, role: 'main', title: 'T', project: 'shop', branch: 'main', agentType: null, activity: null, pending: [] as Activity[], recent: [] as Activity[], report: 'gist', letter: 'letter-77', answer: 'The whole answer.' } as Sheet;
 
   test('the answer and the name of its letter are sent where letters are on, at any level; nowhere else', () => {
     for (const level of LEVELS) {
       for (const also of [undefined, {}, { letters: false }, { letters: 'yes' }, { digest: true }]) {
-        const [sent] = redactFacts([sheet], level, also);
+        const [sent] = redactFacts([sheet], level, also as never);
         assert.deepEqual([sent.letter, sent.answer], [null, null], `${level}, ${JSON.stringify(also)}`);
       }
       const [sent] = redactFacts([sheet], level, { letters: true });
@@ -1146,14 +1150,14 @@ describe('the mailroom', () => {
     box.open();
     const outcomes: string[] = [];
     const post = createPost({ outcome: (userId, letter, outcome) => outcomes.push(`${letter.text}: ${outcome}`), holdMs: 80 });
-    const net = { up: true, asked: 0, bodies: [] };
+    const net = { up: true, asked: 0, bodies: [] as Array<{ machine: string; have: string[] }> };
     const said: string[] = [];
-    const fetch = async (url, options) => {
+    const fetch: Fetch = async (url, options) => {
       net.asked++;
       if (!net.up) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
       assert.equal(url, 'http://relay.test/api/collector/letters');
-      assert.equal(options.headers.authorization, 'Bearer the-code');
-      const body = JSON.parse(options.body);
+      assert.equal(options!.headers!.authorization, 'Bearer the-code');
+      const body = JSON.parse(options!.body!);
       net.bodies.push(body);
       assert.equal(body.machine, MACHINE);
       const letters = await post.ask(PERSON, body.machine, body);

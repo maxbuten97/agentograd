@@ -11,6 +11,14 @@ import { Hub } from '../relay/hub.ts';
 import { cleanDay } from '../relay/sanitize.ts';
 import { createCodes } from '../relay/codes.ts';
 import { createLocal } from '../relay/local.ts';
+import type { News } from '../relay/notifier.ts';
+import type { Activity, DayReport, Fact } from '../types/facts.ts';
+
+// What the stand-in for the Bot API is handed, as far as these tests read it (a sendMessage), and what a poll brings.
+type Params = { chat_id: string; text: string; parse_mode?: string; reply_markup?: { inline_keyboard: Array<Array<{ web_app?: { url: string } }>> } };
+type Update = { update_id: number; message: { from: { id: number }; chat: { id: number; type: string }; text: string } };
+/** console.error once t.mock.method has put a spy in its place */
+type Spied = test.Mock<typeof console.error>;
 
 const LIMITS = { offlineMs: 45e3, keepMs: 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 };
 
@@ -20,7 +28,7 @@ const PACE = { gapMs: 1, retryMs: [2, 4], keepMs: 60e3, pollRetryMs: 2, pollRetr
 /** What the Bot API stand-in throws when no answer came (as relay/bot.ts telegramApi does): an error without a code. */
 const noAnswer = () => new Error('sendMessage: ECONNRESET');
 /** …and when Telegram answered with a refusal. */
-const refusal = (code, extra = {}) => Object.assign(new Error(`sendMessage: refused with ${code}`), { code, ...extra });
+const refusal = (code: number, extra = {}) => Object.assign(new Error(`sendMessage: refused with ${code}`), { code, ...extra });
 
 const settle = (ms = 60) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -43,41 +51,41 @@ async function until(happened: () => boolean, what: string, ms = 5000) {
  * @param options.greetings what the first askings of the bot's own name (getMe) end with, in order; later ones are answered
  * @param options.local the tie to the computer the relay runs on (relay/local.ts), where there is one
  */
-function setup(t: test.TestContext, { publicUrl = 'https://agents.example.com', admit = () => 'ok', refuse = null, outcomes = [], polls = [], greetings = [], local = null, pace = PACE } = {}) {
+function setup(t: test.TestContext, { publicUrl = 'https://agents.example.com', admit = () => 'ok', refuse = null, outcomes = [], polls = [], greetings = [], local = null, pace = PACE }: { publicUrl?: string; admit?: (userId: string) => 'ok' | 'closed' | 'full'; refuse?: number | null; outcomes?: Array<Error | null>; polls?: Array<Update[] | Error>; greetings?: Error[]; local?: ReturnType<typeof createLocal> | null; pace?: typeof PACE } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-bot-'));
   const store = new Store(dir);
   const codes = createCodes(store.secret());
   const hub = new Hub(LIMITS);
-  const calls = [];
+  const calls: Array<{ method: string; params: Params }> = [];
   /** texts of the messages Telegram accepted */
-  const delivered = [];
+  const delivered: string[] = [];
   const pending = [...outcomes];
   const polled = [...polls];
   const greeted = [...greetings];
-  const api = async (method, params) => {
+  const api = async (method: string, params?: object) => {
     if (method === 'getUpdates') {
       await settle(2); // the real request waits for messages; this one must not spin
       const outcome = polled.shift();
       if (outcome instanceof Error) throw outcome;
       return outcome || [];
     }
-    calls.push({ method, params });
+    calls.push({ method, params } as { method: string; params: Params });
     if (method === 'getMe' && greeted.length) throw greeted.shift();
     if (method === 'sendMessage') {
       if (refuse) throw refusal(refuse);
       const failure = pending.shift();
       if (failure) throw failure;
-      delivered.push(params.text);
+      delivered.push((params as Params).text);
     }
     return method === 'getMe' ? { username: 'test_bot' } : {};
   };
   const config = { publicUrl, miniAppReady: publicUrl.startsWith('https://') };
-  const forget = userId => {
+  const forget = (userId: string) => {
     store.remove(userId);
     hub.forget(userId);
   };
-  const dayLines = day => (day && day.sessions.length
-    ? { date: '22.11', total: 'ходов: 3', unlisted: day.rest.sessions, rows: day.sessions.map(row => ({ project: row.project, running: false, line: `ходов: ${row.turns}` })) }
+  const dayLines = (day: DayReport | null) => (day && day.sessions.length
+    ? { date: '22.11', total: 'ходов: 3', unlisted: day.rest.sessions, rows: day.sessions.map(row => ({ id: row.id, project: row.project, running: false, line: `ходов: ${row.turns}` })) }
     : null);
   const bot = createBot({ api, config, store, codes, hub, admit, forget, statusOf: () => 'правит файл: app.ts', dayLines, local, pace });
   t.after(() => {
@@ -90,7 +98,7 @@ function setup(t: test.TestContext, { publicUrl = 'https://agents.example.com', 
     await bot.handle({ update_id: 1, message: { from: { id: from, ...who }, chat, text } });
     await bot.idle();
   };
-  const lastMessage = () => calls.filter(call => call.method === 'sendMessage').at(-1).params;
+  const lastMessage = () => calls.filter(call => call.method === 'sendMessage').at(-1)!.params;
   /** A person who has started the bot, without the messages /start brings. */
   const started = (userId = '777') => {
     store.ensure(userId, Date.now());
@@ -107,7 +115,7 @@ test('/start registers the person and sends a command that carries their own cod
   const message = lastMessage();
   assert.equal(message.chat_id, '777');
   assert.equal(message.parse_mode, 'HTML');
-  assert.deepEqual(message.reply_markup.inline_keyboard[0][0].web_app, { url: 'https://agents.example.com' });
+  assert.deepEqual(message.reply_markup!.inline_keyboard[0][0].web_app, { url: 'https://agents.example.com' });
 
   const code = bot.pairing('777').code;
   assert.deepEqual(codes.read(code), { userId: '777', generation: 1 });
@@ -134,7 +142,7 @@ test('Start by the link of the computer the relay runs on: the sender becomes it
   assert.match(message.text, /<b>Этот компьютер теперь ваш:<\/b> его сборщик подключается сам/);
   assert.match(message.text, /Городок открывается кнопкой под этим сообщением\./);
   assert.doesNotMatch(message.text, /--code/);
-  assert.deepEqual(message.reply_markup.inline_keyboard[0][0].web_app, { url: 'https://agents.example.com' });
+  assert.deepEqual(message.reply_markup!.inline_keyboard[0][0].web_app, { url: 'https://agents.example.com' });
   assert.equal(store.get('777')!.started, true, 'the bot may write to them from now on');
   assert.deepEqual(local.take(), { id: '777', name: 'Анна', username: 'anna_k' });
 
@@ -158,8 +166,8 @@ test('Start by a link, at a relay that is tied to no computer, or closed to the 
 
 test('starting: a Telegram that cannot be reached is asked again until it answers, and that is said once; then the bot receives messages', async t => {
   const logged: string[] = [];
-  t.mock.method(console, 'error', line => logged.push(String(line)));
-  t.mock.method(console, 'log', line => logged.push(String(line)));
+  t.mock.method(console, 'error', (line: unknown) => logged.push(String(line)));
+  t.mock.method(console, 'log', (line: unknown) => logged.push(String(line)));
   const { bot, calls } = setup(t, { greetings: [noAnswer(), noAnswer(), refusal(429, { retryAfter: 0.01 })], polls: [[{ update_id: 5, message: { from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/help' } }]] });
   assert.equal(bot.state, 'starting');
   const starting = bot.start();
@@ -177,7 +185,7 @@ test('starting: a Telegram that cannot be reached is asked again until it answer
 test('starting: a token Telegram does not know is not tried again, and the bot says how it stands', async t => {
   for (const code of [401, 404]) {
     const { bot, calls } = setup(t, { greetings: [refusal(code), refusal(code)] });
-    await assert.rejects(bot.start(), error => error.code === code);
+    await assert.rejects(bot.start(), (error: Error & { code: number }) => error.code === code);
     assert.equal(bot.state, 'bad-token');
     await settle(40);
     assert.equal(calls.filter(call => call.method === 'getMe').length, 1, 'asked once');
@@ -222,7 +230,7 @@ test('/status tells apart "never connected" and a reporting computer, and escape
   assert.match(lastMessage().text, /не подключён/);
 
   const now = Date.now();
-  hub.accept('777', 'm1', [{ id: 's1', role: 'main', project: 'shop <b>&', phase: 'tool', lastEventAt: now, pending: [], recent: [] }], now);
+  hub.accept('777', 'm1', [{ id: 's1', role: 'main', project: 'shop <b>&', phase: 'tool', lastEventAt: now, pending: [] as Activity[], recent: [] as Activity[] } as Fact], now);
   await say('/status');
   assert.match(lastMessage().text, /на связи/);
   assert.ok(lastMessage().text.includes('<b>shop &lt;b&gt;&amp;</b> — правит файл: app.ts'));
@@ -260,7 +268,7 @@ test('/notify toggles notifications, and switched-off notifications are not sent
   await say('/notify');
   assert.equal(store.get('777')!.notify, false);
   const sentBefore = calls.length;
-  bot.notify('777', { text: 'агент ждёт' });
+  bot.notify('777', { text: 'агент ждёт' } as News);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(calls.length, sentBefore);
 
@@ -271,12 +279,12 @@ test('/notify toggles notifications, and switched-off notifications are not sent
 test('notifications go only to people who started the bot, with their text escaped', async t => {
   const { bot, store, calls, say, lastMessage } = setup(t);
   store.ensure('555', Date.now()); // opened the Mini App, never wrote to the bot
-  bot.notify('555', { text: 'агент ждёт' });
+  bot.notify('555', { text: 'агент ждёт' } as News);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(calls.length, 0);
 
   await say('/start');
-  bot.notify('777', { text: 'shop: ждёт <ответа> & подтверждения' });
+  bot.notify('777', { text: 'shop: ждёт <ответа> & подтверждения' } as News);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(lastMessage().text, 'shop: ждёт &lt;ответа&gt; &amp; подтверждения');
 });
@@ -285,12 +293,12 @@ test('when Telegram forbids writing to a person, the bot stops trying until they
   const { bot, store, calls } = setup(t, { refuse: 403 });
   store.ensure('777', Date.now());
   store.update('777', { started: true });
-  bot.notify('777', { text: 'первое' });
+  bot.notify('777', { text: 'первое' } as News);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(store.get('777')!.started, false);
 
   const attempts = calls.length;
-  bot.notify('777', { text: 'второе' });
+  bot.notify('777', { text: 'второе' } as News);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(calls.length, attempts);
 });
@@ -298,8 +306,8 @@ test('when Telegram forbids writing to a person, the bot stops trying until they
 test('a notification Telegram could not be reached for is sent again, and the next one waits for it', async t => {
   const { bot, calls, delivered, started } = setup(t, { outcomes: [noAnswer(), noAnswer(), null] });
   started();
-  bot.notify('777', { text: 'первое' });
-  bot.notify('777', { text: 'второе' });
+  bot.notify('777', { text: 'первое' } as News);
+  bot.notify('777', { text: 'второе' } as News);
   await until(() => delivered.length === 2, 'both notifications delivered');
   assert.deepEqual(calls.map(call => call.params.text), ['первое', 'первое', 'первое', 'второе']);
   assert.deepEqual(delivered, ['первое', 'второе']);
@@ -309,7 +317,7 @@ test('when Telegram asks to slow down, the notification is sent after the time i
   const { bot, delivered, started } = setup(t, { outcomes: [refusal(429, { retryAfter: 0.05 }), null] });
   started();
   const before = Date.now();
-  bot.notify('777', { text: 'первое' });
+  bot.notify('777', { text: 'первое' } as News);
   await settle(10);
   // (looked at only if the look itself came in time)
   if (Date.now() - before < 40) assert.deepEqual(delivered, [], 'not yet: Telegram said fifty milliseconds');
@@ -322,12 +330,12 @@ test('a notification Telegram rejects as wrong is not repeated, and the next one
   const { bot, calls, delivered, started } = setup(t, { outcomes: [refusal(400), null] });
   started();
   t.mock.method(console, 'error', () => {});
-  bot.notify('777', { text: 'первое' });
-  bot.notify('777', { text: 'второе' });
+  bot.notify('777', { text: 'первое' } as News);
+  bot.notify('777', { text: 'второе' } as News);
   await until(() => delivered.length === 1, 'the second notification delivered');
   assert.deepEqual(calls.map(call => call.params.text), ['первое', 'второе']);
   assert.deepEqual(delivered, ['второе']);
-  assert.equal(console.error.mock.callCount(), 1, 'the loss is written to the log');
+  assert.equal((console.error as Spied).mock.callCount(), 1, 'the loss is written to the log');
 });
 
 test('a notification that could not be delivered for too long is dropped: it is no longer news', async t => {
@@ -336,14 +344,14 @@ test('a notification that could not be delivered for too long is dropped: it is 
   const { bot, calls, delivered, started } = setup(t, { outcomes: offline, pace: { ...PACE, keepMs: 300 } });
   started();
   t.mock.method(console, 'error', () => {});
-  bot.notify('777', { text: 'первое' });
-  await until(() => console.error.mock.callCount() === 1, 'the notification given up');
+  bot.notify('777', { text: 'первое' } as News);
+  await until(() => (console.error as Spied).mock.callCount() === 1, 'the notification given up');
   const attempts = calls.length;
   assert.ok(attempts >= 2, `tried ${attempts} times`);
   assert.deepEqual(delivered, []);
   await settle(40);
   assert.equal(calls.length, attempts, 'and it is not tried any more');
-  assert.equal(console.error.mock.callCount(), 1);
+  assert.equal((console.error as Spied).mock.callCount(), 1);
 });
 
 test('a break in the connection to Telegram is logged when it begins and when it ends, and messages sent meanwhile are answered', async t => {
@@ -380,13 +388,13 @@ test('an answer and the news go to a chat through one queue: in the order they w
   const { bot, calls, delivered, say, started } = setup(t, { outcomes: [noAnswer(), refusal(429, { retryAfter: 0.01 }), null, noAnswer(), null, null] });
   started();
   t.mock.method(console, 'error', () => {});
-  bot.notify('777', { text: 'первое' });
+  bot.notify('777', { text: 'первое' } as News);
   const answered = say('/status');
-  bot.notify('777', { text: 'третье' });
+  bot.notify('777', { text: 'третье' } as News);
   await answered;
   assert.deepEqual(delivered.map(text => text.slice(0, 20)), ['первое', 'Компьютер ещё не под', 'третье'], 'the answer waited for the news said before it, and the news said after it for the answer');
   assert.equal(calls.filter(call => call.method === 'sendMessage').length, 6);
-  assert.equal(console.error.mock.callCount(), 0, 'nothing was given up');
+  assert.equal((console.error as Spied).mock.callCount(), 0,'nothing was given up');
 });
 
 test('so many messages wait for one chat and no more: what is said beyond that is dropped, and that is logged once', async t => {
@@ -409,7 +417,7 @@ test('so many messages wait for one chat and no more: what is said beyond that i
 test('news that waits behind an answer is still dropped when the person switches notifications off', async t => {
   const { bot, store, delivered, say, started } = setup(t, { outcomes: [noAnswer(), noAnswer(), null] });
   started();
-  bot.notify('777', { text: 'уже не нужно' });
+  bot.notify('777', { text: 'уже не нужно' } as News);
   await say('/notify');
   assert.equal(store.get('777')!.notify, false);
   assert.deepEqual(delivered, ['Уведомления выключены.']);
@@ -447,8 +455,8 @@ test('an answer Telegram rejects as wrong, or could not be reached for too long,
 test('what waits in the queue is not sent to somebody who has left meanwhile', async t => {
   const { bot, store, delivered, started } = setup(t, { outcomes: [noAnswer(), noAnswer(), null, null] });
   started();
-  bot.notify('777', { text: 'первое' });
-  bot.notify('777', { text: 'второе' });
+  bot.notify('777', { text: 'первое' } as News);
+  bot.notify('777', { text: 'второе' } as News);
   store.remove('777'); // /stop while Telegram cannot be reached
   await settle();
   assert.deepEqual(delivered, []);
@@ -458,7 +466,7 @@ test('/stop removes the person and their reports', async t => {
   const { store, hub, say } = setup(t);
   await say('/start');
   const now = Date.now();
-  hub.accept('777', 'm1', [{ id: 's1', role: 'main' }], now);
+  hub.accept('777', 'm1', [{ id: 's1', role: 'main' } as Fact], now);
   await say('/stop');
   assert.equal(store.get('777'), null);
   assert.deepEqual(hub.view('777', now).agents, []);
@@ -472,7 +480,7 @@ test('messages outside private chats are ignored', async t => {
 });
 
 test('a closed or full relay answers politely and registers nobody', async t => {
-  for (const [verdict, phrase] of [['closed', /закрытый/], ['full', /мест пока нет/]]) {
+  for (const [verdict, phrase] of [['closed', /закрытый/], ['full', /мест пока нет/]] as const) {
     const { store, say, lastMessage } = setup(t, { admit: () => verdict });
     await say('/start');
     assert.equal(store.get('777'), null);

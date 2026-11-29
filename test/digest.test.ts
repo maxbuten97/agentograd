@@ -31,6 +31,8 @@ import { ROOT } from '../testkit/modules.ts';
 import { wire } from '../testkit/wire.ts';
 import { REAL_SETTINGS, NOT_REDIRECTED, environment, snapshot } from '../testkit/programs.ts';
 import { SHOP, iso, prompt, request, call, says, thinks, result } from '../testkit/transcript.ts';
+import type { Identity, Sheet } from '../types/facts.ts';
+import type { Entry } from '../server/jsonl.ts';
 
 const SEC = 1000;
 const MIN = 60 * SEC;
@@ -181,13 +183,13 @@ describe('the gist of a report', () => {
 
 const recapCall = (ms: number, id: string, toolId: string, recap: string) => call(ms, id, toolId, RECAP_TOOL, { recap });
 
-const AGENT = { id: 'session-1', role: 'main', parentId: null, title: null, agentType: null, finished: false };
-function sheetOf(entries, identity = AGENT) {
+const AGENT: Identity = { id: 'session-1', role: 'main', parentId: null, title: null, agentType: null, finished: false };
+function sheetOf(entries: Entry[], identity = AGENT) {
   const state = createState();
   for (const entry of entries) applyEntry(state, entry);
   return toFact(state, identity);
 }
-const reportOf = (entries, identity) => sheetOf(entries, identity).report;
+const reportOf = (entries: Entry[], identity?: Identity) => sheetOf(entries, identity).report;
 
 /** A turn that edits a file, sums itself up and says its last words. */
 const WORKED = [prompt(0), request(100), call(1000, 'm1', 't1', 'Edit', { file_path: `${SHOP}\\login.js` }), result(2000, 't1'), request(2100)];
@@ -198,7 +200,7 @@ describe('the report of a turn', () => {
   test('the summing-up tool is known by its name, and its recap is text', () => {
     assert.equal(recapOf(RECAP_TOOL, { recap: RECAP }), RECAP);
     for (const [name, input] of [[RECAP_TOOL, {}], [RECAP_TOOL, { recap: '' }], [RECAP_TOOL, { recap: '   ' }], [RECAP_TOOL, { recap: 5 }], [RECAP_TOOL, null], [RECAP_TOOL, undefined],
-      [RECAP_TOOL, { summary: RECAP }], ['mcp__other__wrap_up', { recap: RECAP }], ['wrap_up', { recap: RECAP }], ['Edit', { recap: RECAP }], ['constructor', { recap: RECAP }]]) {
+      [RECAP_TOOL, { summary: RECAP }], ['mcp__other__wrap_up', { recap: RECAP }], ['wrap_up', { recap: RECAP }], ['Edit', { recap: RECAP }], ['constructor', { recap: RECAP }]] as Array<[string, unknown]>) {
       assert.equal(recapOf(name, input), null, `${name} ${JSON.stringify(input)}`);
     }
   });
@@ -326,7 +328,7 @@ describe('the gist on its way to Telegram', () => {
   const SESSION = '55555555-5555-4555-8555-555555555555';
   let projectsDir: string;
   let base: number;
-  let notifierDeps;
+  let notifierDeps: Parameters<typeof createNotifier>[0];
 
   before(async () => {
     projectsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-digest-'));
@@ -342,12 +344,12 @@ describe('the gist on its way to Telegram', () => {
    * A session on disk, read by a collector at two moments: while its turn runs, and when it is over.
    * @returns the fact sheets at the two moments
    */
-  function readTwice(lastEntries): {running: object[], over: object[], endedAt: number} {
-    const stamp = ms => new Date(base + ms).toISOString();
-    const at = (ms, entry) => ({ ...entry, timestamp: stamp(ms) });
+  function readTwice(lastEntries: Array<[number, Entry]>): {running: Sheet[], over: Sheet[], endedAt: number} {
+    const stamp = (ms: number) => new Date(base + ms).toISOString();
+    const at = (ms: number, entry: Entry) => ({ ...entry, timestamp: stamp(ms) });
     const file = path.join(projectsDir, 'C--work-shop', `${SESSION}.jsonl`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const write = entries => fs.writeFileSync(file, entries.map(entry => `${JSON.stringify(entry)}\n`).join(''));
+    const write = (entries: Entry[]) => fs.writeFileSync(file, entries.map(entry => `${JSON.stringify(entry)}\n`).join(''));
     const head = [
       { type: 'custom-title', customTitle: 'Починить форму входа' },
       at(0, prompt(0)), at(100, request(0)), at(1000, call(0, 'm1', 't1', 'Edit', { file_path: `${SHOP}\\login.js` })), at(60000, result(0, 't1')), at(60100, request(0)),
@@ -366,11 +368,11 @@ describe('the gist on its way to Telegram', () => {
   }
 
   /** What the bot is told to say when a relay takes in the two reports of a collector at this level. */
-  function messagesAt(level: string, also, lastEntries, { watched = false } = {}) {
+  function messagesAt(level: string, also: Parameters<typeof redactFacts>[2], lastEntries: Array<[number, Entry]>, { watched = false }: { watched?: boolean } = {}) {
     const { running, over, endedAt } = readTwice(lastEntries);
     const hub = new Hub({ offlineMs: 45e3, keepMs: 12 * 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 });
     const notifier = inWords(createNotifier(notifierDeps));
-    const receive = (facts: object[], now: number) => {
+    const receive = (facts: Sheet[], now: number) => {
       hub.accept('501', 'pc-1', cleanFacts(wire(redactFacts(facts, level, also)), 0)!, now);
       return notifier.review('501', hub.view('501', now).agents, now, { watched });
     };
@@ -378,8 +380,8 @@ describe('the gist on its way to Telegram', () => {
     return receive(over, endedAt + SEC);
   }
 
-  const WITH_RECAP = [[115000, recapCall(0, 'm2', 't2', RECAP)], [116000, result(0, 't2')], [116100, request(0)], [120000, says(0, 'm3', LAST_WORDS)]];
-  const WORDS_ONLY = [[120000, says(0, 'm3', LAST_WORDS)]];
+  const WITH_RECAP: Array<[number, Entry]> = [[115000, recapCall(0, 'm2', 't2', RECAP)], [116000, result(0, 't2')], [116100, request(0)], [120000, says(0, 'm3', LAST_WORDS)]];
+  const WORDS_ONLY: Array<[number, Entry]> = [[120000, says(0, 'm3', LAST_WORDS)]];
 
   test('the collector reads the report of a finished turn from the transcript', () => {
     const { running, over } = readTwice(WITH_RECAP);
@@ -398,7 +400,7 @@ describe('the gist on its way to Telegram', () => {
   test('not asked, it sends no word of the report, at any level: the message is as it was', () => {
     for (const level of LEVELS) {
       for (const also of [undefined, {}, { digest: false }]) {
-        const [message] = messagesAt(level, also, WITH_RECAP);
+        const [message] = messagesAt(level, also, WITH_RECAP) as [string];
         assert.match(message, /^✅ .+: ход закончен за 2 мин\nДействий: 2 · файлов: 1/, level);
         assert.doesNotMatch(message, /пароль|Тесты зелёные|Готово/, `${level}, ${JSON.stringify(also)}`);
       }
@@ -413,8 +415,8 @@ describe('the gist on its way to Telegram', () => {
   });
 
   test('a turn broken by an API error is told without a gist, whatever was summed up before', () => {
-    const broken = [[115000, recapCall(0, 'm2', 't2', RECAP)], [116000, result(0, 't2')], [116100, request(0)], [120000, { ...says(0, 'm3', 'API Error: 529'), isApiErrorMessage: true, error: 'server_error' }]];
-    const [message] = messagesAt('names', { digest: true }, broken);
+    const broken: Array<[number, Entry]> = [[115000, recapCall(0, 'm2', 't2', RECAP)], [116000, result(0, 't2')], [116100, request(0)], [120000, { ...says(0, 'm3', 'API Error: 529'), isApiErrorMessage: true, error: 'server_error' }]];
+    const [message] = messagesAt('names', { digest: true }, broken) as [string];
     assert.match(message, /^⚠️ shop: ход прерван ошибкой API/);
     assert.doesNotMatch(message, /пароль/);
   });
@@ -447,7 +449,7 @@ describe('the collector and --digest', () => {
     const file = path.join(home, '.claude', 'projects', 'C--work-shop', `${SESSION}.jsonl`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const start = Date.now() - 3 * MIN;
-    const at = (ms: number, entry) => ({ ...entry, timestamp: new Date(start + ms).toISOString() });
+    const at = (ms: number, entry: Entry) => ({ ...entry, timestamp: new Date(start + ms).toISOString() });
     const entries = [
       at(0, prompt(0)), at(100, request(0)), at(1000, call(0, 'm1', 't1', 'Edit', { file_path: `${SHOP}\\login.js` })), at(60000, result(0, 't1')), at(60100, request(0)),
       at(115000, recapCall(0, 'm2', 't2', RECAP)), at(116000, result(0, 't2')), at(116100, request(0)), at(120000, says(0, 'm3', LAST_WORDS)),
@@ -483,7 +485,7 @@ describe('the collector and --digest', () => {
   `;
   const PAIRED = ['--code', 'ag1.test.1.code', '--server', 'http://relay.example.test'];
 
-  function run(t: test.TestContext, home: string, args) {
+  function run(t: test.TestContext, home: string, args: string[]) {
     const result = spawnSync(process.execPath, ['-e', COLLECTOR, home, JSON.stringify(args)], { env: inHome(home), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
     if (result.status === NOT_REDIRECTED) {
       t.skip('the home directory of the started program could not be redirected');
@@ -492,7 +494,7 @@ describe('the collector and --digest', () => {
     assert.equal(result.status, 0, `status ${result.status}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`);
     return JSON.parse(result.stdout);
   }
-  const reportsIn = out => out.pushes.flatMap(push => push.agents).map(agent => agent.report);
+  const reportsIn = (out: { pushes: Array<{ agents: Array<{ report: string | null }> }> }) => out.pushes.flatMap(push => push.agents).map(agent => agent.report);
 
   test('without --digest no word of a report leaves the computer, at any level', t => {
     for (const level of ['none', 'names', 'full']) {
@@ -512,7 +514,7 @@ describe('the collector and --digest', () => {
     if (!on) return;
     assert.deepEqual([...new Set(reportsIn(on))], [RECAP]);
     assert.equal(on.saved.digest, true);
-    assert.ok(on.lines.some(line => /выжимка/.test(line) && /--no-digest/.test(line)), on.lines.join('\n'));
+    assert.ok(on.lines.some((line: string) => /выжимка/.test(line) && /--no-digest/.test(line)), on.lines.join('\n'));
     // the report is all that is added: at this level the title of the session still stays at home
     assert.equal(on.pushes[0].agents[0].title, null);
     assert.deepEqual(on.asked, ['relay.example.test'], 'the gist is made on the computer: nobody is asked to make it');
@@ -523,7 +525,7 @@ describe('the collector and --digest', () => {
     const off = run(t, home, ['--no-digest']);
     assert.deepEqual([...new Set(reportsIn(off))], [null]);
     assert.equal('digest' in off.saved, false);
-    assert.equal(off.lines.some(line => /выжимка/.test(line)), false);
+    assert.equal(off.lines.some((line: string) => /выжимка/.test(line)), false);
     assert.deepEqual([...new Set(reportsIn(run(t, home, [])))], [null]);
 
     // at the level of no names the gist is sent as the agent wrote it, when it is asked for
