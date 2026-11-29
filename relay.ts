@@ -41,6 +41,7 @@ import { Threads } from './relay/threads.ts';
 import { buildCollector } from './relay/bundle.ts';
 import { createStaticHandler, send, MIME } from './server/static.ts';
 import { HttpError, sendJson, readJson } from './server/http.ts';
+import { isNumber } from './server/record.ts';
 import { endWithStarter } from './server/lifeline.ts';
 import type { Config } from './relay/config.ts';
 import type { View } from './relay/hub.ts';
@@ -152,7 +153,7 @@ async function main() {
     const now = Date.now();
     const machine = machineOf(body);
     // the sender's clock may be off: its timestamps are moved onto this server's clock
-    const agents = cleanFacts(body.agents, Number.isFinite(body.sentAt) ? now - body.sentAt : 0);
+    const agents = cleanFacts(body.agents, isNumber(body.sentAt) ? now - body.sentAt : 0);
     if (!machine || !agents) throw new HttpError(400, 'report');
 
     hub.accept(owner.userId, machine, agents, now, { day: cleanDay(body.day), weather: cleanWeather(body.weather), place: cleanPlace(body.place), letters: body.letters === true });

@@ -17,7 +17,16 @@ const MIME: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
-function send(res: import('http').ServerResponse, status: number, body: string|Buffer, type = 'text/plain; charset=utf-8', headers: Record<string, string> = {}) {
+/**
+ * What is needed of a response to answer a request through it: its head is written, and it is ended
+ * with what is said. (A response of Node's is one, and can do much more; a test hands one that can do this.)
+ */
+interface Reply {
+  writeHead(status: number, headers: Record<string, string>): unknown;
+  end(body: string|Buffer): unknown;
+}
+
+function send(res: Reply, status: number, body: string|Buffer, type = 'text/plain; charset=utf-8', headers: Record<string, string> = {}) {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', ...headers });
   res.end(body);
 }
@@ -42,7 +51,7 @@ function scriptOf(file: string, source: string): string {
  * @param rootDir folder to serve
  * @param options page for "/", headers added to every file
  */
-function createStaticHandler(rootDir: string, { index = 'index.html', headers = {} }: {index?: string, headers?: Record<string, string>} = {}): (res: import('http').ServerResponse, pathname: string) => void {
+function createStaticHandler(rootDir: string, { index = 'index.html', headers = {} }: {index?: string, headers?: Record<string, string>} = {}): (res: Reply, pathname: string) => void {
   const root = path.resolve(rootDir);
   return function serveStatic(res, pathname) {
     let relative;

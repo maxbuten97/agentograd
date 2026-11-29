@@ -3,6 +3,8 @@
 
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Activity, Kind, Phase, Sheet } from '../types/facts.ts';
+import type { SheetEvent } from '../public/js/sim/events.ts';
 
 let memoOf: typeof import('../public/js/sim/events.ts').memoOf;
 let eventsSince: typeof import('../public/js/sim/events.ts').eventsSince;
@@ -11,12 +13,12 @@ before(async () => {
   ({ memoOf, eventsSince } = await import('../public/js/sim/events.ts'));
 });
 
-const call = (id: string, kind = 'code', extra = {}) => ({ id, kind, tool: 'Edit', detail: 'app.js', detailType: 'file', at: 1, failed: false, ...extra });
+const call = (id: string, kind: Kind = 'code', extra: Partial<Activity> = {}): Activity => ({ id, kind, tool: 'Edit', detail: 'app.js', detailType: 'file', at: 1, failed: false, ...extra });
 
 /** A fact sheet reduced to what events are read from. */
-const sheet = (phase: string, pending = [], recent = pending, extra = {}) => ({ phase, ended: phase === 'done' ? 'completed' : null, finished: false, pending, recent, ...extra });
+const sheet = (phase: Phase, pending: Activity[] = [], recent = pending, extra: Partial<Sheet> = {}) => ({ phase, ended: phase === 'done' ? 'completed' : null, finished: false, pending, recent, ...extra } as Sheet);
 
-const types = events => events.map(event => (event.call ? `${event.type}:${event.call.id}` : event.type));
+const types = (events: Array<{ type: string, call?: Activity }>) => events.map(event => (event.call ? `${event.type}:${event.call.id}` : event.type));
 
 test('nothing happened between two identical looks', () => {
   for (const fact of [sheet('thinking'), sheet('tool', [call('a')]), sheet('done', [], [call('a')])]) {
@@ -40,7 +42,7 @@ test('a call that came and went between two looks both started and finished', ()
 test('the finished call is handed over as the newer sheet has it, with its failure', () => {
   const running = sheet('tool', [call('a', 'terminal')]);
   const failed = sheet('thinking', [], [call('a', 'terminal', { failed: true })]);
-  const [event] = eventsSince(memoOf(running), failed);
+  const [event] = eventsSince(memoOf(running), failed) as Array<Extract<SheetEvent, { call: Activity }>>;
   assert.equal(event.type, 'finished');
   assert.equal(event.call.failed, true);
 });
@@ -69,7 +71,7 @@ test('the end of a turn is told by how it ended', () => {
 
 test('a turn that was cut short takes its pending calls along: they did not finish', () => {
   const running = sheet('tool', [call('a')]);
-  for (const ended of ['interrupted', 'error']) {
+  for (const ended of ['interrupted', 'error'] as const) {
     const cut = sheet('done', [], [call('a')], { ended });
     assert.deepEqual(types(eventsSince(memoOf(running), cut)), [ended === 'error' ? 'turnBroken' : 'turnStopped']);
   }
@@ -77,7 +79,7 @@ test('a turn that was cut short takes its pending calls along: they did not fini
 });
 
 test('the entry without an id (a context compaction) is not a call', () => {
-  const compaction = { id: null, kind: 'compact', tool: null, detail: null, detailType: null, at: 2, failed: false };
+  const compaction: Activity = { id: null, kind: 'compact', tool: null, detail: null, detailType: null, at: 2, failed: false };
   const events = eventsSince(memoOf(sheet('thinking')), sheet('thinking', [], [compaction]));
   assert.deepEqual(events, []);
 });

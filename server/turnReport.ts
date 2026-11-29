@@ -13,7 +13,6 @@
 import { recapOf } from './toolCatalog.ts';
 import { digestOf } from './digest.ts';
 import { cutAt } from './text.ts';
-import type { Input } from './toolCatalog.ts';
 
 /** As much of an agent's last words as is kept to give the gist of: the gist is in their beginning. */
 const WORDS_MAX = 6000;
@@ -56,7 +55,7 @@ const noReport = (): Notes => ({ recap: null, words: null, report: null, answer:
  *        is kept of the agent's own.
  * @returns the notes with this message heard
  */
-function hear(told: Notes, message: Record<string, unknown>, calls: Array<{name?: unknown, input?: Input}>, lastWords: boolean, own: (words: string) => string = words => words): Notes {
+function hear(told: Notes, message: Record<string, unknown>, calls: Array<{name?: unknown, input?: unknown}>, lastWords: boolean, own: (words: string) => string = words => words): Notes {
   // (a message is written as several lines, one to a block: they are told to be of one message by its id)
   const from = text(message.id);
   const sameMessage = (part: Said|null) => part !== null && from !== null && part.message === from;

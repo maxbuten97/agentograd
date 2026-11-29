@@ -8,10 +8,11 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { redactFacts, LEVELS } from '../server/redact.ts';
+import type { Activity, Kind, Sheet } from '../types/facts.ts';
 
 const T = 1800000000000;
 
-const call = (kind: string, tool: string | null, detail: string | null, detailType: string | number | boolean | string[] | { is: string; } | null | undefined, at = T, failed = false) => ({ kind, tool, detail, detailType, at, failed });
+const call = (kind: Kind, tool: string | null, detail: string | null, detailType: Activity['detailType'], at = T, failed = false): Activity => ({ kind, tool, detail, detailType, at, failed } as Activity);
 
 const EDIT = call('code', 'Edit', 'NAME_FILE.js', 'file', T - 9000);
 const READ = call('research', 'Read', 'NAME_OTHER_FILE.md', 'file', T - 8000);
@@ -52,7 +53,7 @@ const main = () => ({
   report: null,
   letter: null,
   answer: null,
-});
+} as Sheet);
 
 const helper = () => ({
   ...main(),
@@ -69,23 +70,23 @@ const helper = () => ({
   apiRetry: null,
   turnStartedAt: null,
   recent: [{ ...READ }, { ...BASH }],
-});
+} as Sheet);
 
-const idle = () => ({ ...main(), id: 'idle', phase: 'done', ended: 'error', error: 'rate_limit', activity: null, pending: [], apiRetry: null, recent: [] });
+const idle = () => ({ ...main(), id: 'idle', phase: 'done', ended: 'error', error: 'rate_limit', activity: null, pending: [], apiRetry: null, recent: [] } as Sheet);
 
 /** An agent whose turn ran to its end: its sheet carries the gist of what it reported. */
 const finished = () => ({
   ...main(), id: 'finished', phase: 'done', ended: 'completed', activity: { ...EDIT }, pending: [], apiRetry: null, recent: [{ ...EDIT }],
   report: ['TEXT_REPORT: NAME_FILE.js is fixed.', '• TEXT_REPORT_ITEM'].join('\n'),
-});
+} as Sheet);
 
 const sample = () => [main(), helper(), idle(), finished()];
 /** The same sheets as they leave without the gist of the reports: it is sent only when asked for. */
 const withoutReports = () => sample().map(fact => ({ ...fact, report: null }));
 
-const activitiesOf = fact => [fact.activity, ...fact.pending, ...fact.recent].filter(Boolean);
+const activitiesOf = (fact: Sheet) => [fact.activity, ...fact.pending, ...fact.recent].filter(Boolean) as Activity[];
 
-function deepFreeze(value) {
+function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object') {
     Object.values(value).forEach(deepFreeze);
     Object.freeze(value);
@@ -109,7 +110,7 @@ describe('redactFacts: levels', () => {
       assert.deepEqual(plain.map(fact => fact.report), [null, null, null, null], level);
       assert.doesNotMatch(JSON.stringify(plain), /TEXT_REPORT/, level);
       for (const also of [undefined, {}, { digest: false }, { digest: null }, { digest: 'yes' }, { digest: 1 }, { report: true }]) {
-        assert.doesNotMatch(JSON.stringify(redactFacts(sample(), level, also)), /TEXT_REPORT/, `${level}, ${JSON.stringify(also)}: only a plain yes is a yes`);
+        assert.doesNotMatch(JSON.stringify(redactFacts(sample(), level, also as never)), /TEXT_REPORT/, `${level}, ${JSON.stringify(also)}: only a plain yes is a yes`);
       }
 
       const asked = redactFacts(sample(), level, { digest: true });
@@ -161,7 +162,7 @@ describe('redactFacts: levels', () => {
 
   test('names drops a detail whose type is not known to be a file name', () => {
     for (const detailType of [null, undefined, 'text', 'TEXT', 'File', 'path', '', 0, true, ['file'], { is: 'file' }]) {
-      const fact = { ...main(), activity: call('other', 'Skill', 'TEXT_MAYBE', detailType), pending: [], recent: [] };
+      const fact = { ...main(), activity: call('other', 'Skill', 'TEXT_MAYBE', detailType as never), pending: [], recent: [] };
       const [redacted] = redactFacts([fact], 'names');
       assert.equal(redacted.activity!.detail, null, `detailType ${JSON.stringify(detailType)}`);
     }
@@ -230,7 +231,7 @@ describe('redactFacts: what stays the same', () => {
   });
 
   test('ids, times, phases and kinds of work survive every level: the town needs them', () => {
-    const structure = fact => ({
+    const structure = (fact: Sheet) => ({
       id: fact.id,
       role: fact.role,
       parentId: fact.parentId,

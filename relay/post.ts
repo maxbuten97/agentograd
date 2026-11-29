@@ -10,6 +10,7 @@
  */
 
 import crypto from 'crypto';
+import { isRecord, isOneOf } from '../server/record.ts';
 import type { LetterFate, LetterOutcome, QuestionAnswer, WireLetter } from '../types/wire.ts';
 
 /** A request for letters is held this long when there are none: the collector then asks again. */
@@ -73,17 +74,18 @@ function createPost({ outcome, clock = Date.now, holdMs = HOLD_MS, keepMs = KEEP
    * What a computer tells of the letters it was given.
    * @param done what it sent as `done`, as it came (nothing of it is trusted: every item is looked at before it is taken)
    */
-  function settle(userId: string, done: any[]) {
+  function settle(userId: string, done: unknown[]) {
     const mine = letters.get(userId);
     if (!mine) return;
     for (const item of done) {
-      const letter = item && typeof item === 'object' && typeof item.id === 'string' ? mine.get(item.id) : null;
+      if (!isRecord(item) || typeof item.id !== 'string') continue;
+      const letter = mine.get(item.id);
       if (!letter) continue;
       if (item.outcome === 'waiting') {
         if (letter.saidWaiting) continue;
         letter.saidWaiting = true;
         outcome(userId, letter, 'waiting');
-      } else if (FINAL.has(item.outcome)) {
+      } else if (isOneOf(FINAL, item.outcome)) {
         mine.delete(letter.id);
         outcome(userId, letter, item.outcome);
       }

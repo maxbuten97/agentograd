@@ -4,6 +4,9 @@
 
 import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Weather } from '../types/facts.ts';
+import type { Actor } from '../public/js/sim/actor.ts';
+import type { TownLimit } from '../public/js/sim/director.ts';
 
 describe('the camera of the town', () => {
   let Camera: typeof import('../public/js/ui/camera.ts').Camera;
@@ -13,7 +16,8 @@ describe('the camera of the town', () => {
     [{ Camera }, { WORLD }] = await Promise.all([import('../public/js/ui/camera.ts'), import('../public/js/world/map.ts')]);
   });
 
-  const actor = (id: string, mode: string, x = 100) => ({ id, x, intent: { mode } });
+  type Mode = Parameters<InstanceType<typeof Camera>['pick']>[0][number]['intent']['mode'];
+  const actor = (id: string, mode: Mode, x = 100) => ({ id, x, intent: { mode } });
   const VIEW = 300;
 
   test('left to itself it watches whoever is most worth watching', () => {
@@ -26,7 +30,7 @@ describe('the camera of the town', () => {
     camera.pick(cast, cast[1], 2000);
     assert.equal(camera.selectedId, 'c');
     // every stage of an agent's day has its worth
-    const order = ['attention', 'work', 'supervise', 'break', 'leisure', 'home', 'sleep'];
+    const order: Mode[] = ['attention', 'work', 'supervise', 'break', 'leisure', 'home', 'sleep'];
     for (let i = 0; i < order.length - 1; i++) {
       const pair = [actor('lower', order[i + 1]), actor('higher', order[i])];
       const fresh = new Camera();
@@ -76,7 +80,7 @@ describe('the camera of the town', () => {
     assert.equal(camera.selectedId, 'a', 'not even for somebody who waits for the person');
     // a helper can be picked too: it is no agent of the cast, and is kept all the same
     camera.select('a/bot-1');
-    camera.pick(cast, { id: 'a/bot-1', x: 0 }, 99000);
+    camera.pick(cast, { id: 'a/bot-1', x: 0 } as { id: string }, 99000);
     assert.equal(camera.selectedId, 'a/bot-1');
     // whoever was picked has left town: nobody is watched, and nobody is chosen instead
     camera.pick(cast, null, 100000);
@@ -187,16 +191,16 @@ describe('what the page says in words', () => {
   });
 
   const NOON = new Date(2026, 10, 24, 12);
-  const overcast = { sky: 'overcast', force: 0, tempC: 3, windKmh: 4, windFrom: 90, cloud: 100, snowCm: 0, south: false, sun: null, offsetMin: 420, at: NOON.getTime() };
+  const overcast: Weather = { sky: 'overcast', force: 0, tempC: 3, windKmh: 4, windFrom: 90, cloud: 100, snowCm: 0, south: false, sun: null, offsetMin: 420, at: NOON.getTime() };
   const agent = (name: string, more = {}) => ({
     kind: 'agent', name, arrived: true, spot: { zone: 'desk' }, intent: { mode: 'work', thinking: true },
     fact: { project: 'shop', phase: 'thinking', apiRetry: null, ended: null }, ...more,
-  });
+  } as Actor<'agent'>);
 
   test('the scene for whoever cannot see it: a limit that holds the town up, the weather when it is known, then everybody', () => {
     const calendar = weather.airOf(null, NOON);
     const report = weather.airOf(overcast, NOON);
-    const bot = { kind: 'bot', name: 'БОТ-1', arrived: false, spot: { zone: 'botbay' }, intent: { mode: 'work', thinking: true }, fact: { phase: 'thinking', apiRetry: null } };
+    const bot = { kind: 'bot', name: 'БОТ-1', arrived: false, spot: { zone: 'botbay' }, intent: { mode: 'work', thinking: true }, fact: { phase: 'thinking', apiRetry: null } } as Actor<'bot'>;
     const actors = [agent('БАЙТ'), agent('ПИНГ', { fact: { project: null, phase: 'thinking', apiRetry: null } }), bot];
     assert.deepEqual(notices.sceneLines({ actors, air: calendar, place: null, limit: null }), [
       'байт (shop): думает… — офис · за столом',
@@ -206,7 +210,7 @@ describe('what the page says in words', () => {
     assert.deepEqual(notices.sceneLines({ actors: [], air: report, place: 'Томск', limit: null }), ['погода (томск): +3° пасмурно']);
     assert.deepEqual(notices.sceneLines({ actors: [], air: report, place: null, limit: null }), ['погода: +3° пасмурно']);
     assert.deepEqual(notices.sceneLines({ actors: [], air: calendar, place: 'Томск', limit: null }), [], 'a guess by the calendar is not told as the weather');
-    const limit = { kind: 'hours', model: null, resetsAt: 1, leftMs: 1, until: '14:00' };
+    const limit = { kind: 'hours', model: null, resetsAt: 1, leftMs: 1, until: '14:00' } as TownLimit;
     assert.deepEqual(notices.sceneLines({ actors: [agent('БАЙТ')], air: report, place: 'Томск', limit }), [
       '5-часовой лимит до 14:00',
       'погода (томск): +3° пасмурно',
@@ -216,9 +220,10 @@ describe('what the page says in words', () => {
   });
 
   test('an empty town says why it is empty, and what to do about it; a town whose facts have stopped coming says that', () => {
-    const source = (connected: boolean | null, more = {}) => ({ denied: false, connected, lost: false, meta: { collector: { online: false, seenAt: null } }, ...more });
-    const notice = town => notices.townNotice({ demo: false, inTelegram: false, residents: 0, source: source(true), ...town });
-    const heading = town => (notice(town) || [null])[0];
+    type TownArgs = Parameters<typeof notices.townNotice>[0];
+    const source = (connected: boolean | null, more: Partial<TownArgs['source']> = {}): TownArgs['source'] => ({ denied: false, connected, lost: false, meta: { collector: { online: false, seenAt: null } }, ...more });
+    const notice = (town: Partial<TownArgs>) => notices.townNotice({ demo: false, inTelegram: false, residents: 0, source: source(true), ...town });
+    const heading = (town: Partial<TownArgs>) => (notice(town) || [null])[0];
     assert.equal(notice({ demo: true }), null, 'the demo is never empty');
     assert.equal(notice({ residents: 2 }), null);
     assert.equal(notice({ source: source(null) }), null, 'still asking');
@@ -242,7 +247,7 @@ describe('what the page says in words', () => {
   });
 
   test('the help says whose weather the town has, and how to change that', () => {
-    const help = town => notices.weatherHelp({ demo: false, inTelegram: false, known: true, place: null, ...town });
+    const help = (town: Partial<Parameters<typeof notices.weatherHelp>[0]>) => notices.weatherHelp({ demo: false, inTelegram: false, known: true, place: null, ...town });
     assert.deepEqual(help({ demo: true }), ['В ДЕМО ПОГОДА ВЫДУМАНА, КАК И ЖИТЕЛИ.']);
     assert.deepEqual(help({ known: false }), ['ПОГОДА НЕ ИЗВЕСТНА. ВАШ ГОРОД: КНОПКА ⚙ ВВЕРХУ']);
     assert.deepEqual(help({ known: false, inTelegram: true }), ['ПОГОДА НЕ ИЗВЕСТНА. ВАШ ГОРОД: СБОРЩИК С --CITY ГОРОД']);

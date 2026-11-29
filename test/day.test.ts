@@ -20,6 +20,8 @@ import { createNotifier } from '../relay/notifier.ts';
 import { createDayLines } from '../relay/status.ts';
 import { loadTown } from '../relay/town.ts';
 import { wire } from '../testkit/wire.ts';
+import type { Activity, DayReport, Fact, Identity, Sheet } from '../types/facts.ts';
+import type { Entry } from '../server/jsonl.ts';
 
 /** The town's reading and wording, as the relay loads them. */
 let town: Awaited<ReturnType<typeof loadTown>>;
@@ -38,7 +40,7 @@ const NOON = new Date(2026, 10, 22, 12, 0, 0).getTime();
 const SEC = 1000;
 const MIN = 60e3;
 const at = (ms: number) => new Date(ms).toISOString();
-const IDENTITY = { id: 's1', role: 'main', parentId: null, title: null, agentType: null, finished: false };
+const IDENTITY: Identity = { id: 's1', role: 'main', parentId: null, title: null, agentType: null, finished: false };
 const NO_REST = { sessions: 0, ...noWork() };
 
 // ---- transcript entries --------------------------------------------------------------------------
@@ -81,13 +83,13 @@ function turn(start: number, calls: number, { failEvery = 0 } = {}) {
   return entries;
 }
 
-const feed = (entries, state = createState()) => {
+const feed = (entries: Entry[], state = createState()) => {
   for (const entry of entries) applyEntry(state, entry);
   return state;
 };
 /** The numbers of the day a state has counted. */
-const dayOf = state => {
-  const { turns, workMs, calls, failed, files } = toDayFact(state);
+const dayOf = (state: ReturnType<typeof createState>) => {
+  const { turns, workMs, calls, failed, files } = toDayFact(state)!;
   return { turns, workMs, calls, failed, files };
 };
 
@@ -158,7 +160,7 @@ test('a turn that goes on after its end without a new prompt is the same turn: c
 
 test('a compaction is no turn and its time is nobody\'s work, however it is logged', () => {
   const later = NOON + 190 * MIN;
-  const logged = [
+  const logged: Array<[string, Entry[]]> = [
     ['a request and the boundary', [request(later), boundary(later + MIN)]],
     ['a request that is retried', [request(later), retry(later + 10 * SEC), request(later + 20 * SEC), boundary(later + MIN)]],
     ['a command of the person, then the boundary', [prompt(later), boundary(later + MIN)]],
@@ -183,7 +185,7 @@ test('a compaction is no turn and its time is nobody\'s work, however it is logg
 
 test('a prompt that finds the context full begins a turn of its own: the compaction the harness makes first is not that turn, and takes nothing from it', () => {
   const later = NOON + 190 * MIN;
-  const logged = [
+  const logged: Array<[string, Entry[]]> = [
     // as 2.1.326–2.1.332 write it: the summary was made beforehand, and the boundary comes at once
     ['the boundary at once, then the summary made beforehand', [prompt(later), boundaryOf(later + SEC, 'auto'), summary(later - 60 * MIN)]],
     ['a request that compacts, then the boundary', [prompt(later), request(later + SEC), boundaryOf(later + MIN, 'auto'), summary(later + MIN)]],
@@ -327,7 +329,7 @@ test('offsetAtTime finds the first line of a moment in a long file, wherever it 
   const size = fs.statSync(file).size;
   for (const index of [0, 1, 57, 199, 200, 311, 399]) {
     const offset = offsetAtTime(file, size, NOON + index * MIN);
-    const found = [];
+    const found: Entry[] = [];
     readForward(file, offset, size, entry => found.push(entry));
     const dated = found.filter(entry => entry.timestamp);
     assert.equal(dated[0].timestamp, at(NOON + index * MIN), `asked for entry ${index}`);
@@ -336,7 +338,7 @@ test('offsetAtTime finds the first line of a moment in a long file, wherever it 
   assert.equal(offsetAtTime(file, size, NOON - MIN), 0, 'a moment before the file begins');
   assert.equal(offsetAtTime(file, size, NOON + 1000 * MIN), size, 'a moment after it ends');
   // between two entries: the later one
-  const between = [];
+  const between: Entry[] = [];
   readForward(file, offsetAtTime(file, size, NOON + 10 * MIN + 1), size, entry => between.push(entry));
   assert.equal(between.filter(entry => entry.timestamp)[0].timestamp, at(NOON + 11 * MIN));
 });
@@ -346,7 +348,7 @@ test('readForward hands over every entry once and stops at the last complete lin
   const file = writeTranscript(t, entries);
   fs.appendFileSync(file, '{"type":"api-request","timestamp":"2026-11-22T'); // a line that is still being written
   const size = fs.statSync(file).size;
-  const seen = [];
+  const seen: Entry[] = [];
   const read = readForward(file, 0, size, entry => seen.push(entry));
   assert.equal(seen.filter(entry => entry.type === 'api-request').length, 50);
   assert.ok(read.offset < size, 'the unfinished line is left for the next reading');
@@ -361,7 +363,8 @@ test('readForward hands over every entry once and stops at the last complete lin
  * A folder of transcripts and a watcher over it. `sessions` maps a file name (inside the project
  * folder) to its entries, or to { entries, modified } when the file was last written before `now`.
  */
-function watcherOver(t: test.TestContext, sessions, now: number, config = {}) {
+type Sessions = Record<string, Entry[] | { entries: Entry[]; modified: number }>;
+function watcherOver(t: test.TestContext, sessions: Sessions, now: number, config: { tail?: Partial<typeof serverConfig.tail> } = {}) {
   const projectsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-projects-'));
   t.after(() => fs.rmSync(projectsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   for (const [name, given] of Object.entries(sessions)) {
@@ -381,7 +384,7 @@ function watcherOver(t: test.TestContext, sessions, now: number, config = {}) {
 }
 
 const helperOf = (session: string, name: string) => path.join(session, 'subagents', `agent-${name}.jsonl`);
-const rowsById = report => Object.fromEntries(report.sessions.map(row => [row.id, row]));
+const rowsById = (report: DayReport) => Object.fromEntries(report.sessions.map(row => [row.id, row]));
 
 test('the day is read from its beginning, however short the tail of the transcript is', t => {
   // forty calls today; the tail alone would hold a handful of them
@@ -490,7 +493,7 @@ test('the report does not depend on having been asked for while a session was st
 test('transcripts that only the totals need are read a few at a time', t => {
   const midnight = startOfDay(NOON);
   const now = midnight + 23 * 60 * MIN;
-  const sessions = {};
+  const sessions: Sessions = {};
   for (let i = 0; i < 7; i++) sessions[`past-${i}.jsonl`] = { entries: turn(midnight + (10 + i) * MIN, 1 + i), modified: midnight + 60 * MIN };
   const { watcher, look } = watcherOver(t, sessions, now);
   assert.equal(watcher.dayReport(now).sessions.length, 3);
@@ -516,7 +519,7 @@ test('helpers that worked today have a row even when their session did nothing i
 
 test('the report lists the busiest sessions and sums up the rest: its totals are of all of them', t => {
   const now = NOON;
-  const sessions = {};
+  const sessions: Sessions = {};
   for (let i = 0; i < 30; i++) sessions[`s${String(i).padStart(2, '0')}.jsonl`] = turn(NOON - 100 * MIN + i * MIN, 1 + (i % 5));
   const { watcher } = watcherOver(t, sessions, now);
   const report = watcher.dayReport(now);
@@ -609,8 +612,8 @@ test('the fact sheet carries the score of the turn through the relay; a sheet wi
 test('the hub adds up the days of a person\'s computers, each counted once', () => {
   const OFFLINE = 45e3;
   const hub = new Hub({ offlineMs: OFFLINE, keepMs: 12 * 3600e3, maxViewersPerUser: 8, maxMachinesPerUser: 8 });
-  const day = (date: string, sessions: { id: string; calls: number; }[], rest = NO_REST) => ({ day: cleanDay({ date, sessions, rest }) });
-  const ids = view => view.day.sessions.map(row => [row.id, row.calls]).sort();
+  const day = (date: string, sessions: { id: string; calls: number; }[], rest: unknown = NO_REST) => ({ day: cleanDay({ date, sessions, rest }) });
+  const ids = (view: ReturnType<typeof hub.view>) => view.day!.sessions.map(row => [row.id, row.calls]).sort();
   assert.equal(hub.view('anna', NOON).day, null);
 
   // a laptop that reported yesterday's day and was switched off long ago
@@ -654,15 +657,15 @@ test('the summary puts the busiest first, marks who is at work, and adds the res
 });
 
 test('who is at work is asked of the town\'s own reading of the fact sheets', () => {
-  const sheet = (id: string, changes) => ({ ...IDENTITY, id, phase: 'done', ended: 'completed', lastEventAt: NOON, turnStartedAt: NOON - 10 * MIN, pending: [], recent: [], ...changes });
+  const sheet = (id: string, changes?: Partial<Fact>) => ({ ...IDENTITY, id, phase: 'done', ended: 'completed', lastEventAt: NOON, turnStartedAt: NOON - 10 * MIN, pending: [], recent: [], ...changes } as Fact);
   const facts = [
     sheet('working', { phase: 'thinking' }),
-    sheet('asking', { phase: 'tool', pending: [{ id: 'q', kind: 'ask', at: NOON }] }),
+    sheet('asking', { phase: 'tool', pending: [{ id: 'q', kind: 'ask', at: NOON } as Activity] }),
     sheet('resting'),
     sheet('with-helpers'),
     sheet('with-helpers/h1', { role: 'sub', parentId: 'with-helpers', phase: 'thinking' }),
     // closed in the middle of a command hours ago: the sheet still says "tool", the town does not take it for running
-    sheet('abandoned', { phase: 'tool', lastEventAt: NOON - 5 * 60 * MIN, pending: [{ id: 'c', kind: 'terminal', at: NOON - 5 * 60 * MIN }] }),
+    sheet('abandoned', { phase: 'tool', lastEventAt: NOON - 5 * 60 * MIN, pending: [{ id: 'c', kind: 'terminal', at: NOON - 5 * 60 * MIN } as Activity] }),
   ];
   assert.deepEqual([...presence.sessionsAtWork(facts, NOON + 1000, tiers)].sort(), ['asking', 'with-helpers', 'working']);
   assert.deepEqual([...presence.sessionsAtWork([], NOON, tiers)], []);
@@ -690,7 +693,7 @@ test('the score of the panel: from the fullest wording to the shortest; "from" w
   assert.equal(text.turnScore(sheet, NOON + 60 * MIN)[0], 'ХОД: 1 Ч 12 МИН · ДЕЙСТВИЙ: 34 · ФАЙЛОВ: 5 · ОШИБОК: 1', 'the turn has run up to the moment it is asked about');
   assert.deepEqual(text.turnScore({ ...sheet, turnStartedAt: null, turn: { calls: 7, failed: 0, files: 2 } }, NOON), ['ДЕЙСТВИЙ: ОТ 7 · ФАЙЛОВ: ОТ 2', 'ДЕЙСТВИЙ: ОТ 7']);
   assert.deepEqual(text.turnScore({ ...sheet, turn: { calls: 0, failed: 0, files: 0 } }, NOON), []);
-  assert.deepEqual(text.turnScore({ phase: 'done', lastEventAt: NOON, turnStartedAt: null }, NOON), [], 'a sheet of a server that does not count');
+  assert.deepEqual(text.turnScore({ phase: 'done', lastEventAt: NOON, turnStartedAt: null } as Sheet, NOON), [], 'a sheet of a server that does not count');
   for (const wordings of [text.turnScore(sheet, NOON), text.turnScore({ ...sheet, turn: { calls: 7, failed: 0, files: 2 } }, NOON)]) {
     wordings.slice(1).forEach((wording, i) => assert.ok(wording.length < wordings[i].length, `${wording} is shorter than ${wordings[i]}`));
   }
@@ -700,7 +703,7 @@ test('the message about a finished turn says what the turn did, when the whole t
   const sheet = (phase: string, lastEventAt: number, extra = {}) => cleanFacts(wire([{
     ...IDENTITY, project: 'shop', phase, ended: phase === 'done' ? 'completed' : null, endId: phase === 'done' ? `end-${lastEventAt}` : null,
     lastEventAt, turnStartedAt: NOON, turn: { calls: 34, failed: 1, files: 5 }, pending: [], recent: [], ...extra,
-  }]), 0);
+  }]), 0)!;
   const notifier = inWords(createNotifier(town));
   notifier.review('u', sheet('thinking', NOON + 1000), NOON + 2000, { watched: false });
   const [message] = notifier.review('u', sheet('done', NOON + 12 * MIN), NOON + 12 * MIN + 1000, { watched: false });

@@ -5,6 +5,7 @@
  */
 
 import { cutAt } from '../server/text.ts';
+import { isRecord, isNumber, isWhole, isOneOf } from '../server/record.ts';
 import type { Fact, Activity, Question, Limit, DayReport, Weather, Kind, Phase, Ending, Tally, Work, Sky, Sun } from '../types/facts.ts';
 
 const KINDS: Set<Kind> = new Set(['code', 'research', 'terminal', 'web', 'delegate', 'plan', 'ask', 'integration', 'report', 'other', 'compact']);
@@ -14,11 +15,12 @@ const LIMITS = { agents: 60, recent: 14, pending: 8, daySessions: 40, unlistedSe
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 24 * 3600e3;
 
-// What these look at is a piece of a report as it came: whatever was sent, of any type to the compiler
-// until it is looked at. (A number is told by Number.isFinite and its like, which the compiler does not follow.)
+// What these look at is a piece of a report as it came: whatever was sent, of no known type until it
+// is looked at — and the compiler lets nothing of it be used before that.
 const text = (value: unknown, max: number) => (typeof value === 'string' && value ? cutAt(value, max) : null);
-const count = (value: any): number|null => (Number.isSafeInteger(value) && value >= 0 ? value : null);
-const record = (value: unknown): Record<string, any> => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+const count = (value: unknown): number|null => (isWhole(value) && value >= 0 ? value : null);
+/** What was sent as a record, or a record of nothing: whatever is then asked of it is not there. */
+const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 
 /** Counters of work: whatever is not a count counts as nothing done. */
 function cleanTally(raw: unknown): Tally {
@@ -30,8 +32,8 @@ function cleanTally(raw: unknown): Tally {
  * @param raw one call of a tool as the collector sent it (not trusted, like the rest)
  * @param moment moves a moment of the sender's clock onto the relay's; null for what is no moment
  */
-function cleanActivity(raw: any, moment: (value: unknown) => number|null): Activity|null {
-  if (!raw || typeof raw !== 'object' || !KINDS.has(raw.kind)) return null;
+function cleanActivity(raw: unknown, moment: (value: unknown) => number|null): Activity|null {
+  if (!isRecord(raw) || !isOneOf(KINDS, raw.kind)) return null;
   const at = moment(raw.at);
   if (at === null) return null;
   const detail = text(raw.detail, 120);
@@ -107,8 +109,8 @@ const plain = (raw: unknown, max: number, lines: boolean) => {
  * (a question that is not all there cannot be put to anybody).
  * @param raw what the collector sent as `question` (nothing of it is trusted: every field is looked at before it is taken)
  */
-function cleanQuestion(raw: any): Question|null {
-  if (!raw || typeof raw !== 'object' || typeof raw.key !== 'string' || !ASK_KEY.test(raw.key)) return null;
+function cleanQuestion(raw: unknown): Question|null {
+  if (!isRecord(raw) || typeof raw.key !== 'string' || !ASK_KEY.test(raw.key)) return null;
   if (!Array.isArray(raw.items) || raw.items.length < 1 || raw.items.length > ASK.items) return null;
   const items = [];
   for (const given of raw.items) {
@@ -141,24 +143,24 @@ const MOMENT_MAX = 8.64e15;
  * @param raw what the collector sent as `limit` (not trusted, like the rest)
  * @returns null when there is no usable limit
  */
-function cleanLimit(raw: any): Limit|null {
-  if (!raw || typeof raw !== 'object' || !LIMIT_KINDS.has(raw.kind)) return null;
+function cleanLimit(raw: unknown): Limit|null {
+  if (!isRecord(raw) || !isOneOf(LIMIT_KINDS, raw.kind)) return null;
   const at = raw.resetsAt;
-  return { kind: raw.kind, resetsAt: Number.isFinite(at) && at > 0 && at <= MOMENT_MAX ? Math.round(at) : null };
+  return { kind: raw.kind, resetsAt: isNumber(at) && at > 0 && at <= MOMENT_MAX ? Math.round(at) : null };
 }
 
 /**
  * @param raw one sheet as the collector sent it (not trusted, like the rest)
  * @param moment moves a moment of the sender's clock onto the relay's; null for what is no moment
  */
-function cleanFact(raw: any, moment: (value: unknown) => number|null): Fact|null {
-  if (!raw || typeof raw !== 'object') return null;
+function cleanFact(raw: unknown, moment: (value: unknown) => number|null): Fact|null {
+  if (!isRecord(raw)) return null;
   const id = text(raw.id, 160);
   const lastEventAt = moment(raw.lastEventAt);
-  if (!id || lastEventAt === null || !PHASES.has(raw.phase) || (raw.role !== 'main' && raw.role !== 'sub')) return null;
+  if (!id || lastEventAt === null || !isOneOf(PHASES, raw.phase) || (raw.role !== 'main' && raw.role !== 'sub')) return null;
   // (what is left of a list when `filter(Boolean)` has taken out the calls that were none: calls)
   const activities = (list: unknown, max: number) => (Array.isArray(list) ? list.slice(-max).map(item => cleanActivity(item, moment)).filter(Boolean) as Activity[] : []);
-  const retry = raw.apiRetry && typeof raw.apiRetry === 'object' ? raw.apiRetry : null;
+  const retry = raw.apiRetry && typeof raw.apiRetry === 'object' ? record(raw.apiRetry) : null;
   // a letter is written to an agent, not to a helper
   const letter = raw.role === 'main' && typeof raw.letter === 'string' && LETTER.test(raw.letter) ? raw.letter : null;
   return {
@@ -173,7 +175,7 @@ function cleanFact(raw: any, moment: (value: unknown) => number|null): Fact|null
     model: text(raw.model, 60),
     entrypoint: text(raw.entrypoint, 40),
     phase: raw.phase,
-    ended: ENDINGS.has(raw.ended) ? raw.ended : null,
+    ended: isOneOf(ENDINGS, raw.ended) ? raw.ended : null,
     endId: raw.phase === 'done' ? text(raw.endId, 40) : null,
     error: text(raw.error, 60),
     // a limit is what broke a turn off: a sheet of a turn that runs, or ended otherwise, has none
@@ -204,7 +206,7 @@ function cleanFact(raw: any, moment: (value: unknown) => number|null): Fact|null
  * @param work the record as it was sent (not trusted: every count is looked at)
  * @param sessions how many sessions it is the work of: nobody works more than a day in a day
  */
-function cleanWork(work: Record<string, any>, sessions: number): Work {
+function cleanWork(work: Record<string, unknown>, sessions: number): Work {
   const given = record(work.kinds);
   const kinds: Work['kinds'] = {};
   for (const kind of KINDS) {
@@ -226,8 +228,8 @@ function cleanWork(work: Record<string, any>, sessions: number): Work {
  * @returns null when there is no usable report;
  *          `rest` is the work of the sessions that are not listed (of none, when it was not sent)
  */
-function cleanDay(raw: any): DayReport|null {
-  if (!raw || typeof raw !== 'object' || typeof raw.date !== 'string' || !DATE.test(raw.date) || !Array.isArray(raw.sessions)) return null;
+function cleanDay(raw: unknown): DayReport|null {
+  if (!isRecord(raw) || typeof raw.date !== 'string' || !DATE.test(raw.date) || !Array.isArray(raw.sessions)) return null;
   const sessions = [];
   for (const item of raw.sessions.slice(0, LIMITS.daySessions)) {
     const row = record(item);
@@ -247,7 +249,7 @@ function cleanDay(raw: any): DayReport|null {
 function cleanFacts(raw: unknown, shift: number): Fact[]|null {
   if (!Number.isFinite(shift)) throw new TypeError('cleanFacts: the clock shift must be a finite number of milliseconds');
   if (!Array.isArray(raw)) return null;
-  const moment = (value: any): number|null => (Number.isFinite(value) && value > 0 ? Math.round(value + shift) : null);
+  const moment = (value: unknown): number|null => (isNumber(value) && value > 0 ? Math.round(value + shift) : null);
   // (what is left when `filter(Boolean)` has taken out the sheets that were none: sheets)
   return raw.slice(0, LIMITS.agents).map(item => cleanFact(item, moment)).filter(Boolean) as Fact[];
 }
@@ -256,7 +258,7 @@ const SKIES: Set<Sky> = new Set(['clear', 'cloudy', 'overcast', 'fog', 'rain', '
 const FALLING: Set<Sky> = new Set(['rain', 'snow', 'storm']);
 
 /** A number put on the whole numbers between `min` and `max` (a zero without a minus); null for what is not a number. */
-const within = (value: any, min: number, max: number): number|null => (Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) || 0 : null);
+const within = (value: unknown, min: number, max: number): number|null => (isNumber(value) ? Math.min(max, Math.max(min, Math.round(value))) || 0 : null);
 
 /**
  * Sunrise and sunset as hours of the place's day, to the half hour as a collector gives them (see
@@ -264,7 +266,7 @@ const within = (value: any, min: number, max: number): number|null => (Number.is
  */
 function cleanSun(raw: unknown): Sun|null {
   const sun = record(raw);
-  const hour = (value: any): number|null => (Number.isFinite(value) && value >= 0 && value <= 24 ? Math.round(value * 2) / 2 : null);
+  const hour = (value: unknown): number|null => (isNumber(value) && value >= 0 && value <= 24 ? Math.round(value * 2) / 2 : null);
   const rise = hour(sun.rise);
   const set = hour(sun.set);
   const offsetMin = within(sun.offsetMin, -14 * 60, 14 * 60);
@@ -280,9 +282,9 @@ function cleanSun(raw: unknown): Sun|null {
  */
 function cleanWeather(raw: unknown): Weather|null {
   const given = record(raw);
-  const at = Number.isFinite(given.at) && given.at > 0 ? Math.round(given.at) : null;
+  const at = isNumber(given.at) && given.at > 0 ? Math.round(given.at) : null;
   const tempC = within(given.tempC, -90, 60);
-  if (!SKIES.has(given.sky) || at === null || tempC === null) return null;
+  if (!isOneOf(SKIES, given.sky) || at === null || tempC === null) return null;
   const force = within(given.force, 0, 3) || 0;
   const sun = cleanSun(given.sun);
   // How the clock of the place stands. A collector of an earlier version says it only together with

@@ -42,7 +42,7 @@ noBrowsers(folder);
 const skip = !windows && 'a shortcut is a thing of Windows';
 const keeper = { node: 'C:\\Program Files\\nodejs\\node.exe', script: 'C:\\Мои проекты\\Агентоград\\keeper.ts', cwd: 'C:\\Мои проекты\\Агентоград' };
 const says = { target: keeper.node, args: `"${keeper.script}" start`, cwd: keeper.cwd, note: 'заметка' };
-const PLACES = Object.keys(shortcut.PLACES);
+const PLACES = Object.keys(shortcut.PLACES) as Array<keyof typeof shortcut.PLACES>;
 
 /** The emblem as a file of the test's own. */
 function emblemFile() {
@@ -127,7 +127,7 @@ describe('keeper/shortcut.ts: a shortcut in one of the person\'s own folders', (
     // (Only reading is tried: Windows has folders by other names too, outside any profile, and a test
     // must not be the one to find out what a mistake here would write into them. Making and removing
     // go through the same door.)
-    for (const place of ['Fonts', 'System', 'startup', '', 'constructor', '__proto__']) assert.throws(() => shortcut.read(place, LINK_NAME), TypeError, place);
+    for (const place of ['Fonts', 'System', 'startup', '', 'constructor', '__proto__']) assert.throws(() => shortcut.read(place as never, LINK_NAME), TypeError, place);
   });
 
   test('elsewhere than on Windows: said to be arranged for Windows only', { skip: windows && 'this is Windows' }, () => {
@@ -249,7 +249,7 @@ describe('keeper/window.ts: the town in a window of its own', () => {
 
     const broken = computer(folder);
     broken.put('Chrome', { content: 'this is no program\n' });
-    await assert.rejects(show('http://localhost:1', broken.dirs), error => /^Chrome: /.test(error.message));
+    await assert.rejects(show('http://localhost:1', broken.dirs), (error: Error) => /^Chrome: /.test(error.message));
   });
 
   test('elsewhere than on Windows no browser is looked for', { skip: windows && 'this is Windows' }, async () => {

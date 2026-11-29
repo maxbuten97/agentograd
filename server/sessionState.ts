@@ -44,6 +44,7 @@ import { createBook, accrue, turnBegins, requestStarts, turnWorks, callIssued, r
 import { noReport, hear, conclude } from './turnReport.ts';
 import { limitOf } from './limit.ts';
 import { letterOf, withoutQuote } from './letterText.ts';
+import { isRecord, isNumber, isOneOf } from './record.ts';
 import type { Sheet, Identity, Activity, Phase, Ending, Limit, ApiRetry, Work } from '../types/facts.ts';
 import type { Entry } from './jsonl.ts';
 import type { Book } from './turnBook.ts';
@@ -93,8 +94,12 @@ const TURN_ENDING_STOPS = new Set(['end_turn', 'stop_sequence', 'max_tokens', 'r
 /** The harness writes this fixed text as a user entry when the user interrupts a turn. */
 const INTERRUPT_MARKER = /^\[Request interrupted by user/;
 
+/** A call of a tool in a message of the agent: a block that says it is one and has an id. What it calls, and with what, is whatever stands there. */
+type ToolUse = Record<string, unknown> & {id: string, name?: unknown, input?: unknown};
+const isToolUse = (block: unknown): block is ToolUse => isRecord(block) && block.type === 'tool_use' && typeof block.id === 'string';
+
 const STATE_BEARING_TYPES = new Set(['api-request', 'assistant', 'user', 'system']);
-const isStateBearing = (entry: Entry) => STATE_BEARING_TYPES.has(entry.type);
+const isStateBearing = (entry: Entry) => isOneOf(STATE_BEARING_TYPES, entry.type);
 
 function createState(): State {
   return {
@@ -184,9 +189,11 @@ function stamp(state: State, entry: Entry): number {
 
 /** @param state @param entry */
 function noteContext(state: State, entry: Entry) {
-  if (text(entry.cwd)) state.cwd = entry.cwd;
+  const cwd = text(entry.cwd);
+  if (cwd) state.cwd = cwd;
   if (typeof entry.gitBranch === 'string') state.branch = entry.gitBranch || null;
-  if (text(entry.entrypoint)) state.entrypoint = entry.entrypoint;
+  const entrypoint = text(entry.entrypoint);
+  if (entrypoint) state.entrypoint = entrypoint;
 }
 
 /** @param state @param activity */
@@ -217,14 +224,17 @@ function finishTurn(state: State, entry: Entry, at: number, how: Ending, error: 
 function applyAssistant(state: State, entry: Entry) {
   const at = stamp(state, entry);
   noteContext(state, entry);
-  const message = entry.message && typeof entry.message === 'object' ? entry.message : {};
-  if (text(message.model) && message.model !== '<synthetic>') state.model = message.model;
+  // (a message that is no record has nothing to be asked for: no model, no content, no reason to stop)
+  const message: Record<string, unknown> = isRecord(entry.message) ? entry.message : {};
+  const model = text(message.model);
+  if (model && model !== '<synthetic>') state.model = model;
   state.apiRetry = null;
 
-  // (a block of the message is as little vouched for as the entry it is in: of any type until it is looked at)
-  const calls = (Array.isArray(message.content) ? message.content : []).filter((block: any) => block && block.type === 'tool_use' && typeof block.id === 'string');
+  // (a block of the message is as little vouched for as the entry it is in: of no known type until it is looked at)
+  const calls = (Array.isArray(message.content) ? message.content : []).filter(isToolUse);
   const issuedTool = calls.length > 0;
-  const lastWords = !issuedTool && (entry.isApiErrorMessage === true || TURN_ENDING_STOPS.has(message.stop_reason));
+  const endsTurn = isOneOf(TURN_ENDING_STOPS, message.stop_reason);
+  const lastWords = !issuedTool && (entry.isApiErrorMessage === true || endsTurn);
   // whose work this is must be settled before it is counted
   takeUp(state);
   atWork(state, at, !lastWords);
@@ -247,7 +257,7 @@ function applyAssistant(state: State, entry: Entry) {
 
   if (issuedTool) runs(state, 'tool');
   else if (entry.isApiErrorMessage === true) finishTurn(state, entry, at, 'error', text(entry.error) || 'api_error');
-  else if (TURN_ENDING_STOPS.has(message.stop_reason)) finishTurn(state, entry, at, 'completed');
+  else if (endsTurn) finishTurn(state, entry, at, 'completed');
   // a text/thinking block of a response that will go on to call tools
   else if (state.phase !== 'tool') runs(state, 'thinking');
 }
@@ -256,7 +266,7 @@ function applyAssistant(state: State, entry: Entry) {
 function applyUser(state: State, entry: Entry) {
   const at = stamp(state, entry);
   noteContext(state, entry);
-  const content = entry.message ? entry.message.content : null;
+  const content = isRecord(entry.message) ? entry.message.content : null;
   const blocks = Array.isArray(content) ? content : [];
 
   const results = blocks.filter(block => block && block.type === 'tool_result');
@@ -287,7 +297,7 @@ function applyUser(state: State, entry: Entry) {
     return;
   }
   // a prompt begins a turn only when the model takes it up (see takeUp): until then it waits
-  const origin = entry.origin && typeof entry.origin.kind === 'string' ? entry.origin.kind : null;
+  const origin = isRecord(entry.origin) && typeof entry.origin.kind === 'string' ? entry.origin.kind : null;
   if (origin !== null || typeof entry.promptSource === 'string') {
     // (a letter is handed to the session by a hook, and what a hook hands over the harness writes
     // down as a notification: a person who types the mark of a letter has written no letter)
@@ -301,7 +311,7 @@ function applyRequest(state: State, entry: Entry) {
   // The model the session works on is the one it asks. (A request that is refused has no answer to
   // name a model: whose limit it ran into is known from here. Transcripts of harnesses that wrote
   // no requests name the model in the answers only.)
-  const asked = entry.params && typeof entry.params === 'object' ? text(entry.params.model) : null;
+  const asked = isRecord(entry.params) ? text(entry.params.model) : null;
   if (asked) state.model = asked;
   // In an idle session this may be a compaction and no turn at all: what the session looked like is
   // kept until that is known. (Kept from the first request: one that is retried is the same doubt.)
@@ -326,7 +336,7 @@ function applySystem(state: State, entry: Entry) {
     // prompt: what the person asked (or wrote in a letter) still waits for the model, and the turn it
     // begins is its own, not more of the turn before. (A boundary that does not say is taken for a
     // command: so harnesses wrote it that named no trigger.)
-    const byItself = Boolean(entry.compactMetadata) && entry.compactMetadata.trigger === 'auto';
+    const byItself = isRecord(entry.compactMetadata) && entry.compactMetadata.trigger === 'auto';
     if (!byItself) state.prompt = null;
     const idle = state.idleBefore;
     if (state.pending.size === 0 && idle) {
@@ -348,8 +358,8 @@ function applySystem(state: State, entry: Entry) {
   accrue(state.book, at);
   if (entry.subtype === 'api_error') {
     state.apiRetry = {
-      attempt: Number.isFinite(entry.retryAttempt) ? entry.retryAttempt : null,
-      max: Number.isFinite(entry.maxRetries) ? entry.maxRetries : null,
+      attempt: isNumber(entry.retryAttempt) ? entry.retryAttempt : null,
+      max: isNumber(entry.maxRetries) ? entry.maxRetries : null,
       at,
     };
   }

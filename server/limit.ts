@@ -17,7 +17,7 @@
  *                                                (five of the nine say nothing of when it is lifted)
  */
 
-import { isRecord } from './record.ts';
+import { isRecord, isNumber } from './record.ts';
 import type { Limit } from '../types/facts.ts';
 
 /**
@@ -51,12 +51,9 @@ function limitOf(entry: unknown): Limit|null {
   const ofModel = entry.apiError === 'model_requires_usage_credits' || Boolean(told && told.unifiedRateLimitFallbackAvailable === true);
   if (!told && !ofModel && entry.apiError !== 'usage_limit_reached') return null;
 
-  /**
-   * (Whatever the harness wrote there. That it is a number is seen to in the next line, by a check the
-   * compiler does not follow: so to the compiler it is of any type.)
-   */
-  const at: any = told ? told.resetsAt : null;
-  const resetsAt = Number.isFinite(at) && at > 0 && at < SECONDS_MAX ? Math.round(at * 1000) : null;
+  /** (whatever the harness wrote there: that it is a number is seen to in the next line) */
+  const at = told ? told.resetsAt : null;
+  const resetsAt = isNumber(at) && at > 0 && at < SECONDS_MAX ? Math.round(at * 1000) : null;
   const type = told && typeof told.rateLimitType === 'string' ? told.rateLimitType : null;
   return { kind: ofModel ? 'model' : KINDS.get(type) || 'other', resetsAt };
 }

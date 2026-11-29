@@ -10,6 +10,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { isRecord, isNumber, isWhole } from '../server/record.ts';
 
 /** What the relay keeps of a person. */
 interface User {
@@ -42,13 +43,15 @@ class Store {
    * empty would lose everybody at the next save.
    */
   load() {
-    const parsed = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${this.file}: ожидается список пользователей, а не ${JSON.stringify(parsed).slice(0, 40)}`);
-    for (const [id, user] of Object.entries<any>(parsed)) {
-      const valid = /^\d+$/.test(id) && user && typeof user === 'object'
-        && Number.isSafeInteger(user.generation) && user.generation >= 1
-        && typeof user.notify === 'boolean' && typeof user.started === 'boolean' && Number.isFinite(user.createdAt);
-      if (!valid) throw new Error(`${this.file}: запись "${id}" не похожа на пользователя`);
+    // (what the file holds is whatever was written there: of no known type until it is looked at)
+    const parsed: unknown = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+    if (!isRecord(parsed)) throw new Error(`${this.file}: ожидается список пользователей, а не ${JSON.stringify(parsed).slice(0, 40)}`);
+    for (const [id, user] of Object.entries(parsed)) {
+      if (!/^\d+$/.test(id) || !isRecord(user)
+        || !isWhole(user.generation) || user.generation < 1
+        || typeof user.notify !== 'boolean' || typeof user.started !== 'boolean' || !isNumber(user.createdAt)) {
+        throw new Error(`${this.file}: запись "${id}" не похожа на пользователя`);
+      }
       this.users.set(id, { generation: user.generation, notify: user.notify, started: user.started, createdAt: user.createdAt });
     }
   }

@@ -20,6 +20,7 @@
  */
 
 import { cutAt } from './text.ts';
+import { isRecord } from './record.ts';
 import type { Kind } from '../types/facts.ts';
 
 /**
@@ -124,8 +125,8 @@ const PATTERNS: Array<[RegExp, Kind, Detail]> = [
  * @param name tool name as written in the transcript
  * @param input tool input (what is no record says nothing of the call)
  */
-function classifyTool(name: string, input: Input): {kind: Kind, detail: string|null, detailType: 'file'|'text'|null} {
-  const args = input && typeof input === 'object' ? input : {};
+function classifyTool(name: string, input: unknown): {kind: Kind, detail: string|null, detailType: 'file'|'text'|null} {
+  const args: Input = isRecord(input) ? input : {};
   const exact = Object.prototype.hasOwnProperty.call(EXACT, name) ? EXACT[name] : null;
   if (exact) {
     const detail = exact[1](args);
@@ -144,13 +145,13 @@ const CHANGES: Record<string, string> = { Edit: 'file_path', MultiEdit: 'file_pa
 
 /**
  * @param name tool name as written in the transcript
- * @param input tool input
+ * @param input tool input (what is no record names no file)
  * @returns the file a call changes, by its whole path. It is never shown or sent
  *          anywhere: it only tells one changed file from another when they are counted.
  */
-function changedFile(name: string, input: Input): string|null {
+function changedFile(name: string, input: unknown): string|null {
   const field = Object.prototype.hasOwnProperty.call(CHANGES, name) ? CHANGES[name] : null;
-  const value = field && input && typeof input === 'object' ? input[field] : null;
+  const value = field && isRecord(input) ? input[field] : null;
   return typeof value === 'string' && value ? value : null;
 }
 
@@ -163,8 +164,8 @@ const RECAP_TOOL = 'mcp__ccd_turn__wrap_up';
  * @param input tool input; none where the transcript has none
  * @returns null for any other call, and for a summing-up that says nothing
  */
-function recapOf(name: string, input: Input|undefined): string|null {
-  if (name !== RECAP_TOOL || !input || typeof input !== 'object') return null;
+function recapOf(name: string, input: unknown): string|null {
+  if (name !== RECAP_TOOL || !isRecord(input)) return null;
   return typeof input.recap === 'string' && input.recap.trim() ? input.recap : null;
 }
 

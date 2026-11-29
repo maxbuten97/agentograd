@@ -22,7 +22,7 @@ const sendJson = (res: ServerResponse, status: number, value: unknown) => send(r
  *          nobody vouches for the shape of a field of it. Whoever reads one looks at it before using it.
  * @throws {HttpError} 413 for a body that is too large, 400 for one that is no JSON
  */
-function readJson(req: IncomingMessage, limit: number): Promise<Record<string, any>> {
+function readJson(req: IncomingMessage, limit: number): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;

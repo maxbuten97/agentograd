@@ -112,10 +112,10 @@ function groupsFor(how: Parameters<typeof hookFor>[0], { questions = false }: {q
 /**
  * Whether a hook of the settings file is one of ours: wherever its program is, or was.
  * @param hook whatever stands in the file where a hook would: the file is Claude Code's, and a person's
- *        to write in. Of any type until it is looked at, which is the first thing done here
+ *        to write in. Of no known type until it is looked at, which is the first thing done here
  */
-function isOurs(hook: any): boolean {
-  if (!hook || typeof hook !== 'object' || typeof hook.command !== 'string') return false;
+function isOurs(hook: unknown): boolean {
+  if (!isRecord(hook) || typeof hook.command !== 'string') return false;
   const trimmed = hook.command.trimEnd();
   const command = trimmed.endsWith(AS_THE_WAITER_ENDED) ? trimmed.slice(0, -AS_THE_WAITER_ENDED.length) : trimmed;
   return command.endsWith(` ${WAIT}`) || command.endsWith(` ${ASK}`);

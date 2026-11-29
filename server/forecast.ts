@@ -5,6 +5,7 @@
  */
 
 import { sameZone } from './zone.ts';
+import { isRecord, isNumber } from './record.ts';
 import type { Weather, Sun } from '../types/facts.ts';
 
 const SOURCE = 'open-meteo.com';
@@ -77,19 +78,16 @@ function skyOf(code: unknown, cloud: number|null): SkyAndForce {
 }
 
 /**
- * Whether something is a record of JSON (and no list of it). What is in one is whatever a service
- * sent, or a file kept: every field is looked at where it is read — by checks the compiler does not
- * follow (`Number.isFinite`), so to the compiler a field is of any type.
- */
-const isRecord = (value: unknown): value is Record<string, any> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-
-/**
  * Whether something is a place the weather can be asked about: it has a name, and lies on the globe.
  * (Whatever else it says is left as it is: a place that was saved says also what it was found for, and how.)
  */
 const usablePlace = (place: unknown): place is Place & Record<string, unknown> => isRecord(place) && typeof place.name === 'string' && place.name !== ''
-  && Number.isFinite(place.latitude) && Math.abs(place.latitude) <= 90
-  && Number.isFinite(place.longitude) && Math.abs(place.longitude) <= 180;
+  && isNumber(place.latitude) && Math.abs(place.latitude) <= 90
+  && isNumber(place.longitude) && Math.abs(place.longitude) <= 180;
+
+/** A place as the geocoding service names one: with a name and with where it lies, whatever else it says. */
+type Named = Record<string, unknown> & {name: string, latitude: number, longitude: number};
+const isNamed = (item: unknown): item is Named => isRecord(item) && typeof item.name === 'string' && item.name !== '' && isNumber(item.latitude) && isNumber(item.longitude);
 
 /**
  * Picks the place out of an answer of the geocoding service.
@@ -99,9 +97,7 @@ const usablePlace = (place: unknown): place is Place & Record<string, unknown> =
  *        "Moscow" of Europe/Moscow, not the one in Idaho)
  */
 function placeIn(body: unknown, within: string, zone: string|null = null): Place|null {
-  const found = isRecord(body) && Array.isArray(body.results)
-    ? body.results.filter(item => isRecord(item) && typeof item.name === 'string' && item.name && Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
-    : [];
+  const found: Named[] = isRecord(body) && Array.isArray(body.results) ? body.results.filter(isNamed) : [];
   const wanted = within.trim().toLowerCase();
   const liesIn = (item: Record<string, unknown>) => [item.country, item.country_code, item.admin1, item.admin2].some(part => typeof part === 'string' && part.toLowerCase().includes(wanted));
   const inZone = (item: Record<string, unknown>) => zone === null || sameZone(item.timezone, zone);
@@ -150,12 +146,12 @@ const SUN_STEP_H = 0.5;
 const toSunStep = (hour: number) => Math.round(hour / SUN_STEP_H) * SUN_STEP_H;
 
 /** Today's sunrise and sunset out of an answer of the forecast service; see Weather.sun. */
-function sunOf(body: Record<string, any>): Sun|null {
-  const daily = isRecord(body.daily) ? body.daily : {};
-  const rise = Array.isArray(daily.sunrise) ? daily.sunrise[0] : null;
-  const set = Array.isArray(daily.sunset) ? daily.sunset[0] : null;
+function sunOf(body: Record<string, unknown>): Sun|null {
+  const daily: Record<string, unknown> = isRecord(body.daily) ? body.daily : {};
+  const rise: unknown = Array.isArray(daily.sunrise) ? daily.sunrise[0] : null;
+  const set: unknown = Array.isArray(daily.sunset) ? daily.sunset[0] : null;
   const offset = body.utc_offset_seconds;
-  if (![rise, set, offset].every(Number.isFinite)) return null;
+  if (!isNumber(rise) || !isNumber(set) || !isNumber(offset)) return null;
   const hourOf = (seconds: number) => toSunStep(((((seconds + offset) % DAY_S) + DAY_S) % DAY_S) / 3600);
   const sun = { rise: hourOf(rise), set: hourOf(set), offsetMin: Math.round(offset / 60) };
   // a polar day or night, or a sunset after the place's midnight: no day that begins and ends within the day
@@ -169,11 +165,12 @@ function sunOf(body: Record<string, any>): Sun|null {
  * @param place the place that was asked about
  * @returns null when the answer holds no current weather
  */
-function readWeather(body: any, place: Place): Weather|null {
-  const current = isRecord(body) && isRecord(body.current) ? body.current : null;
-  if (!current || !Number.isFinite(current.temperature_2m) || !Number.isFinite(current.time) || current.time <= 0) return null;
+function readWeather(body: unknown, place: Place): Weather|null {
+  if (!isRecord(body) || !isRecord(body.current)) return null;
+  const current = body.current;
+  if (!isNumber(current.temperature_2m) || !isNumber(current.time) || current.time <= 0) return null;
   // (rounding -0.4 gives a zero with a minus: "|| 0" takes the minus off)
-  const whole = <Otherwise extends number|null>(value: unknown, min: number, max: number, otherwise: Otherwise) => (Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value as number))) || 0 : otherwise);
+  const whole = <Otherwise extends number|null>(value: unknown, min: number, max: number, otherwise: Otherwise) => (isNumber(value) ? Math.min(max, Math.max(min, Math.round(value))) || 0 : otherwise);
   const cloud = whole(current.cloud_cover, 0, 100, null);
   const [sky, force] = skyOf(current.weather_code, cloud);
   return {
@@ -184,10 +181,10 @@ function readWeather(body: any, place: Place): Weather|null {
     windFrom: whole(current.wind_direction_10m, 0, 360, 0) % 360,
     cloud: cloud === null ? USUAL_COVER[sky] : cloud,
     // the service gives the depth in metres
-    snowCm: Number.isFinite(current.snow_depth) ? whole(current.snow_depth * 100, 0, 1000, 0) : 0,
+    snowCm: isNumber(current.snow_depth) ? whole(current.snow_depth * 100, 0, 1000, 0) : 0,
     south: place.latitude < 0,
     sun: sunOf(body),
-    offsetMin: Number.isFinite(body.utc_offset_seconds) ? whole(body.utc_offset_seconds / 60, -14 * 60, 14 * 60, null) : null,
+    offsetMin: isNumber(body.utc_offset_seconds) ? whole(body.utc_offset_seconds / 60, -14 * 60, 14 * 60, null) : null,
     at: current.time * 1000,
   };
 }

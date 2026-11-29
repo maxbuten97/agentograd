@@ -7,11 +7,10 @@ import fs from 'fs';
 
 /**
  * An entry of a transcript: one line of it, parsed. Another program writes it (Claude Code), and what
- * is in it is whatever that program wrote: nobody vouches for the shape of a field, and whoever reads
- * an entry looks at each field before using it (server/sessionState.ts does, in ways of its own that
- * the compiler does not follow: so to the compiler a field is of any type).
+ * is in it is whatever that program wrote: nobody vouches for the shape of a field, so a field is of
+ * no known type, and whoever reads an entry looks at each field before using it.
  */
-export type Entry = Record<string, any>;
+export type Entry = Record<string, unknown>;
 
 /** What a stretch of a transcript was parsed into: the entries of its lines, and how many of its lines were no JSON. */
 interface Parsed {

@@ -18,14 +18,14 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-icon-'));
 after(() => removeFolder(sandbox));
 
 /** A pixel of the emblem drawn in `size`: "#rrggbb", or null where there is nothing. */
-function pixel(size: number, x: string | number | null, y: string | number | null) {
+function pixel(size: number, x: number, y: number) {
   const [red, green, blue, alpha] = icon.rgba(size).subarray((y! * size + x!) * 4, (y! * size + x!) * 4 + 4);
   assert.ok(alpha === 0 || alpha === 255, 'a pixel of the emblem is there or is not');
   return alpha ? `#${[red, green, blue].map(value => value.toString(16).padStart(2, '0')).join('')}` : null;
 }
 
 /** Places of the sixteen-by-sixteen drawing that tell it apart from any other: [x, y, what is there]. */
-const MARKS = [
+const MARKS: Array<[number, number, string | null]> = [
   [0, 0, null], [15, 0, null], [0, 15, null], [15, 15, null], [1, 0, null], [0, 1, null],
   [2, 0, '#000024'], [0, 5, '#000024'], [15, 8, '#000024'],
   [2, 1, '#002492'], [2, 2, '#ffdb6d'], [7, 3, '#492400'], [5, 5, '#ffb66d'],
@@ -55,7 +55,7 @@ describe('server/icon.ts: the emblem of the town', () => {
 
   test('only whole multiples of sixteen are drawn, up to 1024', () => {
     for (const size of [16, 32, 48, 192, 512, 1024]) assert.equal(icon.drawable(size), true, String(size));
-    for (const size of [0, 8, 15, 17, 24, 100, 16.5, -16, 1040, 2048, Infinity, NaN, '32', null, undefined]) {
+    for (const size of [0, 8, 15, 17, 24, 100, 16.5, -16, 1040, 2048, Infinity, NaN, '32', null, undefined] as never[]) {
       assert.equal(icon.drawable(size), false, String(size));
       assert.throws(() => icon.rgba(size), RangeError, String(size));
       assert.throws(() => icon.png(size), RangeError, String(size));
@@ -66,7 +66,7 @@ describe('server/icon.ts: the emblem of the town', () => {
     for (const size of [16, 48]) {
       const file = icon.png(size);
       assert.deepEqual([...file.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-      const parts = [];
+      const parts: Array<[string, Buffer]> = [];
       for (let at = 8; at < file.length;) {
         const length = file.readUInt32BE(at);
         const name = file.toString('latin1', at + 4, at + 8);
@@ -178,7 +178,7 @@ describe('server/icon.ts: the emblem of the town', () => {
 
 describe('the town\'s server hands the emblem out, and its page names it', () => {
   let server: ReturnType<typeof start>;
-  let origin;
+  let origin: string;
 
   after(async () => {
     if (server) await server.end();
@@ -194,7 +194,7 @@ describe('the town\'s server hands the emblem out, and its page names it', () =>
     origin = `http://127.0.0.1:${port}`;
 
     const page = await (await fetch(`${origin}/`)).text();
-    const named = [...page.matchAll(/<link rel="icon" type="image\/png" sizes="(\d+)x\1" href="([^"]+)">/g)].map(([, size, href]) => [Number(size), href]);
+    const named = [...page.matchAll(/<link rel="icon" type="image\/png" sizes="(\d+)x\1" href="([^"]+)">/g)].map(([, size, href]): [number, string] => [Number(size), href]);
     assert.deepEqual(named, [[32, 'icon-32.png'], [256, 'icon-256.png']], 'a small one for the tab, a large one for a window of its own');
     for (const [size, href] of named) {
       const response = await fetch(new URL(href, `${origin}/`));

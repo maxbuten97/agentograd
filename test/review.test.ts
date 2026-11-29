@@ -11,10 +11,12 @@ import { createNotifier } from '../relay/notifier.ts';
 import { createStatusLine } from '../relay/status.ts';
 import { loadTown } from '../relay/town.ts';
 import { pairingCommands } from '../relay/pairing.ts';
+import type { Activity, Fact, Identity } from '../types/facts.ts';
+import type { Entry } from '../server/jsonl.ts';
 
 /** The town's reading and wording, as the relay loads them. */
 let town: Awaited<ReturnType<typeof loadTown>>;
-let text;
+let text: Awaited<ReturnType<typeof loadTown>>['text'];
 let events: typeof import('../public/js/sim/events.ts');
 
 before(async () => {
@@ -28,7 +30,7 @@ before(async () => {
 function statusFor(pathname: string) {
   const serve = createStaticHandler(path.join(import.meta.dirname, '..', 'public'));
   return new Promise(resolve => {
-    const res = { writeHead: status => resolve(status), end() {} };
+    const res = { writeHead: (status: number) => resolve(status), end() {} };
     try {
       serve(res, pathname);
     } catch (err) {
@@ -50,12 +52,12 @@ test('an address with a NUL byte is refused, not thrown out of the request handl
 
 const T0 = Date.parse('2026-11-22T10:00:00Z');
 const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
-const IDENTITY = { id: 's1', role: 'main', parentId: null, title: null, agentType: null, finished: false };
+const IDENTITY: Identity = { id: 's1', role: 'main', parentId: null, title: null, agentType: null, finished: false };
 
 /** A session whose turn ran from 0 to 600 seconds. */
 function sessionAfterOneTurn() {
   const state = createState();
-  const feed = entry => applyEntry(state, entry);
+  const feed = (entry: Entry) => applyEntry(state, entry);
   feed({ type: 'user', uuid: 'u-1', origin: { kind: 'human' }, message: { content: 'do it' }, timestamp: at(0), cwd: 'C:/shop' });
   feed({ type: 'api-request', timestamp: at(1) });
   feed({ type: 'assistant', uuid: 'a-1', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] }, timestamp: at(600) });
@@ -108,7 +110,7 @@ test('an idle session that compacts its context has not finished a turn: no mess
   const finished = sheet()!;
   const messages = notifier.review('u', finished, T0 + (later + 201) * 1000, unwatched);
   assert.equal(messages.length, 1);
-  assert.match(messages[0], /^✅ shop: ход закончен за 1 мин/);
+  assert.match(messages[0]!, /^✅ shop: ход закончен за 1 мин/);
   assert.deepEqual(events.eventsSince(runningMemo, finished[0]).map(event => event.type), ['turnDone']);
 });
 
@@ -116,8 +118,8 @@ test('an idle session that compacts its context has not finished a turn: no mess
 
 test('/status describes the call that is running even when the sheet carries no latest activity', () => {
   const statusOf = createStatusLine(town);
-  const pending = { id: 'c1', kind: 'code', tool: 'Edit', detail: 'app.js', detailType: 'file', at: T0, failed: false };
-  const sheet = { ...IDENTITY, project: 'shop', phase: 'tool', ended: null, error: null, activity: null, pending: [pending], apiRetry: null, lastEventAt: T0, turnStartedAt: T0, recent: [] };
+  const pending: Activity = { id: 'c1', kind: 'code', tool: 'Edit', detail: 'app.js', detailType: 'file', at: T0, failed: false };
+  const sheet = { ...IDENTITY, project: 'shop', phase: 'tool', ended: null, error: null, activity: null, pending: [pending], apiRetry: null, lastEventAt: T0, turnStartedAt: T0, recent: [] as Activity[] } as Fact;
   assert.equal(statusOf(sheet, [], T0 + 1000), 'правит файл: app.js');
 });
 

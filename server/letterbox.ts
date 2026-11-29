@@ -32,7 +32,11 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { whileBusy, replaceFile } from './files.ts';
+import { isNumber, isWhole } from './record.ts';
 import type { Question, QuestionItem } from '../types/facts.ts';
+
+/** A letter as it lies in the box: named, with its text, and with whatever else its file says (when it was put there: `at`). */
+type Lying = Record<string, unknown> & {id: string, text: string};
 
 /** What a session is called: the name of its transcript, which is the name of a folder here. */
 const SESSION = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
@@ -68,11 +72,10 @@ function alive(pid: number): boolean {
 /**
  * What a file says, when it is there and whole.
  * @returns a record, as it was parsed: whatever a program wrote there (a waiter, an asker, a collector;
- *          or anybody else). Every field is looked at where it is read — by checks the compiler does not
- *          follow (`Number.isFinite`, a filter before the reading), so to the compiler it is of any type;
+ *          or anybody else). Every field is looked at where it is read;
  *          null when there is no such file, or it holds no record
  */
-function readJson(file: string): any {
+function readJson(file: string): Record<string, unknown>|null {
   let raw;
   try {
     raw = whileBusy(() => fs.readFileSync(file, 'utf8'));
@@ -102,6 +105,8 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
   }
   const presenceOf = (session: string) => path.join(dirOf(session), 'waiter.json');
   const questionOf = (session: string) => path.join(dirOf(session), 'question.json');
+  /** Whether what a file names as a process is there: a file may name anything, and what is no number of a process is none. */
+  const lives = (pid: unknown) => isWhole(pid) && isAlive(pid);
 
   /**
    * Whoever a letter of this kind is for takes it, by renaming it: of several that try (and of them and
@@ -125,12 +130,13 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
   }
 
   /** The question held in a session, as its file says it, while whoever holds it is there; null when nobody does. */
-  function heldIn(session: string) {
+  function heldIn(session: string): Question|null {
     const held = readJson(questionOf(session));
     if (!held || typeof held.key !== 'string' || !Array.isArray(held.items)) return null;
     // (the asker is gone, or the session it asked in: nobody would take the answer)
-    if (!isAlive(held.pid) || (Number.isSafeInteger(held.claude) && !isAlive(held.claude))) return null;
-    return held;
+    if (!lives(held.pid) || (isWhole(held.claude) && !isAlive(held.claude))) return null;
+    // (what is asked is read from the file as it is: the asker has seen to its shape, `itemsOf` of server/asker.ts)
+    return { key: held.key, items: held.items };
   }
 
   return {
@@ -192,10 +198,10 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
       const who = readJson(presenceOf(session));
       if (!who) return false;
       // (where the waiter knows the process of its session: no session, nobody to hand a letter to)
-      if (who.claude !== null && !isAlive(who.claude)) return false;
+      if (who.claude !== null && !lives(who.claude)) return false;
       // a letter was handed over: the next waiter comes when that turn ends, however long it takes
-      if (Number.isFinite(who.handing)) return who.claude !== null || clock() - who.handing < HANDING_MS;
-      return isAlive(who.pid);
+      if (isNumber(who.handing)) return who.claude !== null || clock() - who.handing < HANDING_MS;
+      return lives(who.pid);
     },
 
     // ---- the letters ----------------------------------------------------------------------------
@@ -223,9 +229,9 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
       return names
         .filter(name => name.endsWith('.letter'))
         .map(name => readJson(path.join(dirOf(session), name)))
-        .filter(letter => letter && typeof letter.id === 'string' && LETTER.test(letter.id) && typeof letter.text === 'string')
-        .filter(letter => {
-          const fresh = Number.isFinite(letter.at) && now - letter.at < LETTER_MAX_AGE_MS;
+        .filter((letter): letter is Lying => letter !== null && typeof letter.id === 'string' && LETTER.test(letter.id) && typeof letter.text === 'string')
+        .filter((letter): letter is Lying & {at: number} => {
+          const fresh = isNumber(letter.at) && now - letter.at < LETTER_MAX_AGE_MS;
           if (!fresh) this.drop(session, letter.id);
           return fresh;
         })
@@ -299,8 +305,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
      */
     asked(session: string): Question|null {
       if (!this.names(session) || !this.isOpen()) return null;
-      const held = heldIn(session);
-      return held ? { key: held.key, items: held.items } : null;
+      return heldIn(session);
     },
     /**
      * The collector puts the person's answer down for the asker that holds the question. What becomes
@@ -328,7 +333,7 @@ function letterboxAt(root: string, { clock = Date.now, isAlive = alive }: {clock
       for (const name of names.filter(name => name.endsWith('.answer')).sort()) {
         const given = readJson(path.join(dirOf(session), name));
         // (the file is called by the letter it says it is: nothing else is taken by that name)
-        if (given && given.key === key && `${given.id}.answer` === name && LETTER.test(given.id) && Array.isArray(given.answers)) return { id: given.id, answers: given.answers };
+        if (given && given.key === key && typeof given.id === 'string' && `${given.id}.answer` === name && LETTER.test(given.id) && Array.isArray(given.answers)) return { id: given.id, answers: given.answers };
       }
       return null;
     },

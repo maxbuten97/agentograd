@@ -8,14 +8,15 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { namesOf } from '../relay/names.ts';
+import type { Fact } from '../types/facts.ts';
 
 const CATALOG = '59799a45-1111-4222-8333-444455556666';
 const HANDOVER = '6d55d857-1111-4222-8333-444455556666';
 const THIRD = 'aaaa0000-1111-4222-8333-444455556666';
 
-const main = (id: string, more = {}) => ({ id, role: 'main', parentId: null, project: 'market_front', branch: 'feat/catalog-v2', title: null, ...more });
-const helper = (parentId: string, more = {}) => ({ id: `${parentId}/agent-1`, role: 'sub', parentId, project: 'market_front', branch: 'feat/catalog-v2', title: 'Find every call', ...more });
-const called = (...facts) => {
+const main = (id: string, more = {}) => ({ id, role: 'main', parentId: null, project: 'market_front', branch: 'feat/catalog-v2', title: null, ...more } as Fact);
+const helper = (parentId: string, more = {}) => ({ id: `${parentId}/agent-1`, role: 'sub', parentId, project: 'market_front', branch: 'feat/catalog-v2', title: 'Find every call', ...more } as Fact);
+const called = (...facts: Fact[]) => {
   const names = namesOf(facts);
   return facts.filter(fact => fact.role === 'main').map(fact => names.of(fact));
 };
@@ -90,7 +91,7 @@ describe('relay/names.ts: what the bot calls a person\'s agents', () => {
   });
 
   test('whatever a sheet is, naming does not fail on it', () => {
-    const names = namesOf([null, 5, 'text', [], { role: 'main' }, { role: 'main', id: 'x', project: 'constructor' }, { role: 'main', id: 'y', project: 'constructor', title: 5, branch: null }, main(CATALOG)]);
+    const names = namesOf([null as never, 5 as never, 'text' as never, [] as never, { role: 'main' } as Fact, { role: 'main', id: 'x', project: 'constructor' } as Fact, { role: 'main', id: 'y', project: 'constructor', title: 5, branch: null } as never, main(CATALOG)]);
     assert.equal(names.of(main(CATALOG)), 'market_front');
     assert.equal(names.of({ id: 'x', project: 'constructor' }), 'constructor · x');
     assert.equal(names.of({ id: 'y', project: 'constructor' }), 'constructor · y');

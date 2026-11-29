@@ -128,6 +128,17 @@ describe('the box: a question held by its asker, and the answer beside it', () =
     assert.throws(() => box.answer(SESSION, key, { id: '../x', answers: ['Красный'] }), RangeError);
   });
 
+  test('a file that calls itself an answer and names itself by a number is no answer', () => {
+    const { box } = scene();
+    const key = box.ask(SESSION, { pid: 7, claude: 50, items });
+    // (nobody writes such a file: a name is a text. Taken for an answer, the number would be handed on as the name it is not)
+    fs.writeFileSync(path.join(box.root, SESSION, '12345.answer'), JSON.stringify({ id: 12345, key, answers: ['Красный'], at: 1e12 }));
+    assert.equal(box.answered(SESSION, key), null);
+    // (the same file with its name written as a text is one)
+    fs.writeFileSync(path.join(box.root, SESSION, '12345.answer'), JSON.stringify({ id: '12345', key, answers: ['Красный'], at: 1e12 }));
+    assert.deepEqual(box.answered(SESSION, key), { id: '12345', answers: ['Красный'] });
+  });
+
   test('an answer nobody took is taken back: of the asker and the collector, one gets it', () => {
     const { box, alive } = scene();
     const key = box.ask(SESSION, { pid: 7, claude: 50, items });

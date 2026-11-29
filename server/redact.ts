@@ -90,7 +90,7 @@ function redactFact(fact: Sheet, level: Level, digest: boolean, letters: boolean
  *        to be sent too; `letters`: they write letters to their agents, and the answers are sent
  * @returns the sheets with everything above the level removed
  */
-function redactFacts(facts: Sheet[], level: string, { digest = false, letters = false }: {digest?: boolean, letters?: boolean} = {}): Sheet[] {
+function redactFacts(facts: Sheet[], level: unknown, { digest = false, letters = false }: {digest?: boolean, letters?: boolean} = {}): Sheet[] {
   if (!isLevel(level)) throw new Error(`unknown detail level "${level}"`);
   const twins = namesakes(facts);
   return facts.map(fact => redactFact(fact, level, digest === true, letters === true, twins.has(fact.id)));
@@ -101,7 +101,7 @@ function redactFacts(facts: Sheet[], level: string, { digest = false, letters = 
  * and the names are what "none" keeps back.
  * @param level one of LEVELS (see `redactFacts`)
  */
-function redactDay(day: DayReport, level: string): DayReport {
+function redactDay(day: DayReport, level: unknown): DayReport {
   if (!isLevel(level)) throw new Error(`unknown detail level "${level}"`);
   if (level !== 'none') return day;
   return { ...day, sessions: day.sessions.map(row => ({ ...row, project: null })) };

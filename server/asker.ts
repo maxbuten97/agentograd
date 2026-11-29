@@ -161,13 +161,15 @@ function followerOf(transcript: unknown, items: Array<{question: string}>, { clo
   /** the transcript is not there any more: neither is its session */
   let lost = false;
 
+  /** Whether a block of a message is a call that asks these very questions. */
+  const asksThese = (block: unknown) => isRecord(block) && block.type === 'tool_use' && block.name === 'AskUserQuestion' && isRecord(block.input) && Array.isArray(block.input.questions)
+    && JSON.stringify(block.input.questions.map((item: unknown) => (isRecord(item) ? item.question : undefined))) === asked;
   /**
    * The call that asks these very questions, if an entry of the transcript holds it. (The parts of an
-   * entry are, like the entry, whatever Claude Code wrote: of any type, and looked at as they are read.)
+   * entry are, like the entry, whatever Claude Code wrote: of no known type, and looked at as they are read.)
    */
-  const callIn = (entry: Entry) => (entry.type === 'assistant' && entry.message && Array.isArray(entry.message.content)
-    ? entry.message.content.find((block: any) => block && block.type === 'tool_use' && block.name === 'AskUserQuestion' && block.input && Array.isArray(block.input.questions)
-      && JSON.stringify(block.input.questions.map((item: any) => item && item.question)) === asked)
+  const callIn = (entry: Entry) => (entry.type === 'assistant' && isRecord(entry.message) && Array.isArray(entry.message.content)
+    ? entry.message.content.find(asksThese)
     : undefined);
   /**
    * Whether an entry written after the call means that the turn has gone on past the question. The
@@ -177,11 +179,13 @@ function followerOf(transcript: unknown, items: Array<{question: string}>, { clo
    */
   function isPast(entry: Entry, call: {id: unknown, message: unknown}): boolean {
     if (entry.isMeta === true || entry.isSidechain === true || !entry.message) return false;
-    if (entry.type === 'assistant') return entry.message.id !== call.message;
+    // (a message that is no record has nothing to be asked for: no id, no content)
+    const message: Record<string, unknown> = isRecord(entry.message) ? entry.message : {};
+    if (entry.type === 'assistant') return message.id !== call.message;
     if (entry.type !== 'user') return false;
-    const results = Array.isArray(entry.message.content) ? entry.message.content.filter((block: any) => block && block.type === 'tool_result') : [];
+    const results = Array.isArray(message.content) ? message.content.filter(block => isRecord(block) && block.type === 'tool_result') : [];
     // (the result of this very call, or no result at all: the person wrote something, or stopped the turn)
-    return results.length === 0 || results.some((result: any) => result.tool_use_id === call.id);
+    return results.length === 0 || results.some(result => result.tool_use_id === call.id);
   }
 
   /** Reads what was written since the last look, as far as the last whole line. */

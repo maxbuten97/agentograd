@@ -14,6 +14,7 @@
 
 import { cutAt } from './text.ts';
 import { sameZone, zonesOf, sameClock } from './zone.ts';
+import { isRecord, isNumber } from './record.ts';
 import type { Place } from './forecast.ts';
 
 /**
@@ -26,12 +27,6 @@ const ADDRESS_SOURCE = 'ipwho.is';
 /** (only what is read below is asked for: the answer does not even repeat the address) */
 const ADDRESS_URL = `https://${ADDRESS_SOURCE}/?lang=ru&fields=success,message,city,region,country,country_code,latitude,longitude,timezone.id`;
 
-/**
- * Whether something is a record of JSON (and no list of it). What is in one is whatever the service
- * sent: every field is looked at where it is read — by checks the compiler does not follow
- * (`Number.isFinite`), so to the compiler a field is of any type.
- */
-const isRecord = (value: unknown): value is Record<string, any> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 /** A part of a place's name as a service gives it: some text of a sensible length, or nothing. */
 const named = (value: unknown) => (typeof value === 'string' && value.trim() ? cutAt(value.trim(), 60) : null);
 
@@ -50,7 +45,7 @@ function whereabouts(body: unknown, zone: string, now: number = Date.now()): Whe
   const city = named(body.city);
   const there = isRecord(body.timezone) ? body.timezone.id : null;
   const { latitude, longitude, country_code: country } = body;
-  if (!city || typeof there !== 'string' || typeof country !== 'string' || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (!city || typeof there !== 'string' || typeof country !== 'string' || !isNumber(latitude) || !isNumber(longitude)) return null;
   if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
   const name = [...new Set([city, named(body.region), named(body.country)].filter(Boolean))].join(', ');
   const canBeThere = zonesOf(country).some(theirs => sameZone(theirs, zone)) && sameClock(there, zone, now);
