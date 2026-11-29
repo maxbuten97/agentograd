@@ -662,7 +662,7 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
       say(userId, pairingText(userId), { reply_markup: openButton });
     },
     '/newcode'(userId) {
-      store.update(userId, { generation: userOf(userId).generation + 1 });
+      store.nextGeneration(userId);
       say(userId, `Код заменён: запущенные со старым кодом сборщики остановятся.\n\n${pairingText(userId)}`);
     },
     '/status'(userId) {

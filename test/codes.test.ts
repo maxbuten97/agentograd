@@ -19,7 +19,8 @@ const IDS = [
   '1', '7', '35', '36', '1295', '1296', '279058397', '4294967295', '4294967296', '5000000001',
   '4503599627370495', '4503599627370496', '9007199254740991', '9007199254740993', '18446744073709551615',
 ];
-const GENERATIONS = [1, 2, 9, 10, 17, 999, 999999];
+/** Generations as they used to be (they began at 1), and as they are drawn now: a number of up to 48 bits, moved on from there (relay/store.ts). */
+const GENERATIONS = [1, 2, 9, 10, 17, 999, 999999, 1000000, 281474976710655, 281474976710656, Number.MAX_SAFE_INTEGER];
 
 const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz';
 /** Base 36 read digit by digit, to check the id part without the conversion the module uses. */
@@ -60,6 +61,10 @@ describe('codes: issue and read', () => {
       assert.match(code, /^[A-Za-z0-9._-]+$/, 'no character that a shell would interpret');
       assert.ok(code.length <= 120);
     }
+    const longest = codes.issue(IDS.at(-1)!, Number.MAX_SAFE_INTEGER);
+    assert.equal(split(longest)[2], '9007199254740991', 'a generation is written in digits, whatever its size');
+    assert.match(longest, /^[A-Za-z0-9._-]+$/);
+    assert.ok(longest.length <= 120, 'the longest code there can be is read as well');
   });
 
   test('the same owner and generation always give the same code, so no code has to be stored', () => {
@@ -120,8 +125,22 @@ describe('codes: forgery', () => {
   });
 
   test('another generation under the same signature', () => {
-    for (const other of ['1', '4', '6', '50', '55', '500000']) {
+    for (const other of ['1', '4', '6', '50', '55', '500000', '1000000', '5000000', '281474976710655', '9007199254740991']) {
       assert.equal(codes.read(join(prefix, id36, other, signature)), null, `generation ${other}`);
+    }
+  });
+
+  test('a generation that a number does not hold exactly is not read, though it is signed: its digits would be one of several spellings', () => {
+    const exact = Number.MAX_SAFE_INTEGER;
+    assert.deepEqual(codes.read(codes.issue('279058397', exact)), { userId: '279058397', generation: exact }, 'the greatest that is held exactly is read');
+    for (const beyond of [2 ** 53, 2 ** 53 + 4, 1e16, 2 ** 64]) {
+      const signed = codes.issue('279058397', beyond);
+      const [, , digits, itsSignature] = split(signed);
+      assert.match(digits, /^[1-9]\d+$/, 'written in digits');
+      assert.equal(codes.read(signed), null, signed);
+      // (the digits of the number after it are read as the same number: with the same signature)
+      assert.equal(Number(BigInt(digits) + 1n), beyond);
+      assert.equal(codes.read(join(prefix, id36, String(BigInt(digits) + 1n), itsSignature)), null, `${digits} + 1`);
     }
   });
 
@@ -175,7 +194,8 @@ describe('codes: input that is not a code', () => {
       join(prefix, id36, '', signature), join(prefix, id36, '0', signature), join(prefix, id36, '-1', signature), join(prefix, id36, '+1', signature),
       join(prefix, id36, '01', signature), join(prefix, id36, ' 1', signature), join(prefix, id36, '1 ', signature), join(prefix, id36, '1e0', signature),
       join(prefix, id36, 'one', signature), join(prefix, id36, 'NaN', signature), join(prefix, id36, 'Infinity', signature), join(prefix, id36, '１', signature),
-      join(prefix, id36, '0x1', signature), join(prefix, id36, '1000000', signature), join(prefix, id36, '9'.repeat(40), signature),
+      join(prefix, id36, '0x1', signature), join(prefix, id36, '9007199254740992', signature), join(prefix, id36, '9'.repeat(16), signature),
+      join(prefix, id36, '1'.padEnd(17, '0'), signature), join(prefix, id36, '9'.repeat(40), signature),
       'x'.repeat(1 << 20), `ag1.${'1.'.repeat(100000)}`, `${good}${'.'.repeat(100000)}`,
     ];
     for (const given of strings) {

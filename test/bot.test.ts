@@ -103,14 +103,15 @@ test('/start registers the person and sends a command that carries their own cod
   const { bot, store, codes, say, lastMessage } = setup(t);
   await say('/start');
 
-  assert.deepEqual({ ...store.get('777'), createdAt: 0 }, { generation: 1, notify: true, started: true, createdAt: 0 });
+  const { generation, ...person } = store.get('777')!;
+  assert.deepEqual({ ...person, createdAt: 0 }, { notify: true, started: true, createdAt: 0 });
   const message = lastMessage();
   assert.equal(message.chat_id, '777');
   assert.equal(message.parse_mode, 'HTML');
   assert.deepEqual(message.reply_markup.inline_keyboard[0][0].web_app, { url: 'https://agents.example.com' });
 
   const code = bot.pairing('777').code;
-  assert.deepEqual(codes.read(code), { userId: '777', generation: 1 });
+  assert.deepEqual(codes.read(code), { userId: '777', generation }, 'the code is of the generation the person is registered with');
   assert.ok(message.text.includes(`irm https://agents.example.com/collector.js | node - --code ${code}`));
   assert.ok(message.text.includes(`curl -fsSL https://agents.example.com/collector.js | node - --code ${code}`));
 });
@@ -207,13 +208,15 @@ test('/newcode makes the previous code stale', async t => {
   const { bot, store, codes, say } = setup(t);
   await say('/start');
   const before = bot.pairing('777').code;
+  const had = store.get('777')!.generation;
   await say('/newcode');
   const after = bot.pairing('777').code;
 
   assert.notEqual(before, after);
-  assert.equal(store.get('777')!.generation, 2);
-  assert.equal(codes.read(before)!.generation, 1, 'the old code still names its generation, which no longer matches');
-  assert.equal(codes.read(after)!.generation, 2);
+  const has = store.get('777')!.generation;
+  assert.ok(has > had, 'the person has moved on to another generation');
+  assert.equal(codes.read(before)!.generation, had, 'the old code still names its generation, which no longer matches');
+  assert.equal(codes.read(after)!.generation, has);
 });
 
 test('/status tells apart "never connected" and a reporting computer, and escapes names', async t => {
