@@ -13,6 +13,10 @@ import path from 'node:path';
 
 import { ROOT, SETTINGS_NAME, REAL_SETTINGS, NOT_REDIRECTED, pause, freePort, environment, start, getJson, snapshot, devRelay } from '../testkit/programs.ts';
 import { BERLIN, FORECAST, REPORT } from '../testkit/weather.ts';
+import type { Weather } from '../types/facts.ts';
+
+/** A resident of the relay of these tests (the kit does not name the type). */
+type Resident = Parameters<Awaited<ReturnType<typeof devRelay>>['view']>[0];
 
 describe('the name of the city from the computer to the page', () => {
   let sandbox: string;
@@ -37,7 +41,7 @@ describe('the name of the city from the computer to the page', () => {
    * loaded before the server starts (it answers every question with the forecast above).
    * @returns the started program and its address; null when its home could not be redirected
    */
-  async function localServer(settings, args = []) {
+  async function localServer(settings: object | null, args: string[] = []) {
     const home = path.join(sandbox, `home-${++homes}`);
     fs.mkdirSync(home);
     if (settings) fs.writeFileSync(path.join(home, SETTINGS_NAME), JSON.stringify(settings));
@@ -59,7 +63,7 @@ describe('the name of the city from the computer to the page', () => {
   }
 
   /** What the page is told once the weather has come (or after a moment, when none is to come). */
-  async function stateOf(server, { weather }) {
+  async function stateOf(server: NonNullable<Awaited<ReturnType<typeof localServer>>>, { weather }: { weather: boolean }) {
     for (const until = Date.now() + 5000; ;) {
       const state = await getJson(`${server.base}/api/state`);
       if (!weather || state.weather || Date.now() > until) return state;
@@ -117,10 +121,10 @@ describe('the name of the city from the computer to the page', () => {
     const relay = await devRelay(sandbox);
     try {
       const { anna, boris, push, view } = relay;
-      const weather = { ...REPORT, at: Date.now() - 60e3 };
-      const shown = async (who: object) => {
+      const weather = { ...REPORT, at: Date.now() - 60e3 } as Weather;
+      const shown = async (who: Resident) => {
         const { place, weather: told } = await view(who);
-        return [place, told && told.tempC];
+        return [place, told && told.tempC] as [string | null, number | null];
       };
 
       assert.deepEqual(await shown(anna), [null, null]);
@@ -131,10 +135,10 @@ describe('the name of the city from the computer to the page', () => {
       // what a collector sends is not trusted: one line, of a sensible length, or nothing
       await push(anna, { weather, place: `  Ростов-\nна-Дону\u202E${'у'.repeat(80)}` });
       const [dirty] = await shown(anna);
-      assert.match(dirty, /^Ростов- на-Донуу+$/);
-      assert.equal(dirty.length, 40);
+      assert.match(dirty!, /^Ростов- на-Донуу+$/);
+      assert.equal(dirty!.length, 40);
       for (const odd of [{ name: 'Томск', latitude: 52.5 }, ['Томск'], 5, true, '', '   ']) {
-        await push(anna, { weather, place: odd });
+        await push(anna, { weather, place: odd as never });
         assert.deepEqual(await shown(anna), [null, 5], JSON.stringify(odd));
       }
 

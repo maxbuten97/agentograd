@@ -35,7 +35,7 @@ function folder(name = 'folder') {
 }
 
 /** What a keeper has started is ended when the tests are over, whatever became of them. */
-const started = new Set();
+const started = new Set<number>();
 after(async () => {
   for (const pid of started) {
     try {
@@ -49,7 +49,7 @@ after(async () => {
 watchOwnShortcuts();
 
 /** Every file under a folder, by its name from that folder with forward slashes. */
-function filesUnder(dir, prefix = '') {
+function filesUnder(dir: string, prefix = ''): string[] {
   return fs.readdirSync(path.join(dir, prefix), { withFileTypes: true }).flatMap(entry => {
     const name = prefix ? `${prefix}/${entry.name}` : entry.name;
     return entry.isDirectory() ? filesUnder(dir, name) : [name];
@@ -104,7 +104,7 @@ describe('keeper/pak.ts: the program as it travels', () => {
 
     // a part that is not there: said, rather than left out in silence
     fs.rmSync(path.join(root, 'relay'), { recursive: true });
-    assert.throws(() => pak.filesOf(root), error => error.code === 'ENOENT');
+    assert.throws(() => pak.filesOf(root), error => (error as NodeJS.ErrnoException).code === 'ENOENT');
   });
 
   test('packed and opened again it is the same files, byte for byte; unpacked over an older copy it replaces it', () => {
@@ -135,7 +135,7 @@ describe('keeper/pak.ts: the program as it travels', () => {
     assert.deepEqual(pak.open(made([['a/b.txt', 3], ['c.txt', 0]], Buffer.from('abc'))).map(file => [file.name, String(file.content)]), [['a/b.txt', 'abc'], ['c.txt', '']], 'the way a pak is made');
 
     const target = path.join(folder('target'), 'here');
-    const refused = {
+    const refused: Record<string, Buffer> = {
       'not packed at all': Buffer.from('this is no pak'),
       'packed, but something else': zlib.gzipSync(Buffer.from('this is no pak')),
       'packed, and empty': zlib.gzipSync(Buffer.alloc(0)),
@@ -226,7 +226,7 @@ describe('the installer: one file that carries the program to another computer',
   test('a Node.js goes inside only with the licence of its own version beside it; what is no Node.js does not go inside at all', () => {
     const licences = folder('licences');
     const wanted = path.join(licences, `${process.version}.txt`);
-    const refusedFor = error => error instanceof installer.CannotBuild && error.message === `Чтобы положить Node.js ${process.version} внутрь установщика, рядом с ним должен ехать текст его лицензии. Сохраните файл https://raw.githubusercontent.com/nodejs/node/${process.version}/LICENSE как ${wanted}`;
+    const refusedFor = (error: unknown) => error instanceof installer.CannotBuild && error.message === `Чтобы положить Node.js ${process.version} внутрь установщика, рядом с ним должен ехать текст его лицензии. Сохраните файл https://raw.githubusercontent.com/nodejs/node/${process.version}/LICENSE как ${wanted}`;
     assert.throws(() => installer.build({ root: ROOT, node: process.execPath, licences }), refusedFor);
     // (the text of another version is not the text of this one)
     fs.writeFileSync(path.join(licences, 'v0.0.1.txt'), 'of another version');
@@ -255,7 +255,7 @@ describe('the installer: one file that carries the program to another computer',
   test('a temporary folder whose name the packer cannot read is said so, and nothing is made', () => {
     const odd = folder('временная папка');
     // (where Windows keeps a short name for such a folder, that name is used instead: then the installer is made)
-    const short = spawnSync(process.env.ComSpec, ['/d', '/c', 'for', '%I', 'in', `("${odd}")`, 'do', '@echo', '%~sI'], { encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true }).stdout.trim();
+    const short = spawnSync(process.env.ComSpec!, ['/d', '/c', 'for', '%I', 'in', `("${odd}")`, 'do', '@echo', '%~sI'], { encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true }).stdout.trim();
     if (/^[\x20-\x7e]+$/.test(short)) {
       assert.equal(installer.build({ root: ROOT, tmp: odd }).subarray(0, 2).toString('latin1'), 'MZ');
     } else {
@@ -266,7 +266,7 @@ describe('the installer: one file that carries the program to another computer',
 
   /** What Windows itself has on the path of a computer nothing was installed on: its commands, and PowerShell. */
   const PATH_OF_WINDOWS = [path.join(process.env.SystemRoot || '', 'System32'), path.join(process.env.SystemRoot || '', 'System32', 'WindowsPowerShell', 'v1.0')].join(';');
-  const same = (a, b: string) => assert.equal(fs.realpathSync.native(a).toLowerCase(), fs.realpathSync.native(b).toLowerCase());
+  const same = (a: string, b: string) => assert.equal(fs.realpathSync.native(a).toLowerCase(), fs.realpathSync.native(b).toLowerCase());
 
   /**
    * A computer of the test's own: a profile of Windows with its folders, a folder for programs, a
@@ -293,12 +293,12 @@ describe('the installer: one file that carries the program to another computer',
         return status;
       },
       /** Runs a command file of Windows as a person would by opening it, without a window, and with nobody at the keys. */
-      open: (file: string) => spawnSync(process.env.ComSpec, ['/d', '/c', file], { env, cwd: path.dirname(file), encoding: 'utf8', timeout: 180000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }),
+      open: (file: string) => spawnSync(process.env.ComSpec!, ['/d', '/c', file], { env, cwd: path.dirname(file), encoding: 'utf8', timeout: 180000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }),
       /** The shortcuts of the profile: each starts the keeper of the installed program, by the Node.js `node`. */
       shortcutsRun(node: string) {
         const [onDesktop, inMenu] = inProfile(home, () => desktop.read());
         const atLogon = inProfile(home, () => autostart.read());
-        for (const [found, words] of [[onDesktop, 'open'], [inMenu, 'open'], [atLogon, 'start']]) {
+        for (const [found, words] of [[onDesktop, 'open'], [inMenu, 'open'], [atLogon, 'start']] as Array<[NonNullable<typeof atLogon>, string]>) {
           assert.ok(found, words);
           same(found.target, node);
           same(found.cwd, target);
@@ -391,7 +391,7 @@ describe('the installer: one file that carries the program to another computer',
 
     // a computer on whose path there is no node: only what Windows itself has there
     const { places, port, env, target, keeperOf, open, shortcutsRun } = await ownComputer(PATH_OF_WINDOWS);
-    assert.notEqual(spawnSync(process.env.ComSpec, ['/d', '/c', 'where', 'node'], { env, windowsHide: true }).status, 0, 'this computer has no Node.js of its own');
+    assert.notEqual(spawnSync(process.env.ComSpec!, ['/d', '/c', 'where', 'node'], { env, windowsHide: true }).status, 0, 'this computer has no Node.js of its own');
     const installed = open(path.join(carried, 'setup.cmd'));
     assert.equal(installed.status, 0, installed.stdout + installed.stderr);
     const own = path.join(target, 'node.exe');
@@ -419,7 +419,7 @@ describe('the installer: one file that carries the program to another computer',
     // test's own, as above: were the installing to go on all the same, it could reach nothing real.)
     const env = environment(home, { TZ: 'UTC', PORT: String(await freePort()), AGENTOGRAD_PROJECTS_DIR: folder('projects'), ...dirs, LOCALAPPDATA: '', PATH: `${path.dirname(process.execPath)};${process.env.PATH}` });
     assertNobodysProfileFrom(env);
-    const run = spawnSync(process.env.ComSpec, ['/d', '/c', path.join(unpacked, 'setup.cmd')], { env, cwd: unpacked, encoding: 'utf8', timeout: 60000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const run = spawnSync(process.env.ComSpec!, ['/d', '/c', path.join(unpacked, 'setup.cmd')], { env, cwd: unpacked, encoding: 'utf8', timeout: 60000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     assert.equal(run.status, 1);
     assert.match(run.stderr, /^Этот установщик рассчитан на Windows\.\r?\n$/);
     assert.match(run.stdout, /Установка не доведена до конца: что помешало, написано выше\./);
@@ -432,7 +432,7 @@ describe('the installer: one file that carries the program to another computer',
     const { dirs } = computer(folder);
     // (a path on which there is no node: only what Windows itself has there)
     const env = environment(home, { ...dirs, PATH: PATH_OF_WINDOWS });
-    const run = spawnSync(process.env.ComSpec, ['/d', '/c', path.join(unpacked, 'setup.cmd')], { env, cwd: unpacked, encoding: 'utf8', timeout: 60000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const run = spawnSync(process.env.ComSpec!, ['/d', '/c', path.join(unpacked, 'setup.cmd')], { env, cwd: unpacked, encoding: 'utf8', timeout: 60000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     assert.equal(run.status, 1);
     assert.match(run.stdout, /не найден Node\.js[\s\S]*https:\/\/nodejs\.org/);
     assert.equal(fs.existsSync(path.join(dirs.LOCALAPPDATA, 'Programs')), false);
@@ -446,7 +446,7 @@ describe('the installer: one file that carries the program to another computer',
     const older = path.join(folder('older'), 'older.cjs');
     fs.writeFileSync(older, "Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '22.17.1' } });\n");
     const env = environment(home, { ...dirs, PATH: `${path.dirname(process.execPath)};${PATH_OF_WINDOWS}`, NODE_OPTIONS: `--require "${older.split(path.sep).join('/')}"` });
-    const run = spawnSync(process.env.ComSpec, ['/d', '/c', path.join(unpacked, 'setup.cmd')], { env, cwd: unpacked, encoding: 'utf8', timeout: 60000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const run = spawnSync(process.env.ComSpec!, ['/d', '/c', path.join(unpacked, 'setup.cmd')], { env, cwd: unpacked, encoding: 'utf8', timeout: 60000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.match(run.stdout, /Агентограду нужен Node\.js версии 22\.18 или новее, а на этом компьютере стоит версия:\r?\n22\.17\.1\r?\n[\s\S]*https:\/\/nodejs\.org/);
     assert.equal(run.stderr, '', 'the program itself was not started: a Node.js that old would only have said that it cannot read it');
@@ -455,7 +455,7 @@ describe('the installer: one file that carries the program to another computer',
 
   test('the oldest Node.js that runs the program is named the same wherever it is named', () => {
     const { engines } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-    const [, major, minor] = /^>=(\d+)\.(\d+)$/.exec(engines.node);
+    const [, major, minor] = /^>=(\d+)\.(\d+)$/.exec(engines.node)!;
     const oldest = `${major}.${minor}`;
     // the check of the installer, and what it says when a Node.js does not pass it, or is not there
     const command = fs.readFileSync(path.join(ROOT, 'keeper', 'setup', 'setup.cmd'), 'utf8');

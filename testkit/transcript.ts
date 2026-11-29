@@ -53,7 +53,8 @@ const compacted = (ms: number, trigger?: 'auto'|'manual') => ({ type: 'system', 
  * @param text what the person is shown
  */
 const refusal = <Fields extends object>(ms: number, fields: Fields, text: string) => ({
-  type: 'assistant', timestamp: iso(ms), uuid: `line-${ms}`, cwd: SHOP, isApiErrorMessage: true, apiErrorStatus: 429, ...fields,
+  // (the status is 429 unless the fields say another, or that there is none: said so widely that both can be said)
+  type: 'assistant', timestamp: iso(ms), uuid: `line-${ms}`, cwd: SHOP, isApiErrorMessage: true, apiErrorStatus: 429 as number|undefined, ...fields,
   message: { id: `refusal-${ms}`, role: 'assistant', model: '<synthetic>', stop_reason: 'stop_sequence', stop_sequence: '', type: 'message', content: [{ type: 'text', text }] },
 });
 

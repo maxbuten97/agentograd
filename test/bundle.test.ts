@@ -40,7 +40,7 @@ function freshHome() {
   return home;
 }
 
-const spawnOptions = (home: string) => ({ env: environment(home), encoding: 'utf8', timeout: 60000, windowsHide: true });
+const spawnOptions = (home: string) => ({ env: environment(home), encoding: 'utf8' as const, timeout: 60000, windowsHide: true });
 
 /** Starts the packed collector the way people do: the program on standard input, outside the project folder. */
 function runPacked(source: string, args: string[], home: string) {
@@ -66,7 +66,7 @@ function runOriginal(args: string[], home: string) {
   return spawnSync(process.execPath, [path.join(ROOT, 'collector.ts'), ...args], { ...spawnOptions(home), cwd: path.join(sandbox, 'elsewhere') });
 }
 
-const describeRun = result => `status ${result.status}, signal ${result.signal}, error ${result.error && result.error.message}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`;
+const describeRun = (result: ReturnType<typeof runPacked>) => `status ${result.status}, signal ${result.signal}, error ${result.error && result.error.message}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`;
 
 describe('buildCollector: the text', () => {
   test('is pure ASCII, although the sources are not', () => {
@@ -219,7 +219,7 @@ describe('buildCollector: what it is made of', () => {
   let folders = 0;
 
   /** A folder of modules of the test's own: name of the file -> source. */
-  function modules(files) {
+  function modules(files: Record<string, string>) {
     const dir = path.join(sandbox, `modules-${++folders}`);
     fs.mkdirSync(dir);
     for (const [name, source] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), source);
@@ -263,7 +263,7 @@ describe('buildCollector: what it is made of', () => {
     const entry = (asked: string) => modules({ 'program.ts': "export const run = () => import('./part.ts');\n", 'part.ts': `export * from ${JSON.stringify(asked)};\n` });
     for (const asked of ['../relay/config.ts', './deeper/part.ts', './part', './part.js', 'left-pad', '@scope/package', '/etc/passwd']) {
       assert.throws(() => buildCollector(SERVER, { dir: entry(asked) }), error => {
-        assert.ok(error.message.includes('part.ts asks for') && error.message.includes(`"${asked}"`), error.message);
+        assert.ok((error as Error).message.includes('part.ts asks for') && (error as Error).message.includes(`"${asked}"`), (error as Error).message);
         return true;
       }, asked);
     }

@@ -8,6 +8,7 @@
 
 import { WeatherWatch } from '../server/weather.ts';
 import type { Fetch, FetchAnswer, FetchOptions } from '../types/fetch.ts';
+import type { Weather } from '../types/facts.ts';
 
 /** What a played service does with a question: answers, answers later, or fails as `fetch` does when nobody can be reached. */
 type Played = FetchAnswer | Promise<FetchAnswer> | Error;
@@ -32,7 +33,7 @@ const FORECAST = {
   daily: { time: [1795302000], sunrise: [1795329540], sunset: [1795359840] },
 };
 /** What the town is told of that answer. */
-const REPORT = {
+const REPORT: Weather = {
   sky: 'rain', force: 1, tempC: 5, windKmh: 11, windFrom: 305, cloud: 97, snowCm: 0, south: false,
   sun: { rise: 7.5, set: 16, offsetMin: 60 }, offsetMin: 60, at: 1795351500000,
 };

@@ -12,6 +12,7 @@ import { readWeather, placeIn, skyOf, cityOf, forecastUrl, geocodingUrl } from '
 import { cityOfZone, sameZone, zoneName, zonesOf, offsetOf, sameClock } from '../server/zone.ts';
 import { whereabouts, ADDRESS_URL } from '../server/whereabouts.ts';
 import { GEOCODING, BERLIN, FORECAST, REPORT, forecast, ADDRESS, POTSDAM, ADDRESS_ABROAD } from '../testkit/weather.ts';
+import type { Place } from '../server/forecast.ts';
 
 // ---------------------------------------------------------------------------------------------
 // The answers of the service
@@ -81,7 +82,7 @@ describe('reading the weather service', () => {
   });
 
   test('sunrise and sunset are hours of the place\'s own day; where there is no such day, there are none', () => {
-    const sunOf = (daily, offset = 3600) => readWeather({ ...FORECAST, utc_offset_seconds: offset, daily }, BERLIN)!.sun;
+    const sunOf = (daily: unknown, offset = 3600) => readWeather({ ...FORECAST, utc_offset_seconds: offset, daily }, BERLIN)!.sun;
     // the same moments on a clock five hours behind UTC are other hours
     assert.deepEqual(sunOf(FORECAST.daily, -5 * 3600), { rise: 1.5, set: 10, offsetMin: -300 });
     for (const daily of [undefined, null, {}, { sunrise: [], sunset: [] }, { sunrise: ['07:39'], sunset: ['16:04'] }, { sunrise: 1795329540, sunset: 1795359840 }]) {
@@ -227,8 +228,8 @@ describe('reading the weather service', () => {
   test('the city of a place is its name alone', () => {
     assert.equal(cityOf(BERLIN), 'Берлин');
     assert.equal(cityOf(POTSDAM), 'Потсдам');
-    assert.equal(cityOf({ name: 'Нью-Йорк , Нью-Йорк, США' }), 'Нью-Йорк');
-    assert.equal(cityOf({ name: 'Потсдам' }), 'Потсдам');
+    assert.equal(cityOf({ name: 'Нью-Йорк , Нью-Йорк, США' } as Place), 'Нью-Йорк');
+    assert.equal(cityOf({ name: 'Потсдам' } as Place), 'Потсдам');
   });
 
   test('a place found for a time zone must be in it, whichever of its names either side uses', () => {

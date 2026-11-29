@@ -40,7 +40,7 @@ test('the machines differ in what they may paint, not only in colours', () => {
   assert.equal(dendy.surfaces.softLines, null);
   assert.notEqual(sega.sky, dendy.sky);
   assert.notEqual(sega.skin, dendy.skin);
-  for (const ability of ['rooms', 'shadows', 'sunbeams', 'halos']) {
+  for (const ability of ['rooms', 'shadows', 'sunbeams', 'halos'] as const) {
     assert.equal(sega.light[ability], true, ability);
     assert.equal(dendy.light[ability], false, ability);
   }

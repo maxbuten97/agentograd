@@ -39,6 +39,11 @@ import * as icon from '../server/icon.ts';
 import { ROOT, pause, freePort, environment, start, removeFolder } from '../testkit/programs.ts';
 import { windows, foldersOf, inProfile, watchOwnShortcuts, computer, browserSeenFrom, assertNobodysProfileFrom } from '../testkit/profile.ts';
 import { makeJob } from '../testkit/job.ts';
+import type { ChildProcess, StdioOptions } from 'node:child_process';
+import type { Standing } from '../keeper/supervisor.ts';
+
+/** How a program the tests started has ended, and what it printed. */
+type Ran = { status: number | null; stdout: string; stderr: string };
 
 const LIFELINE = JSON.stringify(path.join(ROOT, 'server', 'lifeline.ts'));
 
@@ -51,7 +56,7 @@ let folders = 0;
  * of time never gets to clean up after itself, and a program left running would keep the test
  * runner waiting for ever.
  */
-const left = { programs: new Set(), supervisors: new Set(), pids: new Set() };
+const left = { programs: new Set<ChildProcess>(), supervisors: new Set<Supervisor>(), pids: new Set<number>() };
 
 before(() => {
   sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-keeper-'));
@@ -82,7 +87,7 @@ async function until(happened: () => boolean | Promise<boolean>, what: string, m
   }
 }
 
-const alive = pid => {
+const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -92,7 +97,7 @@ const alive = pid => {
 };
 
 /** Ends a process, if it is still there. (What a test started is ended by the test: not by what it tests.) */
-function end(pid) {
+function end(pid: number) {
   try {
     process.kill(pid);
   } catch (err) {
@@ -101,7 +106,7 @@ function end(pid) {
 }
 
 /** Ends whatever a supervisor still runs, however its own stopping goes. */
-async function cleanUp(supervisor) {
+async function cleanUp(supervisor: Supervisor) {
   await Promise.race([supervisor.stop(), pause(3000)]);
   for (const program of supervisor.status()) if (program.pid) end(program.pid);
 }
@@ -111,14 +116,15 @@ async function cleanUp(supervisor) {
  * something, it does what `say` says (nothing, to begin with).
  */
 function holdPipe(dir: string): {held: Promise<void>, say: (socket: import('node:net').Socket) => void, close: () => Promise<void>} {
-  const sockets = new Set();
+  const sockets = new Set<net.Socket>();
+  // (`held` is there once the server listens, below)
   const holder = {
-    say: () => {},
-    close: () => new Promise(resolve => {
+    say: (() => {}) as (socket: net.Socket) => void,
+    close: () => new Promise<unknown>(resolve => {
       for (const socket of sockets) socket.destroy();
       server.close(resolve);
     }),
-  };
+  } as { held: Promise<void>, say: (socket: import('node:net').Socket) => void, close: () => Promise<void> };
   const server = net.createServer(socket => {
     sockets.add(socket);
     socket.on('error', () => {});
@@ -149,13 +155,13 @@ describe('server/lifeline.ts: a program ends with whoever started it', () => {
     `);
     return file;
   }
-  const started = (t: test.TestContext, file: string, args, stdio: string[]) => {
+  const started = (t: test.TestContext, file: string, args: string[], stdio: StdioOptions) => {
     const child = spawn(process.execPath, [file, ...args], { stdio, windowsHide: true });
     left.programs.add(child);
     t.after(() => child.kill());
     let printed = '';
-    child.stdout.on('data', chunk => { printed += chunk; });
-    return { child, printed: () => printed, ended: new Promise(resolve => child.once('exit', resolve)) };
+    child.stdout!.on('data', chunk => { printed += chunk; });
+    return { child, printed: () => printed, ended: new Promise<number | null>(resolve => child.once('exit', resolve)) };
   };
 
   test('it stops in good order when its starter says so', async t => {
@@ -177,7 +183,7 @@ describe('server/lifeline.ts: a program ends with whoever started it', () => {
   test('other things said over the channel stop nothing', async t => {
     const run = started(t, program(folder()), ['forever'], ['ignore', 'pipe', 'ignore', 'ipc']);
     await until(() => run.printed().includes('started over a channel'), 'the program started');
-    for (const said of ['stop', 'SHUTDOWN', { ask: STOP }, [STOP], 0, null]) run.child.send(said);
+    for (const said of ['stop', 'SHUTDOWN', { ask: STOP }, [STOP], 0, null]) run.child.send(said as never);
     await pause(300);
     assert.equal(run.child.exitCode, null, 'it is still running');
     run.child.send(STOP);
@@ -214,7 +220,7 @@ describe('keeper/supervisor.ts: programs are kept running', () => {
   function programs(dir: string, names: string[]) {
     return names.map(name => {
       const file = path.join(dir, `${name}.js`);
-      fs.writeFileSync(file, `require('fs').appendFileSync(__filename + '.starts', '.');\n${SCRIPTS[name]}`);
+      fs.writeFileSync(file, `require('fs').appendFileSync(__filename + '.starts', '.');\n${SCRIPTS[name as keyof typeof SCRIPTS]}`);
       return { name, title: name.toUpperCase(), command: process.execPath, args: [file] };
     });
   }
@@ -224,7 +230,7 @@ describe('keeper/supervisor.ts: programs are kept running', () => {
   function supervise(names: string[], pace = {}) {
     const dir = folder('programs');
     const heard: string[] = [];
-    const said = [];
+    const said: Array<{ text: string; status: Standing[]; at: number }> = [];
     const supervisor = new Supervisor({
       programs: programs(dir, names),
       cwd: dir,
@@ -248,7 +254,7 @@ describe('keeper/supervisor.ts: programs are kept running', () => {
     await until(() => heard.includes('stays: up') && heard.includes('refuses: no settings'), 'both printed their lines');
     const stays = of('stays')!;
     assert.deepEqual([stays.title, stays.state, stays.starts, stays.exitCode, stays.retryAt], ['STAYS', 'running', 1, null, null]);
-    assert.ok(alive(stays.pid), 'its process runs');
+    assert.ok(alive(stays.pid!), 'its process runs');
     assert.ok(Date.now() - stays.since! < 10000);
   });
 
@@ -272,7 +278,7 @@ describe('keeper/supervisor.ts: programs are kept running', () => {
     await until(() => said.length >= 5, 'it stopped five times');
     await supervisor.stop();
     // the pause that was set each time: how far ahead the next start was put
-    const pauses = said.slice(0, 5).map(({ status, at }) => status[0].retryAt - at);
+    const pauses = said.slice(0, 5).map(({ status, at }) => status[0].retryAt! - at);
     assert.deepEqual(pauses.map(ms => Math.round(ms / 10) * 10), [60, 120, 240, 240, 240], 'doubled up to the longest pause, and no further');
     for (const { text, status } of said.slice(0, 5)) {
       assert.match(text, /^FAILS: перестала работать \(код 1\)\. Запущу снова через \d+ с\.$/);
@@ -289,7 +295,7 @@ describe('keeper/supervisor.ts: programs are kept running', () => {
     supervisor.start();
     await until(() => said.length >= 3, 'it stopped three times', 20000);
     await supervisor.stop();
-    assert.deepEqual(said.slice(0, 3).map(({ status, at }) => Math.round((status[0].retryAt - at) / 10) * 10), [60, 60, 60]);
+    assert.deepEqual(said.slice(0, 3).map(({ status, at }) => Math.round((status[0].retryAt! - at) / 10) * 10), [60, 60, 60]);
     assert.match(said[0].text, /\(код 7\)/);
   });
 
@@ -348,7 +354,7 @@ describe('keeper/supervisor.ts: programs are kept running', () => {
     assert.deepEqual([said[0].status[0].state, said[0].status[0].exitCode, said[0].status[0].pid], ['waiting', windows ? 1 : null, null]);
     await until(() => heard.filter(line => line === 'stays: up').length === 2, 'it runs again');
     assert.deepEqual([of('stays')!.state, of('stays')!.starts, of('stays')!.retryAt], ['running', 2, null]);
-    assert.ok(of('stays')!.pid !== first && alive(of('stays')!.pid), 'as another process');
+    assert.ok(of('stays')!.pid !== first && alive(of('stays')!.pid!), 'as another process');
   });
 
   test('stopping: each is asked to stop and does; one that does not is ended; nothing is started again', async t => {
@@ -357,7 +363,7 @@ describe('keeper/supervisor.ts: programs are kept running', () => {
     supervisor.start();
     // (the one that fails is waiting for its next start, which is due sooner than the stopping below is over)
     await until(() => heard.includes('stays: up') && heard.includes('stubborn: up') && of('refuses')!.state === 'refused' && of('fails')!.state === 'waiting', 'everything is as it will be');
-    const pids = [of('stays')!.pid, of('stubborn')!.pid];
+    const pids = [of('stays')!.pid!, of('stubborn')!.pid!];
     const startedFails = startsOf(dir, 'fails');
 
     const began = Date.now();
@@ -381,7 +387,7 @@ describe('keeper/supervisor.ts: programs are kept running', () => {
     t.after(() => cleanUp(supervisor));
     supervisor.start();
     await until(() => heard.includes('stays: up') && heard.includes('stubborn: up') && of('refuses')!.state === 'refused' && of('fails')!.state === 'waiting', 'everything is as it will be');
-    const before = { stays: of('stays')!.pid, stubborn: of('stubborn')!.pid };
+    const before = { stays: of('stays')!.pid!, stubborn: of('stubborn')!.pid! };
 
     // what each is to be from now on: the one that refused has its settings now (it is another program by the same name)
     const settled = path.join(dir, 'settled.js');
@@ -404,7 +410,7 @@ describe('keeper/supervisor.ts: programs are kept running', () => {
 
     await until(() => heard.filter(line => line === 'stays: up').length === 2 && heard.includes('refuses: settled') && heard.filter(line => line === 'stubborn: up').length === 2, 'they run again');
     assert.deepEqual([of('stays')!.state, of('stays')!.starts, of('refuses')!.state, of('refuses')!.starts, of('stubborn')!.state], ['running', 2, 'running', 2, 'running']);
-    assert.ok(of('stays')!.pid !== before.stays && alive(of('stays')!.pid));
+    assert.ok(of('stays')!.pid !== before.stays && alive(of('stays')!.pid!));
     // (the one that fails was started at once, not after the minute its pause had left; and fails again)
     await until(() => startsOf(dir, 'fails') === 2 && of('fails')!.state === 'waiting', 'the one that waited was started at once');
     // (its pauses begin anew: the first one of this supervisor is a minute, the one it had come to was a quarter of a second)
@@ -420,7 +426,7 @@ describe('keeper/supervisor.ts: programs are kept running', () => {
       t.after(() => cleanUp(supervisor));
       supervisor.start();
       await until(() => heard.includes('saves: up'), 'it runs');
-      const pid = of('saves')!.pid;
+      const pid = of('saves')!.pid!;
       const first = supervisor.stop();
       await pause(100);
       // (it has let go of its starter by now, and is not done yet: whoever cannot tell it anything must not end it for that)
@@ -564,6 +570,12 @@ describe('keeper/journal.ts: what the programs print is kept, in files of a meas
 // Speaking to a keeper in the background
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Who talks over the pipe in these tests: a pipe hands over any question and any answer, and the tests of
+ * the pipe itself ask it questions of their own making (the keeper's own are `Answers` of keeper/control.ts).
+ */
+type MadeUp = Record<string, Record<string, unknown>>;
+
 describe('keeper/control.ts: a keeper in the background is spoken to over a pipe that it alone holds', () => {
   const close = (server: net.Server) => new Promise(resolve => server.close(resolve));
 
@@ -571,18 +583,18 @@ describe('keeper/control.ts: a keeper in the background is spoken to over a pipe
     const dir = folder('state');
     const asked: string[] = [];
     const answered: string[] = [];
-    const server = await listen(dir, async question => {
+    const server = await listen<MadeUp>(dir, async question => {
       asked.push(question);
       if (question === 'status') return { pid: 42, programs: [{ name: 'server', title: 'городок' }] };
-      if (question === 'slow') return new Promise(resolve => setTimeout(() => resolve({ slow: true }), 100));
+      if (question === 'slow') return new Promise<Record<string, unknown>>(resolve => setTimeout(() => resolve({ slow: true }), 100));
       if (question === 'broken') throw new Error('что-то сломалось');
       return { error: 'unknown' };
     }, question => answered.push(question));
     t.after(() => close(server));
     assert.deepEqual(await ask(dir, 'status'), { pid: 42, programs: [{ name: 'server', title: 'городок' }] });
-    assert.deepEqual(await ask(dir, 'slow'), { slow: true });
-    assert.deepEqual(await ask(dir, 'anything else'), { error: 'unknown' });
-    assert.deepEqual(await ask(dir, 'broken'), { error: 'что-то сломалось' }, 'a keeper that fails to answer says so, and goes on');
+    assert.deepEqual(await ask<MadeUp>(dir, 'slow'), { slow: true });
+    assert.deepEqual(await ask<MadeUp>(dir, 'anything else'), { error: 'unknown' });
+    assert.deepEqual(await ask<MadeUp>(dir, 'broken'), { error: 'что-то сломалось' }, 'a keeper that fails to answer says so, and goes on');
     assert.deepEqual(asked, ['status', 'slow', 'anything else', 'broken']);
     await until(() => answered.length === 4, 'the keeper was told of every answer');
     assert.deepEqual(answered, asked);
@@ -591,8 +603,8 @@ describe('keeper/control.ts: a keeper in the background is spoken to over a pipe
 
   test('what else a question says is handed over with it; a question never overrides what it is a question of', async t => {
     const dir = folder('state');
-    const heard = [];
-    const server = await listen(dir, (question, said) => {
+    const heard: Array<[string, Record<string, unknown>]> = [];
+    const server = await listen<MadeUp>(dir, (question, said) => {
       heard.push([question, said]);
       return { ok: true };
     });
@@ -632,7 +644,7 @@ describe('keeper/control.ts: a keeper in the background is spoken to over a pipe
     const holder = holdPipe(dir);
     t.after(() => holder.close());
     await holder.held;
-    const notAnswered = (how: RegExp) => error => error instanceof NoAnswer && how.test(error.message);
+    const notAnswered = (how: RegExp) => (error: unknown) => error instanceof NoAnswer && how.test(error.message);
 
     holder.say = socket => socket.end('all is well\n');
     await assert.rejects(ask(dir, 'status'), notAnswered(/^ответил не так, как отвечает смотритель$/));
@@ -649,11 +661,11 @@ describe('keeper/control.ts: a keeper in the background is spoken to over a pipe
 
   test('one folder, one keeper: the pipe of a folder that has a keeper is taken; another folder has another pipe', async t => {
     const [one, other] = [folder('state'), folder('state')];
-    const first = await listen(one, () => ({ who: 'first' }));
+    const first = await listen<MadeUp>(one, () => ({ who: 'first' }));
     t.after(() => close(first));
-    await assert.rejects(listen(one, () => ({ who: 'second' })), error => error.code === 'EADDRINUSE');
+    await assert.rejects(listen<MadeUp>(one, () => ({ who: 'second' })), error => (error as NodeJS.ErrnoException).code === 'EADDRINUSE');
     assert.deepEqual(await ask(one, 'status'), { who: 'first' });
-    const elsewhere = await listen(other, () => ({ who: 'elsewhere' }));
+    const elsewhere = await listen<MadeUp>(other, () => ({ who: 'elsewhere' }));
     t.after(() => close(elsewhere));
     assert.deepEqual(await ask(other, 'status'), { who: 'elsewhere' });
     assert.notEqual(pipeOf(one), pipeOf(other));
@@ -672,7 +684,7 @@ describe('keeper/control.ts: a keeper in the background is spoken to over a pipe
       assert.match(pipeOf(one), /^\\\\\.\\pipe\\agentograd-keeper-[0-9a-f]{16}$/);
       // …and by the short name Windows keeps beside a long one, where it keeps such names
       const long = fs.realpathSync.native(folder('a folder with a long name'));
-      const asked = spawnSync(process.env.ComSpec, ['/d', '/c', 'for', '%I', 'in', `("${long}")`, 'do', '@echo', '%~sI'], { encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true });
+      const asked = spawnSync(process.env.ComSpec!, ['/d', '/c', 'for', '%I', 'in', `("${long}")`, 'do', '@echo', '%~sI'], { encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true });
       const short = asked.stdout.trim();
       if (short && short !== long && fs.existsSync(short)) {
         assert.equal(pipeOf(short), pipeOf(long), `${short} and ${long} are one folder`);
@@ -682,7 +694,7 @@ describe('keeper/control.ts: a keeper in the background is spoken to over a pipe
     assert.equal(await ask(path.join(one, 'no', 'such', 'folder'), 'status'), null);
     // once the keeper is gone its folder is free again
     await close(first);
-    const next = await listen(one, () => ({ who: 'next' }));
+    const next = await listen<MadeUp>(one, () => ({ who: 'next' }));
     t.after(() => close(next));
     assert.deepEqual(await ask(one, 'status'), { who: 'next' });
   });
@@ -690,12 +702,12 @@ describe('keeper/control.ts: a keeper in the background is spoken to over a pipe
   test('what is no question is asked nothing of; a question without an end is not waited for', async t => {
     const dir = folder('state');
     const asked: string[] = [];
-    const server = await listen(dir, question => {
+    const server = await listen<MadeUp>(dir, question => {
       asked.push(question);
       return { asked: question };
     });
     t.after(() => close(server));
-    const raw = (text: string) => new Promise((resolve, reject) => {
+    const raw = (text: string) => new Promise<string>((resolve, reject) => {
       const socket = net.connect(pipeOf(dir));
       let reply = '';
       socket.setEncoding('utf8');
@@ -722,7 +734,7 @@ describe('keeper/programs.ts and keeper/report.ts', () => {
   test('the programs of the project by name: all of them, or those that are named, each once and in one order', () => {
     const root = folder('root');
     const node = 'C:\\node\\node.exe';
-    const named = names => programsFor(names, { root, node }).map(program => program.name);
+    const named = (names: string[]) =>programsFor(names, { root, node }).map(program => program.name);
     assert.deepEqual(Object.keys(PROGRAMS), ['server', 'tunnel', 'collector']);
     assert.deepEqual(named([]), ['server', 'tunnel', 'collector']);
     assert.deepEqual(named(['collector', 'server']), ['server', 'collector']);
@@ -809,7 +821,7 @@ describe('keeper/background.ts: a program is started to go on when whoever start
     const handed = on(environment(folder('home'), { TOLD: told, MARK: 'Томск & <co> %PATH% ^ "q"', EMPTY: '', lower_Case: '1' }));
     // (a variable that is named and has no value is one that is not there: as for any program Node starts)
     const made = startInBackground(process.execPath, [script, ...WORDS], { cwd: dir, env: { ...handed, NOT_THERE: undefined } });
-    left.pids.add(made.pid);
+    left.pids.add(made.pid!);
     await until(() => fs.existsSync(told), 'the program told what it was started with');
     return { made, dir, env: handed, seen: JSON.parse(fs.readFileSync(told, 'utf8')) };
   }
@@ -875,7 +887,7 @@ describe('keeper/background.ts: a program is started to go on when whoever start
     assert.deepEqual([await job.has(program.pid!), await job.has(child), await job.has(own.pid)], [true, true, false], 'the application and its child are in the job; the program started of its own is not');
 
     await job.end();
-    await until(() => !alive(program.pid) && !alive(child), 'the application and its child ended with the job');
+    await until(() => !alive(program.pid!) && !alive(child), 'the application and its child ended with the job');
     await pause(300);
     assert.ok(alive(own.pid), 'the program of its own goes on');
   });
@@ -911,8 +923,8 @@ describe('keeper.ts: started in the background, asked, stopped', () => {
   });
 
   /** Runs the keeper of the copy, and waits for it to end. */
-  const keeperIn = (environmentOfIt: { USERPROFILE: string; HOME: string; CLAUDE_CONFIG_DIR: string; } | { PATH: string; }) => (...args) => spawnSync(process.execPath, [KEEPER, ...args], { env: environmentOfIt, cwd: project, encoding: 'utf8', timeout: 60000, windowsHide: true });
-  const keeper = (...args) => keeperIn(env)(...args);
+  const keeperIn = (environmentOfIt: NodeJS.ProcessEnv) => (...args: string[]) => spawnSync(process.execPath, [KEEPER, ...args], { env: environmentOfIt, cwd: project, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const keeper = (...args: string[]) => keeperIn(env)(...args);
   /** What the keeper of these tests answers to "status"; null when none runs. (Every process it names is ended when the file is done.) */
   async function statusNow() {
     const status = await ask(state, 'status').catch(() => null);
@@ -947,7 +959,7 @@ describe('keeper.ts: started in the background, asked, stopped', () => {
 
   test('autostart and the shortcuts, on and off: in the folders of the profile; "status" says whether the keeper starts with Windows', { skip: !windows && 'a shortcut is a thing of Windows' }, () => {
     const places = foldersOf(home);
-    const link = (place: string) => path.join(places[place], 'Агентоград.lnk');
+    const link = (place: string) => path.join(places[place as keyof typeof places], 'Агентоград.lnk');
     const lastLine = (run: ReturnType<typeof keeper>) => run.stdout.trim().split('\n').pop();
     // The profile of these tests has none of its folders yet. That is said — and it is how this test
     // knows that the keeper it starts looks at this profile, and not at that of whoever runs the
@@ -1011,11 +1023,11 @@ describe('keeper.ts: started in the background, asked, stopped', () => {
       socket.end('busy\n');
     };
     // (not `keeper`: that one waits without letting this program answer on the pipe)
-    const run = (...args) => new Promise(resolve => {
+    const run = (...args: string[]) => new Promise<Ran>(resolve => {
       const child = spawn(process.execPath, [KEEPER, ...args], { env, cwd: project, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       left.programs.add(child);
       const printed = { stdout: '', stderr: '' };
-      for (const name of ['stdout', 'stderr']) child[name].setEncoding('utf8').on('data', chunk => { printed[name] += chunk; });
+      for (const name of ['stdout', 'stderr'] as const) child[name].setEncoding('utf8').on('data', chunk => { printed[name] += chunk; });
       child.once('close', status => resolve({ status, ...printed }));
     });
     for (const command of ['status', 'stop', 'start']) {
@@ -1062,8 +1074,8 @@ describe('keeper.ts: started in the background, asked, stopped', () => {
   });
 
   test('a keeper that is ended the hard way takes its programs along: nothing is left running behind it', async () => {
-    const { pid, programs } = await statusNow();
-    const town = programs[0].pid;
+    const { pid, programs } = (await statusNow())!;
+    const town = programs[0].pid!;
     process.kill(pid);
     await until(() => !alive(pid) && !alive(town), 'the keeper and its town are gone');
     await until(async () => !(await answers()), 'nobody answers on the port of the town');
@@ -1073,11 +1085,11 @@ describe('keeper.ts: started in the background, asked, stopped', () => {
   test('stop: the programs are stopped, and then the keeper', async () => {
     assert.equal(keeper('start', 'server').status, 0);
     await until(answers, 'the town answers again');
-    const { pid, programs } = await statusNow();
+    const { pid, programs } = (await statusNow())!;
     const stopped = keeper('stop');
     assert.equal(stopped.status, 0, stopped.stderr);
     assert.equal(stopped.stdout.trim(), 'Остановлено: в фоне больше ничего не работает.');
-    await until(() => !alive(pid) && !alive(programs[0].pid), 'both are gone');
+    await until(() => !alive(pid) && !alive(programs[0].pid!), 'both are gone');
     assert.equal(await answers(), false);
     assert.equal(await statusNow(), null);
     assert.match(fs.readFileSync(path.join(state, 'logs', 'keeper.log'), 'utf8'), /останавливаю программы: так велено\.\n$/);
@@ -1103,7 +1115,7 @@ describe('keeper.ts: started in the background, asked, stopped', () => {
     await until(answers, 'the town answers again');
     const after = (await statusNow())!;
     assert.deepEqual(after.programs.map(program => [program.name, program.state, program.starts]), [['server', 'running', 2], ['tunnel', 'refused', 1], ['collector', 'refused', 1]]);
-    assert.ok(after.pid === before.pid && after.programs[0].pid !== before.programs[0].pid && !alive(before.programs[0].pid), 'the same keeper, another process of the town');
+    assert.ok(after.pid === before.pid && after.programs[0].pid !== before.programs[0].pid && !alive(before.programs[0].pid!), 'the same keeper, another process of the town');
     assert.match(fs.readFileSync(path.join(state, 'logs', 'keeper.log'), 'utf8'), /запускаю заново: городок \(так велено\)\.\n$/);
 
     // A file of secrets appears. (Its token is one of the test's own, and beside it stands an address
@@ -1179,7 +1191,7 @@ describe('keeper.ts: started in the background, asked, stopped', () => {
     assert.deepEqual([await job.has(program.pid!), await job.has(before.pid), await job.has(before.programs[0].pid!)], [true, false, false], 'the application is in the job; the keeper and its town are not');
 
     await job.end();
-    await until(() => !alive(program.pid), 'the application ended with its job');
+    await until(() => !alive(program.pid!), 'the application ended with its job');
     await pause(500);
     const now = await statusNow();
     assert.ok(now && (await answers()), 'the keeper answers, and so does its town');
@@ -1206,7 +1218,7 @@ describe('keeper.ts: started in the background, asked, stopped', () => {
      * is told to open anything it is made sure, by looking only, that the browser it would find there
      * is the one the test has put there: not one of whoever runs the tests.
      */
-    function keeperOn(browsers = {}) {
+    function keeperOn(browsers: Record<string, string | undefined> = {}) {
       const { dirs, put } = computer(folder);
       const there = Object.entries(browsers).map(([name, content]) => ({ name, exe: put(name, { content }) }));
       const environmentOfIt = { ...env, ...dirs };
@@ -1247,13 +1259,13 @@ describe('keeper.ts: started in the background, asked, stopped', () => {
   test('open, when the town is not coming: that is said at once, with the reason, instead of being waited for', { skip: !windows && 'a window of its own is arranged for Windows' }, async () => {
     const address = `http://localhost:${port}`;
     /** `keeper open` on a computer that has a browser, without holding this program up meanwhile. */
-    const open = () => new Promise(resolve => {
+    const open = () => new Promise<Ran>(resolve => {
       const { dirs, put } = computer(folder);
       put('Edge');
       const child = spawn(process.execPath, [KEEPER, 'open'], { env: { ...env, ...dirs }, cwd: project, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       left.programs.add(child);
       const printed = { stdout: '', stderr: '' };
-      for (const name of ['stdout', 'stderr']) child[name].setEncoding('utf8').on('data', chunk => { printed[name] += chunk; });
+      for (const name of ['stdout', 'stderr'] as const) child[name].setEncoding('utf8').on('data', chunk => { printed[name] += chunk; });
       child.once('close', status => resolve({ status, ...printed }));
     });
 
@@ -1272,7 +1284,7 @@ describe('keeper.ts: started in the background, asked, stopped', () => {
       response.writeHead(200, { 'Content-Type': 'application/json' });
       response.end('{"service":"of somebody else"}');
     });
-    await new Promise(resolve => other.listen(port, '127.0.0.1', resolve));
+    await new Promise<void>(resolve => other.listen(port, '127.0.0.1', resolve));
     try {
       const taken = await open();
       assert.equal(taken.status, 1);

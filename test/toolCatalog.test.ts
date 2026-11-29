@@ -15,7 +15,7 @@ const KINDS = ['code', 'research', 'terminal', 'web', 'delegate', 'plan', 'ask',
 /** relay/sanitize.ts cuts details at this length, without an ellipsis. */
 const RELAY_DETAIL_LIMIT = 120;
 
-function assertShape(result, what) {
+function assertShape(result: ReturnType<typeof classifyTool>, what: string) {
   assert.deepEqual(Object.keys(result).sort(), ['detail', 'detailType', 'kind'], what);
   assert.ok(KINDS.includes(result.kind), `${what}: kind ${result.kind}`);
   if (result.detail === null) {
@@ -23,12 +23,12 @@ function assertShape(result, what) {
   } else {
     assert.equal(typeof result.detail, 'string', what);
     assert.ok(result.detail.length > 0, what);
-    assert.ok(['file', 'text'].includes(result.detailType), `${what}: detailType ${result.detailType}`);
+    assert.ok(['file', 'text'].includes(result.detailType!),`${what}: detailType ${result.detailType}`);
   }
 }
 
 describe('classifyTool: the main tools', () => {
-  const table = [
+  const table: Array<[string, object, string, string, string?]> = [
     // tool, input, kind, detail type, detail (when there is only one thing it can be)
     ['Edit', { file_path: 'C:\\Users\\ivan\\projects\\shop\\src\\app.js', old_string: 'a', new_string: 'b' }, 'code', 'file', 'app.js'],
     ['MultiEdit', { file_path: '/home/ivan/projects/shop/src/app.js', edits: [] }, 'code', 'file', 'app.js'],
@@ -61,7 +61,7 @@ describe('classifyTool: the main tools', () => {
   }
 
   test('tools without a detail still have their kind', () => {
-    const table = [
+    const table: Array<[string, object, string]> = [
       ['ExitPlanMode', { plan: 'the plan' }, 'ask'],
       ['EnterPlanMode', {}, 'plan'],
       ['SubagentHandback', { message: 'the report' }, 'report'],
@@ -204,7 +204,7 @@ describe('classifyTool: hostile input', () => {
   });
 
   test('fields of the wrong type give no detail', () => {
-    const junk = [null, 0, 42, true, {}, [], ['/a/b.js'], { toString: () => '/a/b.js' }, { length: 3 }];
+    const junk: unknown[] = [null, 0, 42, true, {}, [], ['/a/b.js'], { toString: () => '/a/b.js' }, { length: 3 }];
     const fields = ['file_path', 'notebook_path', 'path', 'pattern', 'command', 'description', 'query', 'url', 'subagent_type', 'name', 'summary', 'skill', 'title', 'todos', 'items', 'questions'];
     for (const tool of tools) {
       for (const value of junk) {
@@ -235,7 +235,7 @@ describe('classifyTool: hostile input', () => {
 
   test('a tool name that is not a string does not break anything', () => {
     for (const tool of [undefined, null, 0, 42, true, {}, [], ['Edit']]) {
-      const result = classifyTool(tool, { file_path: '/a/b.js' });
+      const result = classifyTool(tool as never, { file_path: '/a/b.js' });
       assertShape(result, String(tool));
     }
   });
@@ -243,7 +243,7 @@ describe('classifyTool: hostile input', () => {
   test('huge strings are clipped', () => {
     const huge = 'x'.repeat(1000000);
     const words = 'several words '.repeat(100000);
-    const cases = [
+    const cases: Array<[string, object]> = [
       ['Edit', { file_path: huge }], ['Edit', { file_path: `C:\\folder\\${huge}` }], ['Write', { file_path: `/folder/${huge}.js` }], ['Read', { file_path: words }],
       ['NotebookEdit', { notebook_path: huge }], ['LS', { path: `/folder/${huge}/` }],
       ['Bash', { command: huge }], ['Bash', { description: huge }], ['Bash', { command: words }], ['PowerShell', { command: huge }], ['Monitor', { command: huge }],
@@ -270,7 +270,7 @@ describe('classifyTool: hostile input', () => {
   });
 
   test('a detail is one line: line breaks and tabs are folded', () => {
-    const cases = [
+    const cases: Array<[string, object]> = [
       ['Bash', { command: 'npm test \\\n  --grep login\r\n\t&& echo done' }],
       ['Grep', { pattern: 'first\nsecond' }],
       ['WebSearch', { query: 'line one\r\nline two' }],
@@ -289,7 +289,7 @@ describe('classifyTool: hostile input', () => {
   test('clipping does not cut a character in half', () => {
     for (let lead = 30; lead <= 81; lead++) {
       const text = 'x'.repeat(lead) + '😀'.repeat(60);
-      const cases = [['Bash', { command: text }], ['Edit', { file_path: `/folder/${text}` }], ['Grep', { pattern: text }], ['WebSearch', { query: text }], ['AskUserQuestion', { questions: [{ question: text }] }]];
+      const cases: Array<[string, object]> = [['Bash', { command: text }], ['Edit', { file_path: `/folder/${text}` }], ['Grep', { pattern: text }], ['WebSearch', { query: text }], ['AskUserQuestion', { questions: [{ question: text }] }]];
       for (const [tool, input] of cases) {
         const { detail } = classifyTool(tool, input);
         assert.ok(detail!.isWellFormed(), `${tool}, ${lead} characters before the emoji: ${JSON.stringify(detail!.slice(-4))}`);

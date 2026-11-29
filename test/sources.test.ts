@@ -13,10 +13,10 @@ const ROOT = path.join(import.meta.dirname, '..');
 const NOT_SOURCES = new Set(['node_modules', 'data', '.git', '.claude', 'graphify-out']);
 const TEXT = /\.(?:ts|js|mjs|cjs|json|html|css|md)$/;
 /** A module of the project: TypeScript, as all of them are. (A file of declarations alone is no module: it runs nowhere.) */
-const isModule = file => /\.ts$/.test(file) && !/\.d\.ts$/.test(file);
+const isModule = (file: string) =>/\.ts$/.test(file) && !/\.d\.ts$/.test(file);
 
-function sourcesIn(dir: string) {
-  const files = [];
+function sourcesIn(dir: string): string[] {
+  const files: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (NOT_SOURCES.has(entry.name)) continue;
     const file = path.join(dir, entry.name);

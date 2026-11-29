@@ -32,10 +32,14 @@ interface Answers {
 }
 
 /**
- * An answer of a keeper: to one of the questions above; or, to what it could not answer (a question it
- * does not know, an answer that broke off in the making), why not.
+ * An answer over the pipe: to one of the questions of those who talk over it; or, to what could not be
+ * answered (a question that is not known, an answer that broke off in the making), why not.
+ *
+ * Who talks over a pipe is said by `Asked`: what is answered, by what is asked. For the keeper and
+ * whoever asks it that is `Answers`, and nothing else need be said. (The pipe itself hands over any
+ * question and any answer: its own tests ask it questions of their own.)
  */
-type Answer = Answers[keyof Answers] | {error: string};
+type AnswerTo<Asked> = Asked[keyof Asked] | {error: string};
 
 /** A question longer than this is no question of ours. */
 const QUESTION_MAX = 1024;
@@ -82,7 +86,7 @@ function pipeOf(dir: string): string {
  *          is the keeper of that copy of the program); null when no keeper runs there. Rejects with
  *          NoAnswer when the pipe is held and no answer comes of it.
  */
-function ask<Q extends keyof Answers>(dir: string, question: Q, timeoutMs: number = 20000, more: Record<string, unknown> = {}): Promise<Answers[Q]|null> {
+function ask<Asked extends object = Answers, Q extends keyof Asked & string = keyof Asked & string>(dir: string, question: Q, timeoutMs: number = 20000, more: Record<string, unknown> = {}): Promise<Asked[Q]|null> {
   return new Promise((resolve, reject) => {
     const socket = net.connect(pipeOf(dir));
     let text = '';
@@ -114,7 +118,7 @@ function ask<Q extends keyof Answers>(dir: string, question: Q, timeoutMs: numbe
  * @param answered called once an answer has been handed over to whoever asked
  * @returns rejects with an error of code EADDRINUSE when a keeper holds the pipe already
  */
-async function listen(dir: string, answer: (question: string, said: Record<string, unknown>) => Answer|Promise<Answer>, answered: (question: string) => void = () => {}): Promise<import('net').Server> {
+async function listen<Asked extends object = Answers>(dir: string, answer: (question: string, said: Record<string, unknown>) => AnswerTo<Asked>|Promise<AnswerTo<Asked>>, answered: (question: string) => void = () => {}): Promise<import('net').Server> {
   const pipe = pipeOf(dir);
   // Elsewhere than on Windows the pipe is a file, and a keeper that was ended the hard way leaves
   // it behind: a file nobody listens at is removed. (One that is held stays, answered at or not.)

@@ -123,7 +123,7 @@ async function run(names: string[]) {
   };
 
   try {
-    await listen(dir, async (question, said) => {
+    await listen<Answers>(dir, async (question, said) => {
       if (question === 'status') return { pid: process.pid, since, logs: journal.dir, journalError, programs: supervisor.status() };
       if (question === 'stop') {
         await stopAll('так велено');
