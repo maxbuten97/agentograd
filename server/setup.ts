@@ -37,6 +37,7 @@ import { localAuthorization } from '../relay/local.ts';
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { WeatherWatch } from './weather.ts';
 import type { SetupState } from '../types/setup.ts';
+import type { Fetch } from '../types/fetch.ts';
 
 /** The settings file as it is read here (server/settings.ts): whatever is saved there, each field looked at where it is used. */
 type Saved = Record<string, unknown>;
@@ -86,7 +87,7 @@ const shown = (text: unknown): string|null => (typeof text === 'string' && text 
 function createSetup({ town, root = ROOT, fetch = globalThis.fetch, clock = Date.now, letters }: {
   town: {weather: () => InstanceType<typeof WeatherWatch>|null, reopenWeather: (asked: ReturnType<typeof cityAsked>) => void};
   root?: string;
-  fetch?: typeof globalThis.fetch;
+  fetch?: Fetch;
   clock?: () => number;
   letters?: import('./letters.ts').Place;
 }) {

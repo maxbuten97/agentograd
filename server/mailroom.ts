@@ -27,6 +27,7 @@ import { failureReason } from './fetchFailure.ts';
 import { isRecord } from './record.ts';
 import type { letterboxAt } from './letterbox.ts';
 import type { LetterOutcome } from '../types/wire.ts';
+import type { Fetch } from '../types/fetch.ts';
 
 /** The relay holds a request for letters this long at most (relay/post.ts); a request that takes much longer has failed. */
 const ASK_TIMEOUT_MS = 45e3;
@@ -60,7 +61,7 @@ function createMailroom({ server, code, machine, box, fetch = globalThis.fetch, 
   code: string;
   machine: string;
   box: ReturnType<typeof letterboxAt>;
-  fetch?: typeof globalThis.fetch;
+  fetch?: Fetch;
   clock?: () => number;
   pace?: {retryMs?: number, lookMs?: number, waitingAfterMs?: number, keepMs?: number, answerWaitMs?: number};
   say?: (line: string) => void;

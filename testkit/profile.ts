@@ -39,6 +39,9 @@ function programFolders(folder: (name: string) => string) {
 /** The name of the shortcuts of the project, in every folder they are put in. */
 const LINK_NAME = 'Агентоград.lnk';
 
+/** A place a shortcut can be put in, as Windows names it. */
+type Place = keyof typeof shortcut.PLACES;
+
 /** Where Windows keeps the folders of a profile that a shortcut can be put in (keeper/shortcut.ts PLACES). */
 function foldersOf(profile: string) {
   const programs = path.join(profile, 'AppData', 'Roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs');
@@ -46,13 +49,13 @@ function foldersOf(profile: string) {
 }
 
 /** What is said of a profile that has no folder for a place. */
-const noFolder = (place: string) => error => error instanceof shortcut.Failed && error.message === `у этого пользователя Windows нет ${shortcut.PLACES[place]}`;
+const noFolder = (place: Place) => (error: unknown) => error instanceof shortcut.Failed && error.message === `у этого пользователя Windows нет ${shortcut.PLACES[place]}`;
 
 /**
  * Does something as a program of another profile of Windows would: what this program starts
  * meanwhile (the PowerShell that makes a shortcut) looks for the person's folders under `profile`.
  */
-function inProfile(profile: string, act) {
+function inProfile<Done>(profile: string, act: () => Done): Done {
   const own = process.env.USERPROFILE;
   process.env.USERPROFILE = profile;
   try {
@@ -69,7 +72,8 @@ function inProfile(profile: string, act) {
  * is how a test knows, before it writes anything, that it is not looking at somebody's real folders.
  */
 function assertNobodysProfile() {
-  for (const place of Object.keys(shortcut.PLACES)) assert.throws(() => shortcut.read(place, LINK_NAME), noFolder(place), `the profile of the tests has a folder for ${place}: it is not a profile of the tests`);
+  // (the names of an object are told as texts: these are the places, each by its name)
+  for (const place of Object.keys(shortcut.PLACES) as Place[]) assert.throws(() => shortcut.read(place, LINK_NAME), noFolder(place), `the profile of the tests has a folder for ${place}: it is not a profile of the tests`);
 }
 
 /**
@@ -97,7 +101,7 @@ function ownProfile(folder: (name: string) => string): {dir: string|null, folder
     if (!windows) return;
     // (the Startup folder is inside that of the programs)
     for (const dir of [profile.folders!.Programs, profile.folders!.DesktopDirectory]) fs.rmSync(dir, { recursive: true, force: true });
-    for (const dir of Object.values(profile.folders)) fs.mkdirSync(dir, { recursive: true });
+    for (const dir of Object.values(profile.folders!)) fs.mkdirSync(dir, { recursive: true });
   });
 
   after(() => {
@@ -115,7 +119,7 @@ function ownProfile(folder: (name: string) => string): {dir: string|null, folder
  */
 function watchOwnShortcuts() {
   let files: string[];
-  let was;
+  let was: Array<ReturnType<typeof snapshot>>;
 
   before(() => {
     files = Object.values(foldersOf(os.homedir())).map(dir => path.join(dir, LINK_NAME));
@@ -136,8 +140,8 @@ function watchOwnShortcuts() {
  *          a program of Windows that does nothing with what it is told, or a file with `content` — and says where
  */
 function computer(folder: (name: string) => string): {dirs: Record<string, string>, put: (name: string, how?: {under?: string, content?: string}) => string} {
-  const dirs = programFolders(folder);
-  const put = (name, { under, content } = {}) => {
+  const dirs: Record<string, string> = programFolders(folder);
+  const put = (name: string, { under, content }: {under?: string, content?: string} = {}) => {
     const browser = BROWSERS.find(known => known.name === name);
     assert.ok(browser && (!under || browser.under.includes(under)), `${name} is not looked for there`);
     const exe = path.join(dirs[under || browser.under[0]], ...browser.file);

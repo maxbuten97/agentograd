@@ -10,6 +10,49 @@
 import { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageUrl } from './modules.ts';
+import type { Sheet, Weather } from '../types/facts.ts';
+import type { StreamState } from '../types/stream.ts';
+
+/** A glyph of the font drawn on a stand-in canvas: where it stands in the font's atlas, and where, how wide, in which colour and how many times larger it was drawn. */
+type Glyph = {at: number, w: number, x: number, y: number, color: string, scale: number};
+/** A text read back from the glyphs of a picture. */
+type Text = {text: string, x: number, y: number, right: number, color: string, scale: number};
+/** What the page registers to be told of: a key pressed, a pointer put down. (A test tells it only what the page reads of such an event.) */
+type Listener = (event: object) => void;
+/** Anything of a page that is asked for and not looked at (see `element` below): whatever is asked of it, it has. */
+type Part = {hidden: boolean, textContent: string, [name: string|symbol]: unknown};
+/** What a scenario has registered with the stand-in browser. */
+interface Browser {
+  telegram: boolean;
+  touch: boolean;
+  calm: boolean;
+  forgetful: boolean;
+  prefs: object|null;
+  /** what the visit has remembered (the page's sessionStorage) */
+  visit: Map<string, string>;
+  listeners: {window: Array<[string, Listener]>, canvas: Array<[string, Listener]>};
+  timers: Array<{work: () => void, every: number, next: number}>;
+  /** who waits for the next piece of the stream of states */
+  reads: Array<(piece: {value: Uint8Array|undefined, done: boolean}) => void>;
+  warnings: string[];
+  named: Record<string, Part|undefined>;
+  down: boolean;
+  /** what the page wants called for its next picture */
+  frame: ((now: number) => void)|null;
+  screen: StandInCanvas;
+  /** what a screen reader is told */
+  lines: string[];
+  roster: {replaceChildren: (...items: Array<{textContent: string}>) => void};
+  body: {dataset: Record<string, string|undefined>, classList: {toggle: () => void}};
+}
+/** The canvas of the kit, as the types above name it (the class itself is made inside `standInPage`). */
+interface StandInCanvas {
+  width: number;
+  height: number;
+  glyphs: Glyph[];
+  tint: string|null;
+  getContext(): CanvasRenderingContext2D;
+}
 
 /** Every character the town writes with (the font has no lower case). */
 const ALPHABET = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:;!?-+=/\\()[]{}<>\'"`_*#%&@$~^°|·…►◄▲▼→←✓♥●⚙';
@@ -27,29 +70,29 @@ function standInPage() {
   const RealDate = Date;
   const noop = () => {};
   /** the globals a browser gives a page, as they were before the stand-ins were put in */
-  const replaced = new Map();
+  const replaced = new Map<string, PropertyDescriptor|undefined>();
   const clock = { now: START, perf: 1000 };
   /** what the scenario in progress has registered with the stand-in browser */
-  let browser;
+  let browser: Browser;
   let font: typeof import('../public/js/gfx/font.ts');
   let GLYPH_H: number;
   /** where a glyph stands in the font's atlas -> the character it is read as */
-  const readAs = new Map();
+  const readAs = new Map<number, string>();
   let runs = 0;
 
-  function standIn(name: string, value) {
+  function standIn(name: string, value: unknown) {
     replaced.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   }
 
   /** A canvas that paints nothing and remembers the glyphs of the font drawn on it, with where and in which colour. */
-  class Canvas {
+  class Canvas implements StandInCanvas {
     declare width: number;
     declare height: number;
     declare style: {};
-    declare glyphs: any[];
-    declare tint: any;
-    declare context: { canvas: Canvas; fillStyle: string; setTransform(a: any, b: any, c: any, d: any, e: any, f: any): void; fillRect(x: any, y: any, w: any, h: any): void; drawImage(source: any, sx: any, sy: any, sw: any, sh: any, dx: any, dy: any, dw?: any, dh?: any): void; getImageData: (x: any, y: any, w: any, h: any) => { data: Uint8ClampedArray<ArrayBuffer>; width: any; height: any; }; createLinearGradient: () => { addColorStop: () => void; }; createRadialGradient: () => { addColorStop: () => void; }; createPattern: () => {}; measureText: () => { width: number; }; } | null;
+    declare glyphs: Glyph[];
+    declare tint: string|null;
+    declare context: CanvasRenderingContext2D|null;
 
     constructor() {
       this.width = 1;
@@ -65,34 +108,39 @@ function standInPage() {
       if (this.context) return this.context;
       const canvas = this;
       const shift = { x: 0, y: 0 };
-      const own = {
+      const own: {fillStyle: unknown, [name: string|symbol]: unknown} = {
         canvas,
         fillStyle: '#000',
-        setTransform(a, b, c, d, e, f) {
+        setTransform(a: number, b: number, c: number, d: number, e: number, f: number) {
           shift.x = e;
           shift.y = f;
         },
-        fillRect(x, y, w, h) {
-          if (x === 0 && y === 0 && w === canvas.width && h === canvas.height) canvas.tint = this.fillStyle;
+        fillRect(x: number, y: number, w: number, h: number) {
+          // (a fill that is no colour — a gradient, a pattern — tints nothing)
+          if (x === 0 && y === 0 && w === canvas.width && h === canvas.height) canvas.tint = typeof this.fillStyle === 'string' ? this.fillStyle : null;
         },
-        drawImage(source, sx, sy, sw, sh, dx, dy, dw = sw, dh = sh) {
+        // (drawn whole, a picture is handed with a place alone: the first two numbers; what follows is there only for a part of one)
+        drawImage(source: Partial<StandInCanvas>|null, sx: number, sy: number, sw?: number, sh?: number, dx?: number, dy?: number, dw = sw, dh = sh) {
           // a glyph: a strip of a tinted copy of the atlas, as high as the font; drawn `scale` times larger
           if (dy === undefined || !source || !source.tint || source.height !== GLYPH_H || sh !== GLYPH_H) return;
-          canvas.glyphs.push({ at: sx, w: dw, x: dx + shift.x, y: dy + shift.y, color: source.tint, scale: dh / GLYPH_H });
+          // (with a `dy`, everything before it was given too)
+          canvas.glyphs.push({ at: sx, w: dw!, x: dx! + shift.x, y: dy + shift.y, color: source.tint, scale: dh! / GLYPH_H });
         },
-        getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(Math.max(0, w * h * 4)), width: w, height: h }),
+        getImageData: (x: number, y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(Math.max(0, w * h * 4)), width: w, height: h }),
         createLinearGradient: () => ({ addColorStop: noop }),
         createRadialGradient: () => ({ addColorStop: noop }),
         createPattern: () => ({}),
         measureText: () => ({ width: 0 }),
       };
+      // Whatever a page asks of a context, this one has: what is not written out above does nothing.
+      // That is why it is handed out as a whole context, which the compiler cannot see for itself.
       this.context = new Proxy(own, {
         get: (target, name) => (name in target ? target[name] : noop),
         set: (target, name, value) => {
           target[name] = value;
           return true;
         },
-      });
+      }) as unknown as CanvasRenderingContext2D;
       return this.context;
     }
 
@@ -100,7 +148,7 @@ function standInPage() {
       return 'data:,';
     }
 
-    addEventListener(type, listener) {
+    addEventListener(type: string, listener: Listener) {
       browser.listeners.canvas.push([type, listener]);
     }
 
@@ -112,7 +160,7 @@ function standInPage() {
   }
 
   /** Anything of a page that is asked for and not looked at: an element with whatever is wanted of it. */
-  const element = () => new Proxy({ hidden: true, classList: { toggle: noop, add: noop, remove: noop }, style: {}, dataset: {}, textContent: '' }, {
+  const element = (): Part => new Proxy<Part>({ hidden: true, classList: { toggle: noop, add: noop, remove: noop }, style: {}, dataset: {}, textContent: '' }, {
     get: (target, name) => (name in target ? target[name] : name === 'querySelector' || name === 'closest' ? () => element() : name === 'querySelectorAll' ? () => [] : noop),
     set: (target, name, value) => {
       target[name] = value;
@@ -122,9 +170,10 @@ function standInPage() {
 
   before(async () => {
     class MovedDate extends RealDate {
-      constructor(...args) {
+      constructor(...args: unknown[]) {
         if (args.length === 0) super(clock.now);
-        else super(...args);
+        // (a date is made of a moment or of its parts, and the compiler wants to know which: here it is made of whatever the page made it of)
+        else super(...args as ConstructorParameters<typeof Date>);
       }
 
       static now() {
@@ -134,40 +183,40 @@ function standInPage() {
     standIn('Date', MovedDate);
     standIn('performance', { now: () => clock.perf });
     standIn('window', globalThis);
-    standIn('addEventListener', (type, listener) => browser.listeners.window.push([type, listener]));
+    standIn('addEventListener', (type: string, listener: Listener) => browser.listeners.window.push([type, listener]));
     // what the page asks of the device: whether it is touched rather than pointed at, and whether its person wants less motion
-    standIn('matchMedia', query => ({ matches: /pointer:\s*coarse/.test(query) ? browser.touch : /reduced-motion/.test(query) ? browser.calm : false }));
+    standIn('matchMedia', (query: string) => ({ matches: /pointer:\s*coarse/.test(query) ? browser.touch : /reduced-motion/.test(query) ? browser.calm : false }));
     standIn('localStorage', { getItem: () => (browser.prefs ? JSON.stringify(browser.prefs) : null), setItem: noop });
     // what a visit remembers: here, whether its machine has been switched on already
     standIn('sessionStorage', {
-      getItem(key) {
+      getItem(key: string) {
         if (browser.forgetful) throw new Error('this browser keeps nothing');
         return browser.visit.has(key) ? browser.visit.get(key) : null;
       },
-      setItem(key, value) {
+      setItem(key: string, value: unknown) {
         if (browser.forgetful) throw new Error('this browser keeps nothing');
         browser.visit.set(key, String(value));
       },
     });
-    standIn('requestAnimationFrame', frame => {
+    standIn('requestAnimationFrame', (frame: (now: number) => void) => {
       browser.frame = frame;
       return 1;
     });
-    standIn('setInterval', (work, every) => {
+    standIn('setInterval', (work: () => void, every: number) => {
       browser.timers.push({ work, every, next: clock.perf + every });
       return browser.timers.length;
     });
     // (what the page puts off is done when the stand-in clock gets there, not when the real one does)
-    standIn('setTimeout', (work, after = 0) => {
+    standIn('setTimeout', (work: () => void, after = 0) => {
       browser.timers.push({ work, every: Infinity, next: clock.perf + after });
       return browser.timers.length;
     });
-    standIn('clearTimeout', id => {
+    standIn('clearTimeout', (id: number) => {
       if (browser.timers[id - 1]) browser.timers[id - 1].next = Infinity;
     });
     // what the page complains of is kept for the test, not printed among the results of the tests
-    standIn('console', Object.create(console, { warn: { value: (...said) => browser.warnings.push(said.join(' ')) } }));
-    standIn('fetch', async url => {
+    standIn('console', Object.create(console, { warn: { value: (...said: unknown[]) => browser.warnings.push(said.join(' ')) } }));
+    standIn('fetch', async (url: string|URL) => {
       if (browser.down) throw new TypeError('Failed to fetch');
       if (String(url).startsWith('/api/tg/code')) return { ok: true, status: 200, json: async () => ({ windows: 'w', unix: 'u', sent: false, botUsername: null }) };
       // (how the computer is set up is no business of this stand-in: its town has nothing to tell of that)
@@ -177,8 +226,8 @@ function standInPage() {
     });
     standIn('document', {
       // (whatever else the page asks for by its name is one thing for as long as the page lives: a test can look at it)
-      getElementById: id => (id === 'screen' ? browser.screen : id === 'roster' ? browser.roster : (browser.named[id] = browser.named[id] || element())),
-      createElement: tag => (tag === 'canvas' ? new Canvas() : element()),
+      getElementById: (id: string) => (id === 'screen' ? browser.screen : id === 'roster' ? browser.roster : (browser.named[id] = browser.named[id] || element())),
+      createElement: (tag: string) => (tag === 'canvas' ? new Canvas() : element()),
       // (the body of the page is one thing for as long as the page lives: what the page marks on it stays)
       get body() {
         return browser.body;
@@ -193,7 +242,8 @@ function standInPage() {
     font = await import('../public/js/gfx/font.ts');
     ({ GLYPH_H } = font);
     // every character is drawn once on a canvas of its own, to learn where its glyph stands
-    browser = { listeners: { window: [], canvas: [] }, timers: [], reads: [], warnings: [], named: {} };
+    // (no page is open yet: this is a browser nothing has been asked of — it only has where to keep what is registered with it meanwhile)
+    browser = { listeners: { window: [], canvas: [] }, timers: [], reads: [], warnings: [], named: {} } as Partial<Browser> as Browser;
     for (const character of ALPHABET) {
       const probe = new Canvas();
       font.drawText(probe.getContext(), character, 0, 0, '#010203');
@@ -205,12 +255,12 @@ function standInPage() {
   after(() => {
     for (const [name, descriptor] of replaced) {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else delete globalThis[name];
+      else delete (globalThis as Record<string, unknown>)[name];
     }
   });
 
   /** A text as the stand-in canvas reads it back: letters that look alike in two alphabets are one glyph. */
-  const read = text => [...String(text).toUpperCase()].map(character => {
+  const read = (text: string) => [...String(text).toUpperCase()].map(character => {
     const probe = new Canvas();
     font.drawText(probe.getContext(), character, 0, 0, '#010203');
     return readAs.get(probe.glyphs[0].at);
@@ -240,13 +290,16 @@ function standInPage() {
     settle?: number;
   } = {}) {
     clock.now = START;
-    browser = { telegram, touch, calm, forgetful, prefs, visit: new Map(firstLoad ? [] : [['agentograd.booted', '1']]), listeners: { window: [], canvas: [] }, timers: [], reads: [], warnings: [], named: {}, down: false, frame: null, screen: new Canvas(), lines: [] };
-    browser.roster = { replaceChildren: (...items) => { browser.lines = items.map(item => item.textContent); } };
-    browser.body = { dataset: telegram ? { source: 'telegram' } : {}, classList: { toggle: noop } };
+    browser = {
+      telegram, touch, calm, forgetful, prefs, visit: new Map(firstLoad ? [] : [['agentograd.booted', '1']]), listeners: { window: [], canvas: [] }, timers: [], reads: [], warnings: [], named: {}, down: false, frame: null, screen: new Canvas(), lines: [],
+      roster: { replaceChildren: (...items) => { browser.lines = items.map(item => item.textContent); } },
+      body: { dataset: telegram ? { source: 'telegram' } : {}, classList: { toggle: noop } },
+    };
     globalThis.innerWidth = width;
     globalThis.innerHeight = height;
     globalThis.devicePixelRatio = density;
-    globalThis.location = { search: demo ? '?demo' : '', hash: telegram ? '#tgWebAppData=test-sign-in' : '' };
+    // (what the page reads of where it is: nothing else of a location is here)
+    globalThis.location = { search: demo ? '?demo' : '', hash: telegram ? '#tgWebAppData=test-sign-in' : '' } as Location;
     await import(`${pageUrl('main.ts')}?opened=${++runs}`);
     /** Lets the page go on with what it was waiting for (an answer, a pause that is over). */
     const settled = async (turns = 5) => {
@@ -270,7 +323,7 @@ function standInPage() {
             }
           }
           browser.screen.glyphs = [];
-          browser.frame(clock.perf);
+          browser.frame!(clock.perf);
         }
       },
       /**
@@ -284,10 +337,10 @@ function standInPage() {
         }
       },
       /** Sends a state down the stream, as the server (or the relay) would. */
-      async tell(state) {
+      async tell(state: Partial<StreamState>) {
         for (let i = 0; i < 50 && !browser.reads.length; i++) await settled(1);
         assert.ok(browser.reads.length, 'the page is not listening to the stream');
-        browser.reads.shift()({ value: new TextEncoder().encode(`event: state\ndata: ${JSON.stringify({ serverTime: clock.now, ...state })}\n\n`), done: false });
+        browser.reads.shift()!({ value: new TextEncoder().encode(`event: state\ndata: ${JSON.stringify({ serverTime: clock.now, ...state })}\n\n`), done: false });
         await settled();
         page.run(1);
       },
@@ -323,9 +376,9 @@ function standInPage() {
         page.run(0.5);
       },
       /** The texts on the screen in the last picture drawn, outlines and shadows left out. */
-      texts(): Array<{text: string, x: number, y: number, right: number, color: string}> {
-        const found = [];
-        let last = null;
+      texts(): Text[] {
+        const found: Text[] = [];
+        let last: Text|null = null;
         for (const glyph of browser.screen.glyphs) {
           // (a pixel of the font stands between two letters of one text: as many pixels of the screen as the text is larger)
           const goesOn = last && glyph.color === last.color && glyph.y === last.y && glyph.scale === last.scale && glyph.x === last.right + 1 + glyph.scale;
@@ -343,7 +396,7 @@ function standInPage() {
       row(y: number) {
         return page.texts().filter(entry => entry.y === y && entry.text !== read('АГЕНТОГРАД')).sort((a, b) => a.x - b.x).map(entry => entry.text);
       },
-      has(text: string, where = {}) {
+      has(text: string, where: {x?: number, y?: number} = {}) {
         const wanted = read(text);
         return page.texts().some(entry => entry.text === wanted && (where.y === undefined || entry.y === where.y) && (where.x === undefined || entry.x === where.x));
       },
@@ -356,12 +409,13 @@ function standInPage() {
     return page;
   }
 
-  const agent = (id: string) => ({
+  const agent = (id: string): Sheet => ({
     id, role: 'main', parentId: null, title: 'Задача', agentType: null, finished: false, project: 'shop', branch: 'main', model: 'claude-fable-5-2', entrypoint: 'cli',
-    phase: 'done', ended: 'completed', endId: `end-${id}`, error: null, activity: null, pending: [], apiRetry: null, lastEventAt: START - 60e3, turnStartedAt: null, recent: [], turn: { calls: 0, failed: 0, files: 0 },
+    phase: 'done', ended: 'completed', endId: `end-${id}`, error: null, limit: null, activity: null, pending: [], apiRetry: null, lastEventAt: START - 60e3, turnStartedAt: null, recent: [], turn: { calls: 0, failed: 0, files: 0 },
+    report: null, letter: null, answer: null,
   });
   /** An overcast +3° in a city whose clock is `offsetMin` ahead of UTC. */
-  const overcast = (offsetMin: number | null) => ({
+  const overcast = (offsetMin: number | null): Weather => ({
     sky: 'overcast', force: 0, tempC: 3, windKmh: 4, windFrom: 93, cloud: 100, snowCm: 0, south: false,
     sun: offsetMin === null ? null : { rise: 9, set: 17.5, offsetMin }, offsetMin, at: START - 5 * 60e3,
   });

@@ -22,6 +22,7 @@ import { systemZone, cityOfZone } from './zone.ts';
 import { whereabouts, ADDRESS_URL, ADDRESS_SOURCE } from './whereabouts.ts';
 import { SOURCE, readWeather, placeIn, samePlace, usablePlace, forecastUrl, geocodingUrl } from './forecast.ts';
 import type { Weather } from '../types/facts.ts';
+import type { Fetch } from '../types/fetch.ts';
 
 /** The service renews its "current" values every fifteen minutes. */
 const REFRESH_MS = 10 * 60e3;
@@ -63,7 +64,7 @@ class WeatherWatch {
   declare place: Place | null;
   declare by: FoundBy;
   declare onPlace: (place: Place, by: FoundBy) => void;
-  declare fetch: typeof globalThis.fetch;
+  declare fetch: Fetch;
   declare log: (line: string) => void;
   declare clock: () => number;
   declare report: Weather|null;
@@ -92,7 +93,7 @@ class WeatherWatch {
     place?: Place|null;
     by?: FoundBy;
     onPlace?: (place: Place, by: FoundBy) => void;
-    fetch?: typeof globalThis.fetch;
+    fetch?: Fetch;
     log?: (line: string) => void;
     clock?: () => number;
   }) {
@@ -262,7 +263,7 @@ class WeatherWatch {
  * @param asked see server/args.ts cityAsked
  * @returns null when there is to be no weather: then nothing is asked from anybody
  */
-function openWeather(asked: {city: string|null, auto: boolean, forget: boolean}, { fetch = globalThis.fetch, log = console.log, zone = systemZone() }: {fetch?: typeof globalThis.fetch, log?: (line: string) => void, zone?: string} = {}): WeatherWatch|null {
+function openWeather(asked: {city: string|null, auto: boolean, forget: boolean}, { fetch = globalThis.fetch, log = console.log, zone = systemZone() }: {fetch?: Fetch, log?: (line: string) => void, zone?: string} = {}): WeatherWatch|null {
   const saved = readSettings();
   const remember = (changes: Record<string, unknown>) => {
     try {

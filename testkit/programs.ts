@@ -13,6 +13,13 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { ROOT } from './modules.ts';
+import type { CollectorReport } from '../types/wire.ts';
+import type { StreamState } from '../types/stream.ts';
+
+/** A resident of a relay in its --dev mode: what their page signs in with, and the code of their collector. */
+type Resident = {signIn: string, code: string};
+/** A message the bot of `botRelay` has sent, as the Telegram of the kit prints it. */
+type Sent = {chat: number|string, text: string, id: number, markup: {inline_keyboard: Array<Array<{text: string, callback_data: string}>>}|null};
 
 const SETTINGS_NAME = '.agentograd.json';
 /** The settings of whoever runs the tests: never to be touched. */
@@ -24,11 +31,12 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** A port nobody listens on now. */
 function freePort() {
-  return new Promise((resolve, reject) => {
+  return new Promise<number>((resolve, reject) => {
     const probe = net.createServer();
     probe.on('error', reject);
     probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address();
+      // (a server that listens on a port of the network has an address of that kind: not a name of a pipe, not nothing)
+      const { port } = probe.address() as net.AddressInfo;
       probe.close(() => resolve(port));
     });
   });
@@ -57,13 +65,14 @@ function environment(home: string, more: Record<string, string> = {}) {
  * @param args what `node` is started with
  * @param env its environment (see `environment`)
  */
-function start(args: string[], env: object): {child: import('node:child_process').ChildProcess, printed: () => string, saw: (pattern: RegExp, ms?: number) => Promise<RegExpExecArray|null>, end: () => Promise<number|null>} {
+function start(args: string[], env: NodeJS.ProcessEnv): {child: import('node:child_process').ChildProcess, printed: () => string, saw: (pattern: RegExp, ms?: number) => Promise<RegExpExecArray|null>, end: () => Promise<number|null>} {
   const child = spawn(process.execPath, args, { env, cwd: ROOT, windowsHide: true });
   let text = '';
-  let code;
-  child.stdout.on('data', chunk => { text += chunk; });
-  child.stderr.on('data', chunk => { text += chunk; });
-  const closed = new Promise(resolve => child.on('close', status => { code = status; resolve(status); }));
+  /** what it ended with, once it has (null: it was ended by a signal) */
+  let code: number|null|undefined;
+  child.stdout.on('data', (chunk: Buffer) => { text += chunk; });
+  child.stderr.on('data', (chunk: Buffer) => { text += chunk; });
+  const closed = new Promise<number|null>(resolve => child.on('close', status => { code = status; resolve(status); }));
   return {
     child,
     printed: () => text,
@@ -118,7 +127,7 @@ function snapshot(file: string) {
  * test residents; each has a sign-in for the page and a code for a collector.
  * @param sandbox a folder of the test's own: the relay's home and data go there
  */
-async function devRelay(sandbox: string): Promise<{base: string, anna: object, boris: object, push: Function, view: Function, end: Function, printed: Function}> {
+async function devRelay(sandbox: string) {
   const port = await freePort();
   const relay = start([path.join(ROOT, 'relay.ts'), '--dev'], environment(sandbox, { PORT: String(port), AGENTOGRAD_DATA_DIR: path.join(sandbox, `relay-data-${port}`), TZ: 'UTC' }));
   // in --dev mode the relay prints a forged sign-in and a collector's code for two test residents
@@ -127,8 +136,8 @@ async function devRelay(sandbox: string): Promise<{base: string, anna: object, b
     await relay.end();
     assert.fail(`the relay did not start:\n${relay.printed()}`);
   }
-  const first = /житель 1001: \S+#tgWebAppData=([^&\s]+)[^\n]*\n[^\n]*--code (\S+)/.exec(relay.printed());
-  const [anna, boris] = [first, second].map(([, signIn, code]) => ({ signIn: decodeURIComponent(signIn), code }));
+  const first = /житель 1001: \S+#tgWebAppData=([^&\s]+)[^\n]*\n[^\n]*--code (\S+)/.exec(relay.printed())!;
+  const [anna, boris] = [first, second].map(([, signIn, code]): Resident => ({ signIn: decodeURIComponent(signIn), code }));
   const base = `http://127.0.0.1:${port}`;
   return {
     ...relay,
@@ -136,7 +145,7 @@ async function devRelay(sandbox: string): Promise<{base: string, anna: object, b
     anna,
     boris,
     /** A report of a resident's collector: `body` is what it says besides who and when. */
-    async push(who, body) {
+    async push(who: Resident, body: Partial<CollectorReport>) {
       await pause(200); // (a relay takes reports no faster than a few a second from one person)
       const response = await fetch(`${base}/api/collector/push`, {
         method: 'POST',
@@ -147,7 +156,7 @@ async function devRelay(sandbox: string): Promise<{base: string, anna: object, b
       assert.equal(response.status, 200);
     },
     /** What the resident's page is told when it opens: the first state of its stream. */
-    async view(who) {
+    async view(who: Resident): Promise<StreamState> {
       const response = await fetch(`${base}/api/tg/events`, { headers: { authorization: `tma ${who.signIn}` }, signal: AbortSignal.timeout(5000) });
       assert.equal(response.status, 200);
       const reader = response.body!.getReader();
@@ -171,7 +180,7 @@ const PERSON_ID = 4242;
  * (`press`), reaches it as Telegram would bring it.
  * @param sandbox a folder of the test's own: the relay's home and data go there
  */
-async function botRelay(sandbox: string): Promise<{base: string, token: string, person: {id: number, code: string}, push: Function, messages: Function, sent: Function, write: Function, press: Function, outage: Function, hold: Function, told: Function, saw: Function, end: Function, printed: Function}> {
+async function botRelay(sandbox: string) {
   const port = await freePort();
   const stage = path.join(sandbox, `telegram-${port}.js`);
   /** what the test has people write to the bot, or press: a line each, { from, text, replyTo } or { from, press } */
@@ -248,7 +257,7 @@ async function botRelay(sandbox: string): Promise<{base: string, token: string, 
   const person = { id: PERSON_ID, code: paired[1] };
   const base = `http://127.0.0.1:${port}`;
   /** Every message the bot has sent so far, in order: to whom (the chat), its text, its number, and the buttons under it. */
-  const sent = () => relay.printed().split('\n').filter(line => line.startsWith('TELEGRAM ')).map(line => JSON.parse(line.slice(9)));
+  const sent = () => relay.printed().split('\n').filter(line => line.startsWith('TELEGRAM ')).map((line): Sent => JSON.parse(line.slice(9)));
   /** The texts of the messages the bot has sent to the person so far, its answer to Start left out. */
   const messages = () => sent().filter(message => String(message.chat) === String(PERSON_ID)).map(message => message.text).slice(1);
   return {
@@ -271,7 +280,7 @@ async function botRelay(sandbox: string): Promise<{base: string, token: string, 
       fs.appendFileSync(mailbox, `${JSON.stringify({ from, press: data })}\n`);
     },
     /** The connection to Telegram breaks for whatever the bot sends (it still receives), or comes back. */
-    outage(on) {
+    outage(on: boolean) {
       if (on) fs.writeFileSync(outage, '');
       else fs.rmSync(outage, { force: true });
     },
@@ -284,7 +293,7 @@ async function botRelay(sandbox: string): Promise<{base: string, token: string, 
       else fs.rmSync(held, { force: true });
     },
     /** A report of the person's collector: `body` is what it says besides who and when. */
-    async push(body) {
+    async push(body: Partial<CollectorReport>) {
       await pause(200); // (a relay takes reports no faster than a few a second from one person)
       const response = await fetch(`${base}/api/collector/push`, {
         method: 'POST',
@@ -295,7 +304,7 @@ async function botRelay(sandbox: string): Promise<{base: string, token: string, 
       assert.equal(response.status, 200);
     },
     /** Waits until the bot has sent a message that matches; null when the time runs out first. */
-    async told(pattern, ms = 15000) {
+    async told(pattern: RegExp, ms = 15000) {
       for (const until = Date.now() + ms; Date.now() < until;) {
         const found = messages().find(text => pattern.test(text));
         if (found) return found;

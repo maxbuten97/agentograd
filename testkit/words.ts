@@ -4,11 +4,17 @@
  * read the texts; those about whom a piece of news is of take the notifier as it is.
  */
 
-function inWords(notifier: ReturnType<import('../relay/notifier.ts').createNotifier>): {review: (...args: any[]) => string[], due: (now: number) => Array<[string, string[]]>, forget: (userId: string) => void} {
+import type { createNotifier } from '../relay/notifier.ts';
+
+type Notifier = ReturnType<typeof createNotifier>;
+/** the texts of pieces of news (one that only says a question is over has none) */
+type Texts = Array<string|undefined>;
+
+function inWords(notifier: Notifier) {
   return {
-    review: (...args) => notifier.review(...args).map(news => news.text),
-    due: now => notifier.due(now).map(([userId, news]) => [userId, news.map(one => one.text)]),
-    forget: userId => notifier.forget(userId),
+    review: (...args: Parameters<Notifier['review']>): Texts => notifier.review(...args).map(news => news.text),
+    due: (now: number): Array<[string, Texts]> => notifier.due(now).map(([userId, news]) => [userId, news.map(one => one.text)]),
+    forget: (userId: string) => notifier.forget(userId),
   };
 }
 

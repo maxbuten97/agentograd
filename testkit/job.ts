@@ -60,12 +60,12 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
  *   `has` says whether a process is in the job, null when there is no such process any more;
  *   `end` ends everything in the job; `close` lets the job go (what is in it is not ended by that)
  */
-async function makeJob(env: object): Promise<{take: (pid: number) => Promise<void>, has: (pid: number) => Promise<boolean|null>, end: () => Promise<void>, close: () => void}> {
+async function makeJob(env: NodeJS.ProcessEnv): Promise<{take: (pid: number) => Promise<void>, has: (pid: number) => Promise<boolean|null>, end: () => Promise<void>, close: () => Promise<unknown>}> {
   const holder = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(HOLDER, 'utf16le').toString('base64')], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let heard = '';
   let complaint = '';
   /** who waits for the next line */
-  let waiting = null;
+  let waiting: {resolve: (line: string) => void, reject: (failure: Error) => void}|null = null;
   const closed = new Promise(resolve => holder.once('close', resolve));
   const deliver = () => {
     const end = heard.indexOf('\n');
@@ -76,16 +76,16 @@ async function makeJob(env: object): Promise<{take: (pid: number) => Promise<voi
     waiting = null;
     resolve(line);
   };
-  holder.stdout.setEncoding('utf8').on('data', chunk => {
+  holder.stdout.setEncoding('utf8').on('data', (chunk: string) => {
     heard += chunk;
     deliver();
   });
-  holder.stderr.setEncoding('utf8').on('data', chunk => { complaint += chunk; });
+  holder.stderr.setEncoding('utf8').on('data', (chunk: string) => { complaint += chunk; });
   holder.on('error', err => { complaint += err.message; });
   closed.then(() => {
     if (waiting) waiting.reject(new Error(`the PowerShell that holds the job is gone: ${complaint.trim() || 'it said nothing'}`));
   });
-  const answer = () => new Promise((resolve, reject) => {
+  const answer = () => new Promise<string>((resolve, reject) => {
     assert.equal(waiting, null, 'one question at a time');
     waiting = { resolve, reject };
     deliver();

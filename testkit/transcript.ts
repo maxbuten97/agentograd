@@ -8,7 +8,7 @@
 
 /** Noon of a fixed day on this computer's clock, whatever its time zone is. */
 const NOON = new Date(2026, 10, 24, 12).getTime();
-const iso = ms => new Date(NOON + ms).toISOString();
+const iso = (ms: number) => new Date(NOON + ms).toISOString();
 const SHOP = 'C:\\work\\shop';
 const MODEL = 'claude-fable-5-2';
 
@@ -34,7 +34,7 @@ Stop hook blocking error from command "${hook}": ${text}
 /** A request to the model: the line names the model that is asked. */
 const request = (ms: number, model = MODEL) => ({ type: 'api-request', timestamp: iso(ms), querySource: 'sdk', params: { model } });
 /** One line of the agent's message `id`: a message is written a block to a line. */
-const lineOf = (ms: number, id: string, block, stop: string) => ({ type: 'assistant', timestamp: iso(ms), uuid: `line-${ms}`, cwd: SHOP, message: { id, role: 'assistant', model: MODEL, stop_reason: stop, content: [block] } });
+const lineOf = (ms: number, id: string, block: object, stop: string) => ({ type: 'assistant', timestamp: iso(ms), uuid: `line-${ms}`, cwd: SHOP, message: { id, role: 'assistant', model: MODEL, stop_reason: stop, content: [block] } });
 const call = (ms: number, id: string, toolId: string, name: string, input = {}) => lineOf(ms, id, { type: 'tool_use', id: toolId, name, input }, 'tool_use');
 const says = (ms: number, id: string, text: string, stop = 'end_turn') => lineOf(ms, id, { type: 'text', text }, stop);
 const thinks = (ms: number, id: string, stop = 'end_turn') => lineOf(ms, id, { type: 'thinking', thinking: '…' }, stop);
@@ -52,7 +52,7 @@ const compacted = (ms: number, trigger?: 'auto'|'manual') => ({ type: 'system', 
  * @param fields what the entry says of the refusal (`error`, `apiError`, …)
  * @param text what the person is shown
  */
-const refusal = (ms, fields: object, text: string) => ({
+const refusal = <Fields extends object>(ms: number, fields: Fields, text: string) => ({
   type: 'assistant', timestamp: iso(ms), uuid: `line-${ms}`, cwd: SHOP, isApiErrorMessage: true, apiErrorStatus: 429, ...fields,
   message: { id: `refusal-${ms}`, role: 'assistant', model: '<synthetic>', stop_reason: 'stop_sequence', stop_sequence: '', type: 'message', content: [{ type: 'text', text }] },
 });
@@ -97,9 +97,9 @@ const LIMIT_REFUSALS = {
 /** Refusals that tell of no limit of the account, as the harness writes them. */
 const OTHER_REFUSALS = {
   connection: (ms: number) => refusal(ms, { error: 'server_error', apiError: 'connection_failed', apiErrorStatus: undefined }, 'API Error: Connection lost mid-response.'),
-  blocked: ms => refusal(ms, { error: 'invalid_request', apiError: 'network_edge_blocked', apiErrorStatus: 403 }, "API Error: Request blocked before it reached Anthropic's API"),
-  signIn: ms => refusal(ms, { error: 'authentication_failed', apiErrorStatus: 401 }, 'Failed to authenticate. API Error: 401 OAuth access token has expired'),
-  tooLong: ms => refusal(ms, { error: 'invalid_request', apiErrorStatus: undefined }, 'Prompt is too long'),
+  blocked: (ms: number) => refusal(ms, { error: 'invalid_request', apiError: 'network_edge_blocked', apiErrorStatus: 403 }, "API Error: Request blocked before it reached Anthropic's API"),
+  signIn: (ms: number) => refusal(ms, { error: 'authentication_failed', apiErrorStatus: 401 }, 'Failed to authenticate. API Error: 401 OAuth access token has expired'),
+  tooLong: (ms: number) => refusal(ms, { error: 'invalid_request', apiErrorStatus: undefined }, 'Prompt is too long'),
   /**
    * Asked too fast: a refusal that names no allowance and no moment. (Made up: none was met in the
    * transcripts read. It stands for whatever `rate_limit` the harness may write without those.)
