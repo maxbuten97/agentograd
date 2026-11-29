@@ -44,22 +44,22 @@ describe('reading the weather service', () => {
       assert.deepEqual(skyOf(code, 90), ['overcast', 0], String(code));
       assert.deepEqual(skyOf(code, null), ['clear', 0], String(code));
     }
-    assert.equal(readWeather(forecast({ weather_code: 42, cloud_cover: 90 }), BERLIN).sky, 'overcast');
+    assert.equal(readWeather(forecast({ weather_code: 42, cloud_cover: 90 }), BERLIN)!.sky, 'overcast');
   });
 
   test('snow depth comes in metres, the wind is put on 0..359, numbers out of all reason are held back', () => {
-    assert.equal(readWeather(forecast({ snow_depth: 0.17 }), BERLIN).snowCm, 17);
-    assert.equal(readWeather(forecast({ snow_depth: null }), BERLIN).snowCm, 0);
-    assert.equal(readWeather(forecast({ snow_depth: undefined }), BERLIN).snowCm, 0);
-    assert.equal(readWeather(forecast({ wind_direction_10m: 360 }), BERLIN).windFrom, 0);
-    assert.equal(readWeather(forecast({ wind_direction_10m: undefined, wind_speed_10m: undefined }), BERLIN).windKmh, 0);
-    assert.equal(readWeather(forecast({ temperature_2m: 99 }), BERLIN).tempC, 60);
-    assert.equal(readWeather(forecast({ temperature_2m: -120 }), BERLIN).tempC, -90);
-    assert.equal(readWeather(forecast({ temperature_2m: -0.4 }), BERLIN).tempC, 0, 'no minus zero');
-    assert.ok(Object.is(readWeather(forecast({ temperature_2m: -0.4 }), BERLIN).tempC, 0), 'no minus zero');
+    assert.equal(readWeather(forecast({ snow_depth: 0.17 }), BERLIN)!.snowCm, 17);
+    assert.equal(readWeather(forecast({ snow_depth: null }), BERLIN)!.snowCm, 0);
+    assert.equal(readWeather(forecast({ snow_depth: undefined }), BERLIN)!.snowCm, 0);
+    assert.equal(readWeather(forecast({ wind_direction_10m: 360 }), BERLIN)!.windFrom, 0);
+    assert.equal(readWeather(forecast({ wind_direction_10m: undefined, wind_speed_10m: undefined }), BERLIN)!.windKmh, 0);
+    assert.equal(readWeather(forecast({ temperature_2m: 99 }), BERLIN)!.tempC, 60);
+    assert.equal(readWeather(forecast({ temperature_2m: -120 }), BERLIN)!.tempC, -90);
+    assert.equal(readWeather(forecast({ temperature_2m: -0.4 }), BERLIN)!.tempC, 0, 'no minus zero');
+    assert.ok(Object.is(readWeather(forecast({ temperature_2m: -0.4 }), BERLIN)!.tempC, 0), 'no minus zero');
     // without the cloud cover, the usual one of that sky
-    assert.equal(readWeather(forecast({ cloud_cover: undefined }), BERLIN).cloud, 100);
-    assert.equal(readWeather(forecast({ cloud_cover: undefined, weather_code: 0 }), BERLIN).cloud, 10);
+    assert.equal(readWeather(forecast({ cloud_cover: undefined }), BERLIN)!.cloud, 100);
+    assert.equal(readWeather(forecast({ cloud_cover: undefined, weather_code: 0 }), BERLIN)!.cloud, 10);
   });
 
   test('sunrise and sunset are given to the half hour: they say where the city is no better than the time zone does', () => {
@@ -68,7 +68,7 @@ describe('reading the weather service', () => {
     for (let minute = 0; minute < 24 * 60; minute += 1) {
       const rise = midnight + minute * 60;
       const set = midnight + 23 * 3600 + 59 * 60;
-      const sun = readWeather({ ...FORECAST, daily: { sunrise: [rise], sunset: [set] } }, BERLIN).sun;
+      const sun = readWeather({ ...FORECAST, daily: { sunrise: [rise], sunset: [set] } }, BERLIN)!.sun;
       if (!sun) continue; // a sunrise rounded up to the sunset: no day
       assert.ok(Number.isInteger(sun.rise * 2) && Number.isInteger(sun.set * 2), JSON.stringify(sun));
       assert.ok(Math.abs(sun.rise - minute / 60) <= 0.25, `${minute} min: ${sun.rise}`);
@@ -76,12 +76,12 @@ describe('reading the weather service', () => {
   });
 
   test('south of the equator the report says so', () => {
-    assert.equal(readWeather(FORECAST, { ...BERLIN, latitude: -33.87 }).south, true);
-    assert.equal(readWeather(FORECAST, { ...BERLIN, latitude: 0 }).south, false);
+    assert.equal(readWeather(FORECAST, { ...BERLIN, latitude: -33.87 })!.south, true);
+    assert.equal(readWeather(FORECAST, { ...BERLIN, latitude: 0 })!.south, false);
   });
 
   test('sunrise and sunset are hours of the place\'s own day; where there is no such day, there are none', () => {
-    const sunOf = (daily, offset = 3600) => readWeather({ ...FORECAST, utc_offset_seconds: offset, daily }, BERLIN).sun;
+    const sunOf = (daily, offset = 3600) => readWeather({ ...FORECAST, utc_offset_seconds: offset, daily }, BERLIN)!.sun;
     // the same moments on a clock five hours behind UTC are other hours
     assert.deepEqual(sunOf(FORECAST.daily, -5 * 3600), { rise: 1.5, set: 10, offsetMin: -300 });
     for (const daily of [undefined, null, {}, { sunrise: [], sunset: [] }, { sunrise: ['07:39'], sunset: ['16:04'] }, { sunrise: 1795329540, sunset: 1795359840 }]) {
@@ -91,7 +91,7 @@ describe('reading the weather service', () => {
     assert.equal(sunOf({ sunrise: [1795329540], sunset: [1795329540] }), null);
     // a sunset after the place's midnight
     assert.equal(sunOf({ sunrise: [1795329540], sunset: [1795329540 + 20 * 3600] }), null);
-    assert.equal(readWeather({ ...FORECAST, utc_offset_seconds: undefined }, BERLIN).sun, null);
+    assert.equal(readWeather({ ...FORECAST, utc_offset_seconds: undefined }, BERLIN)!.sun, null);
   });
 
   test('an answer without the weather of now is no weather', () => {
@@ -165,31 +165,31 @@ describe('reading the weather service', () => {
   test('the address service names the place when the computer can be standing there by its clock', () => {
     assert.deepEqual(whereabouts(ADDRESS, 'Europe/Berlin'), { place: POTSDAM });
     // a hundredth of a degree: about a kilometre, and all that is kept
-    assert.deepEqual(whereabouts({ ...ADDRESS, latitude: -33.86882, longitude: 151.20929 }, 'Europe/Berlin').place, { ...POTSDAM, latitude: -33.87, longitude: 151.21 });
+    assert.deepEqual(whereabouts({ ...ADDRESS, latitude: -33.86882, longitude: 151.20929 }, 'Europe/Berlin')!.place, { ...POTSDAM, latitude: -33.87, longitude: 151.21 });
     // the zone under either of its names
     const kolkata = { ...ADDRESS, city: 'Калькутта', region: 'Западная Бенгалия', country: 'Индия', country_code: 'IN', timezone: { id: 'Asia/Kolkata' } };
-    for (const zone of ['Asia/Calcutta', 'Asia/Kolkata']) assert.equal(whereabouts(kolkata, zone).place.name, 'Калькутта, Западная Бенгалия, Индия', zone);
+    for (const zone of ['Asia/Calcutta', 'Asia/Kolkata']) assert.equal(whereabouts(kolkata, zone)!.place!.name, 'Калькутта, Западная Бенгалия, Индия', zone);
     // a city that is its own region is named once; parts that are missing are left out
-    assert.equal(whereabouts({ ...ADDRESS, city: 'Берлин', region: 'Берлин' }, 'Europe/Berlin').place.name, 'Берлин, Германия');
-    assert.equal(whereabouts({ ...ADDRESS, region: '', country: undefined }, 'Europe/Berlin').place.name, 'Потсдам');
-    assert.equal(whereabouts({ ...ADDRESS, city: '  Потсдам  ', region: 'x'.repeat(500) }, 'Europe/Berlin').place.name.length, 'Потсдам, , Германия'.length + 60);
+    assert.equal(whereabouts({ ...ADDRESS, city: 'Берлин', region: 'Берлин' }, 'Europe/Berlin')!.place!.name, 'Берлин, Германия');
+    assert.equal(whereabouts({ ...ADDRESS, region: '', country: undefined }, 'Europe/Berlin')!.place!.name, 'Потсдам');
+    assert.equal(whereabouts({ ...ADDRESS, city: '  Потсдам  ', region: 'x'.repeat(500) }, 'Europe/Berlin')!.place!.name.length, 'Потсдам, , Германия'.length + 60);
   });
 
   test('a city with a time zone of its own is believed on the clock of the big zone beside it: the clocks agree, the country is the same', () => {
     // (Windows calls a whole region of its list by one name: Kirov's clock is "Europe/Moscow" there)
-    const answer = (city, code, zone) => ({ ...ADDRESS, city, region: undefined, country: undefined, country_code: code, timezone: { id: zone } });
+    const answer = (city: string, code: string, zone: string) => ({ ...ADDRESS, city, region: undefined, country: undefined, country_code: code, timezone: { id: zone } });
     const now = Date.UTC(2026, 10, 23, 15);
     for (const [city, code, there, clock] of [
       ['Киров', 'RU', 'Europe/Kirov', 'Europe/Moscow'], ['Кемерово', 'RU', 'Asia/Novokuznetsk', 'Asia/Krasnoyarsk'],
       ['Детройт', 'US', 'America/Detroit', 'America/New_York'], ['Луисвилл', 'US', 'America/Kentucky/Louisville', 'America/New_York'],
       ['Томск', 'RU', 'Asia/Tomsk', 'Asia/Tomsk'],
-    ]) assert.equal(whereabouts(answer(city, code, there), clock, now).place.name, city, `${city} on the clock of ${clock}`);
+    ]) assert.equal(whereabouts(answer(city, code, there), clock, now)!.place!.name, city, `${city} on the clock of ${clock}`);
   });
 
   test('where the computer cannot be by its clock is where the connection comes out, not where it stands', () => {
     assert.deepEqual(whereabouts(ADDRESS_ABROAD, 'Europe/Berlin'), { elsewhere: 'Амстердам, Северная Голландия, Нидерланды' });
     assert.deepEqual(whereabouts(ADDRESS, 'Asia/Tomsk'), { elsewhere: POTSDAM.name });
-    const answer = (city, code, zone) => ({ ...ADDRESS, city, region: undefined, country: undefined, country_code: code, timezone: { id: zone } });
+    const answer = (city: string, code: string, zone: string) => ({ ...ADDRESS, city, region: undefined, country: undefined, country_code: code, timezone: { id: zone } });
     const now = Date.UTC(2026, 10, 23, 15);
     for (const [city, code, there, clock, why] of [
       ['Амстердам', 'NL', 'Europe/Amsterdam', 'Europe/Berlin', 'the same time, another country: a VPN of the neighbours'],
@@ -202,7 +202,7 @@ describe('reading the weather service', () => {
       ['Киров', 'RU', 'No/Such_Zone', 'Europe/Moscow', 'a zone nobody knows'],
     ]) assert.deepEqual(whereabouts(answer(city, code, there), clock, now), { elsewhere: city }, why);
     // a clock that is in no place can confirm no address
-    for (const zone of ['UTC', 'Etc/GMT+3', '', undefined, null]) assert.deepEqual(whereabouts(ADDRESS, zone), { elsewhere: POTSDAM.name }, String(zone));
+    for (const zone of ['UTC', 'Etc/GMT+3', '', undefined, null]) assert.deepEqual(whereabouts(ADDRESS, zone!), { elsewhere: POTSDAM.name }, String(zone));
   });
 
   test('an answer that names no city, or does not say what to check it by, is no answer', () => {
@@ -219,7 +219,7 @@ describe('reading the weather service', () => {
     assert.equal(url.origin, 'https://ipwho.is');
     assert.equal(url.pathname, '/', 'no address is named: the service sees the one the question comes from');
     assert.deepEqual([...url.searchParams.keys()].sort(), ['fields', 'lang']);
-    const fields = url.searchParams.get('fields').split(',');
+    const fields = url.searchParams.get('fields')!.split(',');
     assert.ok(!fields.includes('ip'), 'the answer is not asked to repeat the address');
     for (const needed of ['city', 'country_code', 'latitude', 'longitude', 'timezone.id']) assert.ok(fields.includes(needed), needed);
   });

@@ -85,7 +85,7 @@ describe('WeatherWatch', () => {
       const round = watch.refresh();
       await new Promise(resolve => setImmediate(resolve));
       watch.stop();
-      answer(reply);
+      answer!(reply);
       await round;
       assert.deepEqual([found, said], [[], []], 'neither a place nor a word');
       assert.deepEqual([watch.place, watch.current(time.now)], [null, null]);
@@ -98,10 +98,10 @@ describe('WeatherWatch', () => {
     const net = service({ place: () => ok(GEOCODING), weather: () => (down ? unreachable() : ok(FORECAST)) });
     const { watch, said, time } = watchOver(net, { place: BERLIN });
 
-    const waits = [];
+    const waits: Array<number | null> = [];
     for (let i = 0; i < 8; i++) waits.push(await watch.refresh());
-    assert.ok(waits[0] < REFRESH_MS / 4, 'the first retry comes soon');
-    waits.slice(1).forEach((wait, i) => assert.equal(wait, Math.min(waits[i] * 2, REFRESH_MS), `try ${i + 2}`));
+    assert.ok(waits[0]! < REFRESH_MS / 4, 'the first retry comes soon');
+    waits.slice(1).forEach((wait, i) => assert.equal(wait, Math.min(waits[i]! * 2, REFRESH_MS), `try ${i + 2}`));
     assert.equal(waits.at(-1), REFRESH_MS);
     assert.equal(said.length, 1);
     assert.match(said[0], /ECONNRESET/);
@@ -138,7 +138,7 @@ describe('WeatherWatch', () => {
     for (const reply of replies) {
       const net = service({ place: () => ok(GEOCODING), weather: () => reply });
       const { watch, said, time } = watchOver(net, { place: BERLIN });
-      const wait = await watch.refresh();
+      const wait = (await watch.refresh())!;
       assert.ok(wait > 0 && wait < REFRESH_MS, 'it will be tried again');
       assert.equal(said.length, 1);
       assert.equal(watch.current(time.now), null);
@@ -470,7 +470,7 @@ describe('WeatherWatch: the place the program finds out by itself', () => {
     const net = service({ address: () => ok(ADDRESS), place: () => ok(GEOCODING), weather: () => ok(FORECAST) });
     const { watch } = watchByItself(net);
     // (how long each question may take is what the signal handed to `fetch` is made with)
-    const patience = [];
+    const patience: number[] = [];
     const timeout = AbortSignal.timeout;
     AbortSignal.timeout = ms => {
       patience.push(ms);

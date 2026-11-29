@@ -15,8 +15,8 @@ import { ROOT, SETTINGS_NAME, REAL_SETTINGS, NOT_REDIRECTED, pause, freePort, en
 import { BERLIN, FORECAST, REPORT } from '../testkit/weather.ts';
 
 describe('the name of the city from the computer to the page', () => {
-  let sandbox;
-  let real;
+  let sandbox: string;
+  let real: ReturnType<typeof snapshot>;
   let homes = 0;
 
   before(() => {
@@ -30,7 +30,7 @@ describe('the name of the city from the computer to the page', () => {
   });
 
   /** The home of a program started here; its clock is in no place, so that nothing is looked up by its time zone. */
-  const inHome = (home, more = {}) => environment(home, { TZ: 'UTC', ...more });
+  const inHome = (home: string, more = {}) => environment(home, { TZ: 'UTC', ...more });
 
   /**
    * The local server in a home of its own, with the weather service played by a function that is
@@ -81,11 +81,11 @@ describe('the name of the city from the computer to the page', () => {
 
       // the same reaches a page that listens to the stream
       const response = await fetch(`${server.base}/api/events`, { signal: AbortSignal.timeout(5000) });
-      const reader = response.body.getReader();
+      const reader = response.body!.getReader();
       let text = '';
       while (!/event: state\ndata: .*\n\n/s.test(text)) text += new TextDecoder().decode((await reader.read()).value);
       await reader.cancel();
-      const pushed = JSON.parse(/event: state\ndata: (.*)\n\n/s.exec(text)[1]);
+      const pushed = JSON.parse(/event: state\ndata: (.*)\n\n/s.exec(text)![1]);
       assert.deepEqual([pushed.place, pushed.weather], ['Берлин', REPORT]);
     } finally {
       await server.end();
@@ -104,7 +104,7 @@ describe('the name of the city from the computer to the page', () => {
     }
 
     // on a clock that is in no place, with no city named: no weather, no name, and nothing to find them by
-    const nowhere = await localServer(null);
+    const nowhere = (await localServer(null))!;
     try {
       const state = await stateOf(nowhere, { weather: false });
       assert.deepEqual([state.weather, state.place], [null, null]);
@@ -118,7 +118,7 @@ describe('the name of the city from the computer to the page', () => {
     try {
       const { anna, boris, push, view } = relay;
       const weather = { ...REPORT, at: Date.now() - 60e3 };
-      const shown = async who => {
+      const shown = async (who: object) => {
         const { place, weather: told } = await view(who);
         return [place, told && told.tempC];
       };

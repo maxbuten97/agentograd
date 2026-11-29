@@ -33,7 +33,7 @@ test('the other lines the service prints announce nothing', () => {
 });
 
 test('only an https address on the service\'s own domain is taken', () => {
-  const announce = address => `x tunneled with tls termination, ${address}`;
+  const announce = (address: string) => `x tunneled with tls termination, ${address}`;
   for (const address of [
     'http://abc.lhr.life',
     'https://evil.example',

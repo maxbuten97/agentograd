@@ -40,9 +40,9 @@ import { ROOT, environment, removeFolder, pause } from '../testkit/programs.ts';
 const SESSION = '0a1b2c3d-1111-4222-8333-444455556666';
 const OTHER = 'ffffffff-1111-4222-8333-444455556666';
 
-let sandbox;
+let sandbox: string;
 let folders = 0;
-const folder = name => {
+const folder = (name: string) => {
   const dir = path.join(sandbox, `${name}-${++folders}`);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
@@ -205,16 +205,16 @@ describe('the asker: what it can hold, and what it tells Claude Code', () => {
 
   test('an answer is one text to each thing asked', () => {
     const items = itemsOf(input(COLOUR, CHECKS));
-    assert.deepEqual(answersTo(items, ['Красный', 'Тесты, Линтер']), ['Красный', 'Тесты, Линтер']);
-    assert.deepEqual(answersTo(items, ['  своими словами  ', 'x']), ['своими словами', 'x']);
+    assert.deepEqual(answersTo(items!, ['Красный', 'Тесты, Линтер']), ['Красный', 'Тесты, Линтер']);
+    assert.deepEqual(answersTo(items!, ['  своими словами  ', 'x']), ['своими словами', 'x']);
     for (const none of [null, undefined, 'Красный', [], ['Красный'], ['Красный', ''], ['Красный', '   '], ['Красный', 5], ['Красный', 'x', 'y'], ['я'.repeat(2001), 'x']]) {
-      assert.equal(answersTo(items, none), null, JSON.stringify(none));
+      assert.equal(answersTo(items!, none), null, JSON.stringify(none));
     }
   });
 
   test('Claude Code is told to go on with what was asked and the answers, in ASCII alone', () => {
     const asked = { ...input(COLOUR, CHECKS), metadata: { source: 'x' } };
-    const text = decisionOf(asked, itemsOf(asked), ['Красный', 'Тесты, Линтер']);
+    const text = decisionOf(asked, itemsOf(asked)!, ['Красный', 'Тесты, Линтер']);
     assert.match(text, /^[\x20-\x7e]+$/, 'a shell between the hook and Claude Code reads no letter of it in a code page of its own');
     assert.deepEqual(JSON.parse(text), {
       hookSpecificOutput: {
@@ -233,7 +233,7 @@ describe('the asker holds a question', () => {
     const box = letterboxAt(folder('box'), { clock: () => now, isAlive });
     const items = itemsOf(input(COLOUR));
     const asker = (session = SESSION, more = {}) => hold({ box, session, claude: 50, items, pid: 1, clock: () => now, isAlive, lookMs: 5, holdMs, ...more });
-    return { box, asker, alive, items, pass: ms => { now += ms; } };
+    return { box, asker, alive, items, pass: (ms: number) => { now += ms; } };
   }
 
   test('where letters are not taken it holds nothing', async () => {
@@ -311,9 +311,9 @@ describe('the asker holds a question', () => {
 });
 
 /** A line of a transcript: the agent calls AskUserQuestion (as a part of the answer `message` of the model). */
-const callOf = (id, toolInput, message = `msg-${id}`) => ({ type: 'assistant', uuid: `u-${id}`, message: { id: message, role: 'assistant', content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: toolInput }] } });
+const callOf = (id: string, toolInput, message = `msg-${id}`) => ({ type: 'assistant', uuid: `u-${id}`, message: { id: message, role: 'assistant', content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: toolInput }] } });
 /** The result of a call is written: the person has answered in the window. */
-const resultOf = id => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Your questions have been answered.' }] } });
+const resultOf = (id: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Your questions have been answered.' }] } });
 /** A transcript of a session of the test's own, in which the agent has just asked. */
 function transcriptWith(toolInput, before = []) {
   const file = path.join(folder('transcript'), `${SESSION}.jsonl`);
@@ -340,7 +340,7 @@ describe('the asker follows the transcript of its session to see its question an
       ['nothing', [], false],
     ]) {
       const file = transcriptWith(input(COLOUR));
-      const follower = followerOf(file, items);
+      const follower = followerOf(file, items!)!;
       assert.equal(follower.movedOn(), false, `${what}: the call is there, and nothing after it`);
       write(file, ...later);
       assert.equal(follower.movedOn(), moved, what);
@@ -351,7 +351,7 @@ describe('the asker follows the transcript of its session to see its question an
   test('the call is told by the words of its questions; it is the last such call that is followed', () => {
     // the same question was asked, and answered, earlier in the session
     const file = transcriptWith(input(COLOUR), [callOf('toolu_old', input(COLOUR), 'msg-old'), resultOf('toolu_old'), { type: 'assistant', message: { id: 'msg-between', role: 'assistant', content: [{ type: 'text', text: 'Спрошу ещё раз.' }] } }]);
-    const follower = followerOf(file, items);
+    const follower = followerOf(file, items!)!;
     assert.equal(follower.movedOn(), false);
     write(file, resultOf('toolu_old'));
     assert.equal(follower.movedOn(), false, 'the result of the earlier call is not the result of this one');
@@ -359,12 +359,12 @@ describe('the asker follows the transcript of its session to see its question an
     assert.equal(follower.movedOn(), true);
     // (however Claude Code has ordered the fields of what is asked: the event names them in another order than the transcript)
     const reordered = { questions: [{ options: COLOUR.options, multiSelect: false, header: COLOUR.header, question: COLOUR.question }] };
-    assert.equal(followerOf(transcriptWith(reordered), items).movedOn(), false);
+    assert.equal(followerOf(transcriptWith(reordered), items!)!.movedOn(), false);
   });
 
   test('a line is read when it is whole, and only the end of a long transcript is looked through', () => {
     const file = transcriptWith(input(COLOUR));
-    const follower = followerOf(file, items);
+    const follower = followerOf(file, items!)!;
     const line = JSON.stringify(resultOf('toolu_ask_1'));
     fs.appendFileSync(file, line.slice(0, 40));
     assert.equal(follower.movedOn(), false, 'half a line says nothing yet');
@@ -375,7 +375,7 @@ describe('the asker follows the transcript of its session to see its question an
     const long = path.join(folder('transcript'), `${SESSION}.jsonl`);
     const filler = `${JSON.stringify({ type: 'assistant', message: { id: 'old', role: 'assistant', content: [{ type: 'text', text: 'я'.repeat(300) }] } })}\n`;
     fs.writeFileSync(long, filler.repeat(40) + `${JSON.stringify(callOf('toolu_ask_1', input(COLOUR)))}\n`);
-    const tail = followerOf(long, items, { tailBytes: 2000 });
+    const tail = followerOf(long, items!, { tailBytes: 2000 })!;
     assert.equal(tail.movedOn(), false);
     write(long, resultOf('toolu_ask_1'));
     assert.equal(tail.movedOn(), true);
@@ -385,7 +385,7 @@ describe('the asker follows the transcript of its session to see its question an
     const callLine = `${JSON.stringify(callOf('toolu_ask_1', input(COLOUR)))}\n`;
     const exact = path.join(folder('transcript'), `${SESSION}.jsonl`);
     fs.writeFileSync(exact, filler.repeat(3) + callLine);
-    const edge = followerOf(exact, items, { tailBytes: Buffer.byteLength(callLine), clock: () => now, findMs: 1000 });
+    const edge = followerOf(exact, items!, { tailBytes: Buffer.byteLength(callLine), clock: () => now, findMs: 1000 })!;
     now += 5000;
     assert.equal(edge.movedOn(), false, 'the call is found: it is followed, however long the question waits');
     write(exact, resultOf('toolu_ask_1'));
@@ -394,7 +394,7 @@ describe('the asker follows the transcript of its session to see its question an
     // a line that comes in two parts, cut inside a letter (a letter of the question is two bytes)
     const cut = path.join(folder('transcript'), `${SESSION}.jsonl`);
     fs.writeFileSync(cut, '');
-    const split = followerOf(cut, items, { clock: () => now, findMs: 1000 });
+    const split = followerOf(cut, items!, { clock: () => now, findMs: 1000 })!;
     const bytes = Buffer.from(callLine);
     const inside = bytes.indexOf(Buffer.from('Какой')) + 3;
     fs.appendFileSync(cut, bytes.subarray(0, inside));
@@ -412,7 +412,7 @@ describe('the asker follows the transcript of its session to see its question an
     const file = path.join(folder('transcript'), `${SESSION}.jsonl`);
     fs.writeFileSync(file, '');
     write(file, callOf('toolu_old', input(COLOUR), 'msg-old'), resultOf('toolu_old'));
-    const follower = followerOf(file, items, { clock: () => now, findMs: 1000 });
+    const follower = followerOf(file, items!, { clock: () => now, findMs: 1000 })!;
     assert.equal(follower.movedOn(), false, 'the earlier call is not the one to follow');
     now += 500;
     write(file, callOf('toolu_ask_1', input(COLOUR)));
@@ -425,18 +425,18 @@ describe('the asker follows the transcript of its session to see its question an
     const other = path.join(folder('transcript'), `${SESSION}.jsonl`);
     fs.writeFileSync(other, '');
     write(other, callOf('toolu_old', input(COLOUR), 'msg-old'), resultOf('toolu_old'));
-    const never = followerOf(other, items, { clock: () => now, findMs: 1000 });
+    const never = followerOf(other, items!, { clock: () => now, findMs: 1000 })!;
     assert.equal(never.movedOn(), false);
     now += 1000;
     assert.equal(never.movedOn(), true);
   });
 
   test('a session that cannot be followed: no transcript, or no such call in it in time', () => {
-    for (const none of [undefined, null, '', 5, path.join(sandbox, 'no-such-transcript.jsonl')]) assert.equal(followerOf(none, items), null, String(none));
+    for (const none of [undefined, null, '', 5, path.join(sandbox, 'no-such-transcript.jsonl')]) assert.equal(followerOf(none, items!), null, String(none));
     let now = 1e12;
     const file = path.join(folder('transcript'), `${SESSION}.jsonl`);
     fs.writeFileSync(file, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'Привет' } })}\n`);
-    const follower = followerOf(file, items, { clock: () => now, findMs: 1000 });
+    const follower = followerOf(file, items!, { clock: () => now, findMs: 1000 })!;
     assert.equal(follower.movedOn(), false, 'the call may be written a moment after the hook is started');
     now += 999;
     assert.equal(follower.movedOn(), false);
@@ -445,7 +445,7 @@ describe('the asker follows the transcript of its session to see its question an
     // the call comes in time, though late: it is followed from then on
     const late = path.join(folder('transcript'), `${SESSION}.jsonl`);
     fs.writeFileSync(late, '');
-    const waiting = followerOf(late, items, { clock: () => now, findMs: 1000 });
+    const waiting = followerOf(late, items!, { clock: () => now, findMs: 1000 })!;
     now += 500;
     assert.equal(waiting.movedOn(), false);
     write(late, callOf('toolu_ask_1', input(COLOUR)));
@@ -472,7 +472,7 @@ describe('the asker follows the transcript of its session to see its question an
 
 describe('the asker as the program Claude Code starts', () => {
   /** Starts the asker as a hook is started: what Claude Code tells a hook comes on its input. */
-  function startAsker(lettersDir, told, more = {}) {
+  function startAsker(lettersDir: string, told: string | { CLAUDE_CODE_ENTRYPOINT?: undefined; } | { CLAUDE_CODE_ENTRYPOINT: string; }, more = {}) {
     const child = spawn(process.execPath, [path.join(ROOT, 'collector.ts'), ASK], {
       env: environment(folder('home'), { AGENTOGRAD_LETTERS_DIR: lettersDir, CLAUDE_CODE_ENTRYPOINT: 'claude-vscode', ...more }), cwd: os.tmpdir(), windowsHide: true,
     });
@@ -560,7 +560,7 @@ describe('the asker as the program Claude Code starts', () => {
 
   test('the usage of the collector names the switch; without the letters it is a mistake that changes nothing', () => {
     const home = folder('home');
-    const started = args => spawnSync(process.execPath, [path.join(ROOT, 'collector.ts'), ...args], { env: environment(home, { TZ: 'UTC' }), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
+    const started = (args: string[]) => spawnSync(process.execPath, [path.join(ROOT, 'collector.ts'), ...args], { env: environment(home, { TZ: 'UTC' }), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
     const help = started(['--help']);
     assert.equal(help.status, 0);
     for (const said of ['--questions', '--no-questions', 'кто\n                     первый']) assert.ok(help.stdout.includes(said), said);
@@ -575,8 +575,8 @@ describe('the asker as the program Claude Code starts', () => {
 
 describe('the hook of the asker in the settings of Claude Code', () => {
   const HOW = { node: 'C:\\Program Files\\nodejs\\node.exe', program: 'C:\\Агентоград\\collector.ts', platform: 'win32', bash: true };
-  const fileIn = dir => path.join(dir, '.claude', 'settings.json');
-  const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const fileIn = (dir: string) => path.join(dir, '.claude', 'settings.json');
+  const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
   test('an ordinary hook of PermissionRequest for the tool AskUserQuestion, given as long as a question is held', () => {
     const hook = askHookFor(HOW);
@@ -650,7 +650,7 @@ describe('the hook of the asker in the settings of Claude Code', () => {
 });
 
 describe('the collector: the question on the sheet of its agent', () => {
-  const sheet = (id, more = {}) => ({ id, role: 'main', parentId: null, title: 'Title', agentType: null, finished: false, project: 'shop', branch: 'main', activity: null, pending: [], recent: [], report: null, letter: null, answer: null, ...more });
+  const sheet = (id: string, more = {}) => ({ id, role: 'main', parentId: null, title: 'Title', agentType: null, finished: false, project: 'shop', branch: 'main', activity: null, pending: [], recent: [], report: null, letter: null, answer: null, ...more });
   const question = { key: 'Qk3_x-9Zq1ab', items: [COLOUR] };
 
   test('where questions are held for Telegram, an agent that holds one is sent with it; a helper never', () => {
@@ -674,14 +674,14 @@ describe('the mailroom brings the answer to a question', () => {
     const alive = new Set(living);
     const box = letterboxAt(folder('box'), { isAlive: pid => alive.has(pid) });
     box.open();
-    const outcomes = [];
+    const outcomes: string[] = [];
     const post = createPost({ outcome: (userId, letter, outcome) => outcomes.push(`${letter.text}: ${outcome}`), holdMs: 80 });
     const fetch = async (url, options) => {
       const body = JSON.parse(options.body);
       return { ok: true, status: 200, json: async () => ({ letters: await post.ask(PERSON, body.machine, body) }) };
     };
     const mailroom = createMailroom({ server: 'http://relay.test', code: 'the-code', machine: MACHINE, box, fetch, pace: { retryMs: 40, lookMs: 10, waitingAfterMs: 120, keepMs: 600, answerWaitMs: 150 }, say: () => {} });
-    const answer = (key, answers, text = answers.join('; ')) => post.send(PERSON, MACHINE, { agent: SESSION, name: 'shop', text, question: { key, answers } });
+    const answer = (key: string, answers: string[], text = answers.join('; ')) => post.send(PERSON, MACHINE, { agent: SESSION, name: 'shop', text, question: { key, answers } });
     return { box, post, mailroom, answer, outcomes, alive };
   }
   const items = itemsOf(input(COLOUR));
@@ -708,7 +708,7 @@ describe('the mailroom brings the answer to a question', () => {
   test('taken while the collector was not there: started anew, it finds the mark, and says taken', async t => {
     const { box, post, answer, outcomes } = office();
     const mailroomAt = () => createMailroom({ server: 'http://relay.test', code: 'the-code', machine: MACHINE, box, fetch: async (url, options) => {
-      const body = JSON.parse(options.body);
+      const body = JSON.parse(options!.body);
       return { ok: true, status: 200, json: async () => ({ letters: await post.ask(PERSON, body.machine, body) }) };
     }, pace: { retryMs: 40, lookMs: 10, answerWaitMs: 150 }, say: () => {} });
     const first = mailroomAt();
@@ -801,14 +801,14 @@ describe('the mailroom brings the answer to a question', () => {
 
 const T0 = 1800000000000;
 const SEC = 1000;
-const call = (kind, tool, at, detail = null) => ({ id: `${tool}@${at}`, kind, tool, detail, detailType: detail === null ? null : 'text', at, failed: false });
+const call = (kind: string, tool: string, at: number, detail = null) => ({ id: `${tool}@${at}`, kind, tool, detail, detailType: detail === null ? null : 'text', at, failed: false });
 const sheet = (overrides = {}) => ({
   id: SESSION, role: 'main', parentId: null, title: 'Корзина V3', agentType: null, finished: false, project: 'shop', branch: 'main', model: 'claude-opus-5-5',
   entrypoint: 'claude-vscode', phase: 'thinking', ended: null, error: null, activity: null, pending: [], apiRetry: null, lastEventAt: T0, turnStartedAt: T0, recent: [],
   turn: { calls: 1, failed: 0, files: 0 }, report: null, takesLetters: true, letter: null, answer: null, asksHere: false, question: null, ...overrides,
 });
 /** An agent that has asked its person a question, and waits. */
-const asking = (at, overrides = {}) => {
+const asking = (at: number, overrides = {}) => {
   const asked = call('ask', 'AskUserQuestion', at);
   return sheet({ phase: 'tool', pending: [asked], activity: asked, recent: [asked], lastEventAt: at, ...overrides });
 };
@@ -816,7 +816,7 @@ const QUESTION = { key: 'Qk3_x-9Zq1ab', items: [COLOUR] };
 
 describe('what of a question comes through from a collector', () => {
   const wire = value => JSON.parse(JSON.stringify(value));
-  const cleaned = overrides => cleanFacts(wire([asking(T0, { asksHere: true, question: QUESTION, ...overrides })]), 0)[0];
+  const cleaned = overrides => cleanFacts(wire([asking(T0, { asksHere: true, question: QUESTION, ...overrides })]), 0)![0];
 
   test('all of it, for an agent whose computer says that it holds such questions', () => {
     assert.deepEqual([cleaned().asksHere, cleaned().question], [true, QUESTION]);
@@ -847,14 +847,14 @@ describe('what of a question comes through from a collector', () => {
     assert.equal(item.multiSelect, false, 'only a plain yes is a yes');
     assert.deepEqual(item.options[1], { label: 'Нет', description: null });
     // the lines of a question stay lines; nothing else of a control does
-    assert.equal(cleaned({ question: { key: QUESTION.key, items: [{ ...COLOUR, question: 'Первая строка.\nВторая\tстрока.\u0007' }] } }).question.items[0].question, 'Первая строка.\nВторая строка.');
+    assert.equal(cleaned({ question: { key: QUESTION.key, items: [{ ...COLOUR, question: 'Первая строка.\nВторая\tстрока.\u0007' }] } }).question!.items[0].question, 'Первая строка.\nВторая строка.');
   });
 });
 
 describe('the name of a variant goes back to the agent as its answer', () => {
   const wire = value => JSON.parse(JSON.stringify(value));
-  const withNames = names => cleanFacts(wire([asking(T0, { asksHere: true, question: { key: QUESTION.key, items: [{ ...COLOUR, options: names.map(label => ({ label, description: null })) }] } })]), 0)[0].question;
-  const char = code => String.fromCharCode(code);
+  const withNames = (names: string[]) => cleanFacts(wire([asking(T0, { asksHere: true, question: { key: QUESTION.key, items: [{ ...COLOUR, options: names.map(label => ({ label, description: null })) }] } })]), 0)![0].question;
+  const char = (code: number) => String.fromCharCode(code);
 
   test('a name the relay would have to rewrite makes no question: the agent would be answered with another name than its own', () => {
     for (const name of ['я'.repeat(201), `б${char(0x202e)}в`, `б${char(0)}в`, `б${char(10)}в`, `б${char(9)}в`, 'б  в', ' б', 'б ', `б${char(0xa0)}в`]) {
@@ -864,18 +864,18 @@ describe('the name of a variant goes back to the agent as its answer', () => {
 
   test('a name of one line and plain spaces comes through as it is, to the letter', () => {
     const names = ['Да, конечно', 'Вариант №2 (быстрый)', 'ёмодзи 🙂 тоже', '<b>не разметка</b>', 'x'.repeat(200)];
-    assert.deepEqual(withNames(names).items[0].options.map(option => option.label), names);
+    assert.deepEqual(withNames(names)!.items[0].options.map(option => option.label), names);
   });
 
   test('what the asker of the computer holds is what the relay puts to the person: the same parts, the same names', () => {
     const asked = input(COLOUR, CHECKS, { question: 'Да или нет?', options: [{ label: 'Да' }, { label: 'Нет' }] });
     const items = itemsOf(asked);
-    assert.deepEqual(cleanFacts(wire([asking(T0, { asksHere: true, question: { key: QUESTION.key, items } })]), 0)[0].question, { key: QUESTION.key, items });
+    assert.deepEqual(cleanFacts(wire([asking(T0, { asksHere: true, question: { key: QUESTION.key, items } })]), 0)![0].question, { key: QUESTION.key, items });
   });
 });
 
 describe('the notifier: an agent that asks is announced with its question, where its computer holds it', () => {
-  let deps;
+  let deps: Awaited<ReturnType<typeof loadTown>>;
   before(async () => { deps = await loadTown(); });
   const notifier = () => createNotifier({ ...deps, minTurnMs: 30 * SEC });
   const unwatched = { watched: false };
@@ -930,7 +930,7 @@ describe('the notifier: an agent that asks is announced with its question, where
     const next = notifier();
     next.review('u', [asking(T0, { asksHere: true, question: QUESTION })], T0 + SEC, unwatched);
     const news = next.review('u', [asking(T0 + 10 * SEC, { asksHere: true, question: { key: 'Other-key-1', items: [SIZE] } })], T0 + 11 * SEC, unwatched);
-    assert.deepEqual(news.map(one => one.askOver || one.ask.key), [QUESTION.key, 'Other-key-1']);
+    assert.deepEqual(news.map(one => one.askOver || one.ask!.key), [QUESTION.key, 'Other-key-1']);
   });
 
   test('a computer that holds no questions is not waited for; and two sessions of a project ask under their own names', () => {
@@ -938,7 +938,7 @@ describe('the notifier: an agent that asks is announced with its question, where
     assert.deepEqual(it.review('u', [asking(T0)], T0 + 500, unwatched).map(one => one.text), ['❓ shop: ждёт вашего ответа']);
     const two = notifier();
     const news = two.review('u', [asking(T0, { asksHere: true, question: QUESTION }), asking(T0, { id: OTHER, title: 'Проверка оплаты', asksHere: true, question: { key: 'Other-key-1', items: [SIZE] } })], T0 + SEC, unwatched);
-    assert.deepEqual(news.map(one => one.ask.name), ['shop · Корзина V3', 'shop · Проверка оплаты']);
+    assert.deepEqual(news.map(one => one.ask!.name), ['shop · Корзина V3', 'shop · Проверка оплаты']);
   });
 });
 
@@ -1002,7 +1002,7 @@ describe('the bot puts a question to its person, and takes their answer', () => 
   const PACE = { gapMs: 1, retryMs: [2, 4], keepMs: 60e3, pollRetryMs: 2, pollRetryMaxMs: 8 };
 
   /** A bot with a post and a memory of its messages; one person (777) has started it. `sent` are the messages Telegram took. */
-  function office(t) {
+  function office(t: test.TestContext) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-asks-'));
     const store = new Store(dir);
     const hub = new Hub(LIMITS);
@@ -1021,8 +1021,8 @@ describe('the bot puts a question to its person, and takes their answer', () => 
       }
       return method === 'getMe' ? { username: 'test_bot' } : true;
     };
-    let bot = null;
-    const post = createPost({ outcome: (userId, letter, outcome) => bot.settled(userId, letter, outcome) });
+    let bot: ReturnType<typeof createBot> | null = null;
+    const post = createPost({ outcome: (userId, letter, outcome) => bot!.settled(userId, letter, outcome) });
     bot = createBot({
       api, config: { publicUrl: 'https://agents.example.com', miniAppReady: true }, store, codes: createCodes(store.secret()), hub, admit: () => 'ok',
       forget: () => {}, statusOf: () => 'ждёт ответа', dayLines: () => null, post, threads, pace: PACE,
@@ -1051,15 +1051,15 @@ describe('the bot puts a question to its person, and takes their answer', () => 
         bot.notify('777', { text: `❓ ${name}: ждёт вашего ответа`, agent, reply: true, direct: false, ask: { ...question, name } });
         await bot.idle();
       },
-      press: (data, { message = 101 } = {}) => handed({ update_id: 1, callback_query: { id: 'q-1', from: { id: 777 }, data, message: { message_id: message, chat: { id: 777, type: 'private' } } } }),
-      say: (text, { replyTo } = {}) => handed({ update_id: 1, message: { message_id: 5000, from: { id: 777 }, chat: { id: 777, type: 'private' }, text, ...(replyTo ? { reply_to_message: { message_id: replyTo } } : {}) } }),
+      press: (data: string, { message = 101 } = {}) => handed({ update_id: 1, callback_query: { id: 'q-1', from: { id: 777 }, data, message: { message_id: message, chat: { id: 777, type: 'private' } } } }),
+      say: (text: string, { replyTo } = {}) => handed({ update_id: 1, message: { message_id: 5000, from: { id: 777 }, chat: { id: 777, type: 'private' }, text, ...(replyTo ? { reply_to_message: { message_id: replyTo } } : {}) } }),
       /** What waits for a computer of the person: the answers on their way among it. */
       letters: (machine = 'pc-1') => post.ask('777', machine, {}),
       edits: () => calls.filter(one => one.method === 'editMessageReplyMarkup').map(one => one.params),
     };
   }
   const buttons = message => message.reply_markup.inline_keyboard.map(([button]) => [button.text, button.callback_data.replace(/^(q\w):[^:]+/, '$1:*')]);
-  const shortOf = message => /^q\w:([^:]+)/.exec(message.reply_markup.inline_keyboard[0][0].callback_data)[1];
+  const shortOf = message => /^q\w:([^:]+)/.exec(message.reply_markup.inline_keyboard[0][0].callback_data)![1];
 
   test('a message with what is asked and what each variant means, a button for each variant and one for an answer in words', async t => {
     const { report, asked, sent } = office(t);
@@ -1148,7 +1148,7 @@ describe('the bot puts a question to its person, and takes their answer', () => 
     report([asking(Date.now(), { asksHere: true, question: second })]);
     await asked(second);
     await say('Средний', { replyTo: sent().at(-1).id });
-    assert.deepEqual((await letters()).map(letter => letter.question.answers), [['Зелёный, которого нет в списке'], ['Средний']]);
+    assert.deepEqual((await letters()).map(letter => letter.question!.answers), [['Зелёный, которого нет в списке'], ['Средний']]);
     // an answer to a message of a question that is closed is a letter to that agent, as an answer to any message about it
     await say('А ещё вот что', { replyTo: sent().at(-1).id });
     assert.deepEqual((await letters()).map(letter => [letter.text, letter.question]).at(-1), ['А ещё вот что', undefined]);
@@ -1237,7 +1237,7 @@ describe('the bot puts a question to its person, and takes their answer', () => 
   test('a bot that takes no letters says that the agent waits, in words, as it always did', async t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-asks-'));
     const store = new Store(dir);
-    const taken = [];
+    const taken: Array<object | undefined> = [];
     const bot = createBot({
       api: async (method, params) => {
         if (method === 'sendMessage') taken.push(params);
@@ -1255,6 +1255,6 @@ describe('the bot puts a question to its person, and takes their answer', () => 
     store.update('777', { started: true, notify: true });
     bot.notify('777', { text: '❓ shop: ждёт вашего ответа', agent: SESSION, reply: false, direct: false, ask: { ...QUESTION, name: 'shop' } });
     await bot.idle();
-    assert.deepEqual(taken.map(message => [message.text, message.reply_markup]), [['❓ shop: ждёт вашего ответа', undefined]]);
+    assert.deepEqual(taken.map(message => [message!.text, message!.reply_markup]), [['❓ shop: ждёт вашего ответа', undefined]]);
   });
 });

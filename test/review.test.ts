@@ -13,9 +13,9 @@ import { loadTown } from '../relay/town.ts';
 import { pairingCommands } from '../relay/pairing.ts';
 
 /** The town's reading and wording, as the relay loads them. */
-let town;
+let town: Awaited<ReturnType<typeof loadTown>>;
 let text;
-let events;
+let events: typeof import('../public/js/sim/events.ts');
 
 before(async () => {
   [town, events] = await Promise.all([loadTown(), import('../public/js/sim/events.ts')]);
@@ -25,7 +25,7 @@ before(async () => {
 // ---------------------------------------------------------------------------------------------
 
 /** What a request for `pathname` is answered with: the status, or the error thrown instead of an answer. */
-function statusFor(pathname) {
+function statusFor(pathname: string) {
   const serve = createStaticHandler(path.join(import.meta.dirname, '..', 'public'));
   return new Promise(resolve => {
     const res = { writeHead: status => resolve(status), end() {} };
@@ -49,7 +49,7 @@ test('an address with a NUL byte is refused, not thrown out of the request handl
 // ---------------------------------------------------------------------------------------------
 
 const T0 = Date.parse('2026-11-22T10:00:00Z');
-const at = seconds => new Date(T0 + seconds * 1000).toISOString();
+const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
 const IDENTITY = { id: 's1', role: 'main', parentId: null, title: null, agentType: null, finished: false };
 
 /** A session whose turn ran from 0 to 600 seconds. */
@@ -65,13 +65,13 @@ function sessionAfterOneTurn() {
 test('every end of a turn has a name of its own, and a running turn has none', () => {
   const { state, feed } = sessionAfterOneTurn();
   const first = toFact(state, IDENTITY).endId;
-  assert.match(first, /^[\w-]{12}$/);
+  assert.match(first!, /^[\w-]{12}$/);
   feed({ type: 'user', uuid: 'u-2', origin: { kind: 'human' }, message: { content: 'again' }, timestamp: at(700) });
   feed({ type: 'api-request', timestamp: at(701) });
   assert.equal(toFact(state, IDENTITY).endId, null);
   feed({ type: 'assistant', uuid: 'a-2', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] }, timestamp: at(760) });
   const second = toFact(state, IDENTITY).endId;
-  assert.match(second, /^[\w-]{12}$/);
+  assert.match(second!, /^[\w-]{12}$/);
   assert.notEqual(second, first);
 });
 
@@ -79,20 +79,20 @@ test('an idle session that compacts its context has not finished a turn: no mess
   const { feed, sheet } = sessionAfterOneTurn();
   const notifier = inWords(createNotifier(town));
   const unwatched = { watched: false };
-  const idle = sheet();
+  const idle = sheet()!;
   assert.deepEqual(notifier.review('u', idle, T0 + 601e3, unwatched), []);
   const memo = events.memoOf(idle[0]);
 
   // three hours later the person runs /compact
   const later = 3 * 3600;
   feed({ type: 'api-request', timestamp: at(later) });
-  const compacting = sheet();
+  const compacting = sheet()!;
   assert.equal(compacting[0].phase, 'thinking');
   assert.deepEqual(notifier.review('u', compacting, T0 + (later + 5) * 1000, unwatched), []);
   const midMemo = events.memoOf(compacting[0], memo);
 
   feed({ type: 'system', subtype: 'compact_boundary', timestamp: at(later + 40) });
-  const after = sheet();
+  const after = sheet()!;
   assert.equal(after[0].phase, 'done');
   assert.equal(after[0].endId, idle[0].endId, 'the sheet names the end it named before');
   assert.deepEqual(notifier.review('u', after, T0 + (later + 41) * 1000, unwatched), []);
@@ -101,11 +101,11 @@ test('an idle session that compacts its context has not finished a turn: no mess
   // a real turn after that is reported as usual
   feed({ type: 'user', uuid: 'u-2', origin: { kind: 'human' }, message: { content: 'next' }, timestamp: at(later + 100) });
   feed({ type: 'api-request', timestamp: at(later + 101) });
-  const running = sheet();
+  const running = sheet()!;
   notifier.review('u', running, T0 + (later + 102) * 1000, unwatched);
   const runningMemo = events.memoOf(running[0], events.memoOf(after[0], midMemo));
   feed({ type: 'assistant', uuid: 'a-2', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] }, timestamp: at(later + 200) });
-  const finished = sheet();
+  const finished = sheet()!;
   const messages = notifier.review('u', finished, T0 + (later + 201) * 1000, unwatched);
   assert.equal(messages.length, 1);
   assert.match(messages[0], /^✅ shop: ход закончен за 1 мин/);

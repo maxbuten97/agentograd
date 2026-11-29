@@ -31,7 +31,7 @@ const windows = process.platform === 'win32';
 const PROGRAM_FOLDERS = ['ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA', 'ProgramW6432'];
 
 /** Folders for those names, all of them the tests' own and empty. */
-function programFolders(folder) {
+function programFolders(folder: (name: string) => string) {
   const dirs = { 'ProgramFiles(x86)': folder('programs'), ProgramFiles: folder('programs'), LOCALAPPDATA: folder('programs') };
   return { ...dirs, ProgramW6432: dirs.ProgramFiles };
 }
@@ -40,19 +40,19 @@ function programFolders(folder) {
 const LINK_NAME = 'Агентоград.lnk';
 
 /** Where Windows keeps the folders of a profile that a shortcut can be put in (keeper/shortcut.ts PLACES). */
-function foldersOf(profile) {
+function foldersOf(profile: string) {
   const programs = path.join(profile, 'AppData', 'Roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs');
   return { Startup: path.join(programs, 'Startup'), DesktopDirectory: path.join(profile, 'Desktop'), Programs: programs };
 }
 
 /** What is said of a profile that has no folder for a place. */
-const noFolder = place => error => error instanceof shortcut.Failed && error.message === `у этого пользователя Windows нет ${shortcut.PLACES[place]}`;
+const noFolder = (place: string) => error => error instanceof shortcut.Failed && error.message === `у этого пользователя Windows нет ${shortcut.PLACES[place]}`;
 
 /**
  * Does something as a program of another profile of Windows would: what this program starts
  * meanwhile (the PowerShell that makes a shortcut) looks for the person's folders under `profile`.
  */
-function inProfile(profile, act) {
+function inProfile(profile: string, act) {
   const own = process.env.USERPROFILE;
   process.env.USERPROFILE = profile;
   try {
@@ -79,8 +79,8 @@ function assertNobodysProfile() {
  * @returns filled in when the suite begins
  */
 function ownProfile(folder: (name: string) => string): {dir: string|null, folders: ReturnType<typeof foldersOf>|null} {
-  const profile = { dir: null, folders: null };
-  let own;
+  const profile = { dir: null as string | null, folders: null as { Startup: string; DesktopDirectory: string; Programs: string; } | null };
+  let own: string | undefined;
 
   before(() => {
     if (!windows) return;
@@ -96,7 +96,7 @@ function ownProfile(folder: (name: string) => string): {dir: string|null, folder
   beforeEach(() => {
     if (!windows) return;
     // (the Startup folder is inside that of the programs)
-    for (const dir of [profile.folders.Programs, profile.folders.DesktopDirectory]) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of [profile.folders!.Programs, profile.folders!.DesktopDirectory]) fs.rmSync(dir, { recursive: true, force: true });
     for (const dir of Object.values(profile.folders)) fs.mkdirSync(dir, { recursive: true });
   });
 
@@ -114,7 +114,7 @@ function ownProfile(folder: (name: string) => string): {dir: string|null, folder
  * folders, are as they were when the suite is over — or the suite fails, and says so.
  */
 function watchOwnShortcuts() {
-  let files;
+  let files: string[];
   let was;
 
   before(() => {
@@ -142,7 +142,7 @@ function computer(folder: (name: string) => string): {dirs: Record<string, strin
     assert.ok(browser && (!under || browser.under.includes(under)), `${name} is not looked for there`);
     const exe = path.join(dirs[under || browser.under[0]], ...browser.file);
     fs.mkdirSync(path.dirname(exe), { recursive: true });
-    if (content === undefined) fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), exe);
+    if (content === undefined) fs.copyFileSync(path.join(process.env.SystemRoot!, 'System32', 'whoami.exe'), exe);
     else fs.writeFileSync(exe, content);
     return exe;
   };
@@ -178,7 +178,7 @@ function noBrowsers(folder: (name: string) => string) {
 }
 
 /** Runs a few lines of this project's code as a program of its own, in an environment, and hands back what they print (as JSON). */
-function lookFrom(env, lines) {
+function lookFrom(env: { USERPROFILE: string; HOME: string; CLAUDE_CONFIG_DIR: string; }, lines: string) {
   const run = spawnSync(process.execPath, ['-e', lines], { env, cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 60000 });
   assert.equal(run.status, 0, run.stderr);
   return JSON.parse(run.stdout);
@@ -189,7 +189,7 @@ function lookFrom(env, lines) {
  * (It only looks.) A test that is about to have a program open a window asks this first: what is
  * found has to be what the test has put there, and not a browser of whoever runs the tests.
  */
-function browserSeenFrom(env) {
+function browserSeenFrom(env: { USERPROFILE: string; HOME: string; CLAUDE_CONFIG_DIR: string; }) {
   return lookFrom(env, `process.stdout.write(JSON.stringify(require(${JSON.stringify(path.join(ROOT, 'keeper', 'window.ts'))}).findBrowser()))`);
 }
 
@@ -198,7 +198,7 @@ function browserSeenFrom(env) {
  * of the folders a shortcut can be put in (see assertNobodysProfile; it only looks). A test that is
  * about to have a program make shortcuts asks this first, and makes the folders afterwards.
  */
-function assertNobodysProfileFrom(env) {
+function assertNobodysProfileFrom(env: { USERPROFILE: string; HOME: string; CLAUDE_CONFIG_DIR: string; }) {
   const seen = lookFrom(env, [
     `const shortcut = require(${JSON.stringify(path.join(ROOT, 'keeper', 'shortcut.ts'))});`,
     'const seen = {};',

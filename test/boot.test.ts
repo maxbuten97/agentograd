@@ -13,8 +13,8 @@ describe('the machine is switched on: for a moment its own screen, then the town
   const WHAT = 'ГОРОДОК АГЕНТОВ';
   /** What is written on the screen, each text once whatever its colours: "<text>@<how many times larger than the font>". */
   const written = page => [...new Set(page.texts().map(entry => `${entry.text}@${entry.scale}`))].sort();
-  const large = text => `${read(text)}@4`;
-  const small = text => `${read(text)}@1`;
+  const large = (text: string) => `${read(text)}@4`;
+  const small = (text: string) => `${read(text)}@1`;
   /** Whether the town is on the screen: its buttons are. (Two that are not lit: the stand-in canvas takes black ink for an outline.) */
   const town = page => page.has('ДЕМО') && page.has('ИТОГИ');
 
@@ -29,7 +29,7 @@ describe('the machine is switched on: for a moment its own screen, then the town
     page.run(1);
     assert.deepEqual(written(page), [large(NAME), small(WHAT)].sort());
     const [name] = page.texts().filter(entry => entry.scale === 4);
-    const under = page.texts().find(entry => entry.scale === 1);
+    const under = page.texts().find(entry => entry.scale === 1)!;
     assert.ok(Math.abs((name.x + name.right) / 2 - page.width / 2) <= 2 && Math.abs((under.x + under.right) / 2 - page.width / 2) <= 2, 'both in the middle of the screen');
     assert.ok(under.y > name.y + 7 * 4, 'the one under the other');
     page.run(0.8);
@@ -116,7 +116,7 @@ describe('the machine is switched on: for a moment its own screen, then the town
     const { bootOf } = await import('../public/js/ui/boot.ts');
     const { MACHINES } = await import('../public/js/gfx/machines.ts');
     /** What a machine writes on a screen of 400 by 282, `t` seconds after it was switched on. */
-    const writes = (machine, t) => {
+    const writes = (machine, t: number) => {
       const canvas = new Canvas();
       canvas.width = 400;
       canvas.height = 282;

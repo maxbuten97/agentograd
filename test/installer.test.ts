@@ -126,7 +126,7 @@ describe('keeper/pak.ts: the program as it travels', () => {
 
   test('what is no pak of ours is refused whole: nothing of it is written anywhere', () => {
     /** A file made the way a pak is, of a list and of what it is said to hold. */
-    const made = (list, contents = Buffer.alloc(0), magic = 'AGENTOGRAD-PAK-1\n') => {
+    const made = (list: (string | number)[][] | string | string[][], contents = Buffer.alloc(0), magic = 'AGENTOGRAD-PAK-1\n') => {
       const json = Buffer.from(typeof list === 'string' ? list : JSON.stringify(list));
       const length = Buffer.alloc(4);
       length.writeUInt32BE(json.length, 0);
@@ -178,7 +178,7 @@ describe('keeper/pak.ts: the program as it travels', () => {
 describe('the installer: one file that carries the program to another computer', { skip: !windows && 'made by a packer of Windows, for Windows' }, () => {
   /** the installer, made once for these tests; and its files, unpacked without running anything */
   let setup;
-  let unpacked;
+  let unpacked: string;
 
   test('made by the packer Windows comes with: it holds the program as a pak, how to open it, and what to run', () => {
     const made = installer.build({ root: ROOT });
@@ -266,7 +266,7 @@ describe('the installer: one file that carries the program to another computer',
 
   /** What Windows itself has on the path of a computer nothing was installed on: its commands, and PowerShell. */
   const PATH_OF_WINDOWS = [path.join(process.env.SystemRoot || '', 'System32'), path.join(process.env.SystemRoot || '', 'System32', 'WindowsPowerShell', 'v1.0')].join(';');
-  const same = (a, b) => assert.equal(fs.realpathSync.native(a).toLowerCase(), fs.realpathSync.native(b).toLowerCase());
+  const same = (a, b: string) => assert.equal(fs.realpathSync.native(a).toLowerCase(), fs.realpathSync.native(b).toLowerCase());
 
   /**
    * A computer of the test's own: a profile of Windows with its folders, a folder for programs, a
@@ -293,9 +293,9 @@ describe('the installer: one file that carries the program to another computer',
         return status;
       },
       /** Runs a command file of Windows as a person would by opening it, without a window, and with nobody at the keys. */
-      open: file => spawnSync(process.env.ComSpec, ['/d', '/c', file], { env, cwd: path.dirname(file), encoding: 'utf8', timeout: 180000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }),
+      open: (file: string) => spawnSync(process.env.ComSpec, ['/d', '/c', file], { env, cwd: path.dirname(file), encoding: 'utf8', timeout: 180000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }),
       /** The shortcuts of the profile: each starts the keeper of the installed program, by the Node.js `node`. */
-      shortcutsRun(node) {
+      shortcutsRun(node: string) {
         const [onDesktop, inMenu] = inProfile(home, () => desktop.read());
         const atLogon = inProfile(home, () => autostart.read());
         for (const [found, words] of [[onDesktop, 'open'], [inMenu, 'open'], [atLogon, 'start']]) {
@@ -303,7 +303,7 @@ describe('the installer: one file that carries the program to another computer',
           same(found.target, node);
           same(found.cwd, target);
           assert.match(found.args, /^"(.+keeper\.ts)" (open|start)$/);
-          same(/^"(.+)"/.exec(found.args)[1], path.join(target, 'keeper.ts'));
+          same(/^"(.+)"/.exec(found.args)![1], path.join(target, 'keeper.ts'));
           assert.ok(found.args.endsWith(` ${words}`), found.args);
         }
         assert.deepEqual([fs.readdirSync(places.DesktopDirectory), fs.readdirSync(places.Startup)], [[LINK_NAME], [LINK_NAME]]);

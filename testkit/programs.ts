@@ -20,7 +20,7 @@ const REAL_SETTINGS = path.join(os.homedir(), SETTINGS_NAME);
 /** What a started program ends with when it finds itself looking at those settings: its home could not be redirected. */
 const NOT_REDIRECTED = 3;
 
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** A port nobody listens on now. */
 function freePort() {
@@ -84,7 +84,7 @@ function start(args: string[], env: object): {child: import('node:child_process'
   };
 }
 
-const getJson = async (url, headers = {}) => {
+const getJson = async (url: string, headers = {}) => {
   const response = await fetch(url, { headers, signal: AbortSignal.timeout(5000) });
   assert.equal(response.status, 200, url);
   return response.json();
@@ -95,7 +95,7 @@ const getJson = async (url, headers = {}) => {
  * of the folder it was started in for a moment longer, and Windows then refuses to remove it: so it
  * is tried again until the folder is let go (asking `fs.rmSync` to do the trying has not been enough).
  */
-async function removeFolder(dir, ms = 15000) {
+async function removeFolder(dir: string, ms = 15000) {
   for (const until = Date.now() + ms; ;) {
     try {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -108,7 +108,7 @@ async function removeFolder(dir, ms = 15000) {
 }
 
 /** Existence, modification time and size of a file: what must not change. */
-function snapshot(file) {
+function snapshot(file: string) {
   const stat = fs.statSync(file, { throwIfNoEntry: false });
   return stat ? { exists: true, mtimeMs: stat.mtimeMs, size: stat.size } : { exists: false };
 }
@@ -150,11 +150,11 @@ async function devRelay(sandbox: string): Promise<{base: string, anna: object, b
     async view(who) {
       const response = await fetch(`${base}/api/tg/events`, { headers: { authorization: `tma ${who.signIn}` }, signal: AbortSignal.timeout(5000) });
       assert.equal(response.status, 200);
-      const reader = response.body.getReader();
+      const reader = response.body!.getReader();
       let text = '';
       while (!/event: state\ndata: .*\n\n/s.test(text)) text += new TextDecoder().decode((await reader.read()).value);
       await reader.cancel();
-      return JSON.parse(/event: state\ndata: (.*)\n\n/s.exec(text)[1]);
+      return JSON.parse(/event: state\ndata: (.*)\n\n/s.exec(text)![1]);
     },
   };
 }

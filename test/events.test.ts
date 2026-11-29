@@ -4,17 +4,17 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
-let memoOf;
-let eventsSince;
+let memoOf: typeof import('../public/js/sim/events.ts').memoOf;
+let eventsSince: typeof import('../public/js/sim/events.ts').eventsSince;
 
 before(async () => {
   ({ memoOf, eventsSince } = await import('../public/js/sim/events.ts'));
 });
 
-const call = (id, kind = 'code', extra = {}) => ({ id, kind, tool: 'Edit', detail: 'app.js', detailType: 'file', at: 1, failed: false, ...extra });
+const call = (id: string, kind = 'code', extra = {}) => ({ id, kind, tool: 'Edit', detail: 'app.js', detailType: 'file', at: 1, failed: false, ...extra });
 
 /** A fact sheet reduced to what events are read from. */
-const sheet = (phase, pending = [], recent = pending, extra = {}) => ({ phase, ended: phase === 'done' ? 'completed' : null, finished: false, pending, recent, ...extra });
+const sheet = (phase: string, pending = [], recent = pending, extra = {}) => ({ phase, ended: phase === 'done' ? 'completed' : null, finished: false, pending, recent, ...extra });
 
 const types = events => events.map(event => (event.call ? `${event.type}:${event.call.id}` : event.type));
 

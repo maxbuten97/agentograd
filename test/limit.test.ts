@@ -35,11 +35,11 @@ const MIN = 60 * SEC;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const WEEKDAYS = ['ВС', 'ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ'];
-const two = n => String(n).padStart(2, '0');
+const two = (n: number) => String(n).padStart(2, '0');
 
 /** The moment the limit of these tests is lifted at: two hours after noon. The API gives it in seconds. */
 const RESET = NOON + 2 * HOUR;
-const seconds = ms => Math.round(ms / 1000);
+const seconds = (ms: number) => Math.round(ms / 1000);
 /** How far this computer's clock is ahead of UTC at noon of the day of the tests, in minutes. */
 const HERE = -new Date(NOON).getTimezoneOffset();
 /** A city three hours ahead of this computer, wherever the tests are run: at noon here it is 15:00 there. */
@@ -85,7 +85,7 @@ describe('server/limit.ts: which limit a refused request tells of', () => {
   });
 
   test('the allowance is known by what the API calls it; one that is not known here is a limit all the same', () => {
-    const typed = type => {
+    const typed = (type: string | number | string[] | null | undefined) => {
       const entry = LIMIT_REFUSALS.hours(0, at);
       entry.quotaLimits.rateLimitType = type;
       entry.apiErrorParams.rate_limit_info.rateLimitType = type;
@@ -122,18 +122,18 @@ describe('server/limit.ts: which limit a refused request tells of', () => {
     const offered = value => {
       const entry = LIMIT_REFUSALS.hours(0, at);
       entry.quotaLimits.unifiedRateLimitFallbackAvailable = value;
-      return limitOf(entry).kind;
+      return limitOf(entry)!.kind;
     };
     assert.equal(offered(true), 'model');
     for (const not of [false, undefined, null, 'true', 1, {}, []]) assert.equal(offered(not), 'hours', JSON.stringify(not));
-    assert.equal(limitOf({ ...LIMIT_REFUSALS.hours(0, at), apiError: 'model_requires_usage_credits' }).kind, 'model');
+    assert.equal(limitOf({ ...LIMIT_REFUSALS.hours(0, at), apiError: 'model_requires_usage_credits' })!.kind, 'model');
     for (const other of ['usage_limit_reached', 'MODEL_REQUIRES_USAGE_CREDITS', '', null, 5]) {
-      assert.equal(limitOf({ ...LIMIT_REFUSALS.hours(0, at), apiError: other }).kind, 'hours', JSON.stringify(other));
+      assert.equal(limitOf({ ...LIMIT_REFUSALS.hours(0, at), apiError: other })!.kind, 'hours', JSON.stringify(other));
     }
   });
 
   test('the moment it is lifted at is given in seconds; what is no such moment is not known, and the limit stays', () => {
-    const lifted = resetsAt => {
+    const lifted = (resetsAt: number | string | boolean | number[] | { seconds: number; } | null | undefined) => {
       const entry = LIMIT_REFUSALS.hours(0, resetsAt);
       return limitOf(JSON.parse(JSON.stringify(entry)));
     };
@@ -176,7 +176,7 @@ describe('server/sessionState.ts: the turn a limit broke off', () => {
   test('its sheet says that it broke off, and on which limit', () => {
     const sheet = sheetOf(BROKEN);
     assert.deepEqual({ ...endOf(sheet), endId: null }, { phase: 'done', ended: 'error', error: 'rate_limit', endId: null, limit: { kind: 'hours', resetsAt: RESET } });
-    assert.match(sheet.endId, /^[\w-]{12}$/);
+    assert.match(sheet.endId!, /^[\w-]{12}$/);
     assert.equal(sheet.report, null, 'what the harness wrote in its name is no report of the agent');
     assert.equal(sheet.model, MODEL, 'the model that ran into the limit: the message of the harness is of no model');
     assert.deepEqual(sheet.turn, { calls: 1, failed: 0, files: 1 }, 'what the turn did before is counted');
@@ -285,7 +285,7 @@ describe('server/sessionState.ts: the turn a limit broke off', () => {
     const facts = [sheetOf(BROKEN), sheetOf(BROKEN, HELPER)];
     for (const level of LEVELS) {
       for (const digest of [false, true]) {
-        const sent = cleanFacts(wire(redactFacts(facts, level, { digest })), 0);
+        const sent = cleanFacts(wire(redactFacts(facts, level, { digest })), 0)!;
         assert.deepEqual(sent.map(fact => fact.limit), [{ kind: 'hours', resetsAt: RESET }, { kind: 'hours', resetsAt: RESET }], `${level}, digest ${digest}`);
         assert.deepEqual(sent.map(fact => fact.model), [MODEL, MODEL], 'and the model whose limit it may be');
       }
@@ -298,17 +298,17 @@ describe('server/sessionState.ts: the turn a limit broke off', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('the town: whether a limit still holds, and what it is called', () => {
-  let presence;
-  let text;
-  let weather;
-  let tiers;
+  let presence: typeof import('../public/js/sim/presence.ts');
+  let text: typeof import('../public/js/ui/text.ts');
+  let weather: typeof import('../public/js/sim/weather.ts');
+  let tiers: Awaited<ReturnType<typeof loadTown>>['tiers'];
 
   before(async () => {
     ({ presence, text, weather, tiers } = await loadTown());
   });
 
   /** The sheet of an agent whose turn broke off at noon on the given limit (null: on a failure of another sort). */
-  const broken = (limit, more = {}) => ({ ...sheetOf(BROKEN), lastEventAt: NOON, limit, ...more });
+  const broken = (limit: { kind: string; resetsAt: number; } | { kind: string; resetsAt: null; } | null, more = {}) => ({ ...sheetOf(BROKEN), lastEventAt: NOON, limit, ...more });
   const HOURS = { kind: 'hours', resetsAt: RESET };
   const until = { kind: 'hours', model: null, resetsAt: RESET, lifted: false };
 
@@ -325,8 +325,8 @@ describe('the town: whether a limit still holds, and what it is called', () => {
     for (const now of [NOON, NOON + 30 * DAY]) {
       assert.deepEqual(presence.limitAt(untimed, now), { kind: 'model', model: MODEL, resetsAt: null, leftMs: null, lifted: false });
     }
-    assert.equal(presence.limitAt(broken({ kind: 'model', resetsAt: RESET }, { model: null }), NOON).model, null, 'a session whose model is not known');
-    assert.equal(presence.limitAt(broken({ kind: 'week', resetsAt: RESET }), NOON).model, null, 'a limit of the whole account is of no model');
+    assert.equal(presence.limitAt(broken({ kind: 'model', resetsAt: RESET }, { model: null }), NOON)!.model, null, 'a session whose model is not known');
+    assert.equal(presence.limitAt(broken({ kind: 'week', resetsAt: RESET }), NOON)!.model, null, 'a limit of the whole account is of no model');
   });
 
   test('a sheet without a limit has none: a failure of another sort, a turn that runs, a server that tells of no limits', () => {
@@ -337,7 +337,7 @@ describe('the town: whether a limit still holds, and what it is called', () => {
   });
 
   test('a session a limit holds up lives its day like any other; awake, it shows that it waits for the limit', () => {
-    const at = idleMs => NOON + idleMs;
+    const at = (idleMs: string | number) => NOON + idleMs;
     const stages = [['break', 1 * MIN, 'warn'], ['leisure', 10 * MIN, 'note'], ['home', 60 * MIN, 'home'], ['sleep', 3 * HOUR, 'zzz']];
     for (const [mode, idleMs, otherwise] of stages) {
       const far = { kind: 'week', resetsAt: NOON + 3 * DAY };
@@ -374,7 +374,7 @@ describe('the town: whether a limit still holds, and what it is called', () => {
       { ...sheetOf(WORKED), id: 'i' },
       broken({ kind: 'hours', resetsAt: NOON - HOUR }, { id: 'j' }),
     ];
-    const listed = limits => limits.map(limit => [limit.kind, limit.model, limit.resetsAt, limit.leftMs]);
+    const listed = (limits: ReturnType<typeof presence.limitsAt>) => limits.map(limit => [limit.kind, limit.model, limit.resetsAt, limit.leftMs]);
     const expected = [
       // limits of the whole account first: the one lifted last, then the one lifted sooner, then the one that names no moment
       ['week', null, NOON + 2 * DAY, 2 * DAY],
@@ -436,7 +436,7 @@ describe('the town: whether a limit still holds, and what it is called', () => {
   });
 
   test('what stands in the way of a session: how long still, or that the way is free again', () => {
-    const line = (limit, now) => text.limitLine(presence.limitAt(broken(limit), now));
+    const line = (limit: { kind: string; resetsAt: number; } | { kind: string; resetsAt: null; }, now: number) => text.limitLine(presence.limitAt(broken(limit), now)!);
     assert.equal(line(HOURS, NOON), '5-ЧАСОВОЙ ЛИМИТ: ЕЩЁ 2 Ч');
     assert.equal(line(HOURS, NOON + 4 * SEC), '5-ЧАСОВОЙ ЛИМИТ: ЕЩЁ 1 Ч 59 МИН');
     assert.equal(line(HOURS, RESET - 30 * SEC), '5-ЧАСОВОЙ ЛИМИТ: ВОТ-ВОТ СНИМУТ');
@@ -447,7 +447,7 @@ describe('the town: whether a limit still holds, and what it is called', () => {
   });
 
   test('the status of an agent a limit holds up says the limit; of any other failure, the failure', () => {
-    const status = (fact, now) => text.statusLine(fact, presence.derivePresence(fact, [], now, tiers));
+    const status = (fact: ReturnType<typeof broken>, now: number) => text.statusLine(fact, presence.derivePresence(fact, [], now, tiers));
     assert.equal(status(broken(HOURS), NOON + 4 * SEC), '5-ЧАСОВОЙ ЛИМИТ: ЕЩЁ 1 Ч 59 МИН');
     assert.equal(status(broken(HOURS), NOON + 90 * MIN), '5-ЧАСОВОЙ ЛИМИТ: ЕЩЁ 30 МИН', 'at home too');
     assert.equal(status(broken(HOURS), RESET + MIN), '5-ЧАСОВОЙ ЛИМИТ СНЯТ: МОЖНО ПРОДОЛЖАТЬ');
@@ -461,7 +461,7 @@ describe('the town: whether a limit still holds, and what it is called', () => {
   });
 
   test('a moment to come, as the clock will show it: the time while that is today, the day too when it is not', () => {
-    const tuesday = hour => ({ weekday: 2, hour, minute: 5 });
+    const tuesday = (hour: number) => ({ weekday: 2, hour, minute: 5 });
     assert.equal(text.timeText({ hour: 9, minute: 5 }), '09:05');
     assert.equal(text.timeText({ hour: 0, minute: 0 }), '00:00');
     assert.equal(text.untilText(tuesday(21), tuesday(12), 9 * HOUR), '21:05');
@@ -478,7 +478,7 @@ describe('the town: whether a limit still holds, and what it is called', () => {
   });
 
   test('the limit that holds the town up, from the fullest wording to the shortest; for the roof sign, in two lines', () => {
-    const holding = (limit, now) => presence.limitsAt([broken(limit)], now)[0];
+    const holding = (limit: { kind: string; resetsAt: number; } | { kind: string; resetsAt: null; }, now: number) => presence.limitsAt([broken(limit)], now)[0];
     const hours = holding(HOURS, NOON + 4 * SEC);
     assert.equal(text.limitUntil(hours, '14:00'), '5-ЧАСОВОЙ ЛИМИТ ДО 14:00');
     assert.deepEqual(text.limitNote(hours, '14:00'), ['5-ЧАСОВОЙ ЛИМИТ ДО 14:00 · ЕЩЁ 1 Ч 59 МИН', '5-ЧАСОВОЙ ЛИМИТ ДО 14:00', 'ЛИМИТ ДО 14:00']);
@@ -504,11 +504,11 @@ describe('the town: whether a limit still holds, and what it is called', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('the town: the roof sign tells when a limit begins to hold it up and when its time is up', () => {
-  let Director;
-  let signAt;
-  let font;
-  let events;
-  let townClock;
+  let Director: typeof import('../public/js/sim/director.ts').Director;
+  let signAt: typeof import('../public/js/sim/roofsign.ts').signAt;
+  let font: typeof import('../public/js/gfx/font.ts');
+  let events: typeof import('../public/js/sim/events.ts');
+  let townClock: typeof import('../public/js/sim/weather.ts').townClock;
   let tiers;
 
   before(async () => {
@@ -528,7 +528,7 @@ describe('the town: the roof sign tells when a limit begins to hold it up and wh
   const running = () => sheetOf(WORKED);
   const broken = (limit = { kind: 'hours', resetsAt: RESET }, more = {}) => ({ ...sheetOf(BROKEN), limit, ...more });
   /** What the roof sign has to say once the director has had `seconds` to itself. */
-  function signAfter(director, seconds) {
+  function signAfter(director, seconds: number) {
     director.update(seconds);
     const { headline, weatherSign, limitSign } = director.scene;
     return { headline, weatherSign, limitSign };
@@ -567,13 +567,13 @@ describe('the town: the roof sign tells when a limit begins to hold it up and wh
   test('a failure of another sort is a failure: no limit on the sign, the old word over the head', () => {
     const director = directorOf();
     director.cast([running()], NOON + 2500);
-    director.cast([broken(null)], NOON + 4000);
+    director.cast([broken((null)!)], NOON + 4000);
     assert.deepEqual(signAfter(director, 0.1), { headline: null, weatherSign: null, limitSign: null });
     assert.deepEqual(director.effects.words.map(word => word.text), ['СБОЙ']);
     // (what broke a turn is said by the event itself)
     const memo = events.memoOf(running());
     assert.deepEqual(events.eventsSince(memo, broken()), [{ type: 'turnBroken', limit: true }]);
-    assert.deepEqual(events.eventsSince(memo, broken(null)), [{ type: 'turnBroken', limit: false }]);
+    assert.deepEqual(events.eventsSince(memo, broken((null)!)), [{ type: 'turnBroken', limit: false }]);
     const { limit: _limit, ...older } = broken();
     assert.deepEqual(events.eventsSince(memo, older), [{ type: 'turnBroken', limit: false }], 'a sheet of a server that tells of no limits');
   });
@@ -598,7 +598,7 @@ describe('the town: the roof sign tells when a limit begins to hold it up and wh
     const fable = broken({ kind: 'model', resetsAt: NOON + 2 * DAY }, { id: 'a' });
     director.cast([fable, { ...running(), id: 'b' }], NOON + 1000);
     assert.deepEqual(signAfter(director, 10).limitSign, ['ЛИМИТ', 'ДО ЧТ 15:00']);
-    assert.equal(director.limit.model, MODEL);
+    assert.equal(director.limit!.model, MODEL);
 
     // another session runs into the five-hour limit: that one holds everything up, so it is shown
     director.cast([fable, broken(undefined, { id: 'b' })], NOON + 4000);
@@ -628,16 +628,16 @@ describe('the town: the roof sign tells when a limit begins to hold it up and wh
   test('a director that is told of no clock tells the moment by the clock of this device', () => {
     const director = new Director(tiers);
     director.cast([broken()], NOON + 4000);
-    assert.equal(director.limit.until, '14:00', 'two hours after noon here');
+    assert.equal(director.limit!.until, '14:00', 'two hours after noon here');
     const week = new Director(tiers);
     week.cast([broken({ kind: 'week', resetsAt: NOON + 2 * DAY + 90 * MIN })], NOON);
-    assert.equal(week.limit.until, 'ЧТ 13:30');
+    assert.equal(week.limit!.until, 'ЧТ 13:30');
   });
 
   test('the sign takes turns: the name of the town, the weather when it is known, the two lines of the limit', () => {
-    const turns = (scene, seconds) => Array.from({ length: seconds }, (_, t) => signAt(t + 0.5, scene)).map(turn => turn.text || turn.kind);
-    const runs = list => list.reduce((found, item) => {
-      if (found.length && found.at(-1)[0] === item) found.at(-1)[1]++;
+    const turns = (scene, seconds: number) => Array.from({ length: seconds }, (_, t) => signAt(t + 0.5, scene)).map(turn => turn.text || turn.kind);
+    const runs = (list: ReturnType<typeof turns>) => list.reduce((found, item) => {
+      if (found.length && found.at(-1)![0] === item) found.at(-1)![1]++;
       else found.push([item, 1]);
       return found;
     }, []);
@@ -660,7 +660,7 @@ describe('the town: the roof sign tells when a limit begins to hold it up and wh
 // ---------------------------------------------------------------------------------------------
 
 describe('the bot: one message when a limit is run into, one when its time is up', () => {
-  let town;
+  let town: Awaited<ReturnType<typeof loadTown>>;
 
   before(async () => {
     town = await loadTown();
@@ -920,16 +920,16 @@ describe('the page: a limit that holds the town up is told at the top of the scr
   const ROW = 12;
   /** The colour the page writes of a limit in (c3('752')). */
   const AMBER = '#ffb649';
-  const limited = (id, limit) => ({ ...agent(id), ended: 'error', error: 'rate_limit', limit });
+  const limited = (id: string, limit: { kind: string; resetsAt: number; } | { kind: string; resetsAt: null; }) => ({ ...agent(id), ended: 'error', error: 'rate_limit', limit });
   /** A moment as a clock `offsetMin` ahead of UTC shows it, told the way the town tells a moment to come. */
-  function untilThere(moment, offsetMin) {
-    const at = ms => new Date(ms + offsetMin * 60e3);
+  function untilThere(moment: number, offsetMin: number) {
+    const at = (ms: number) => new Date(ms + offsetMin * 60e3);
     const [then, today] = [at(moment), at(clock.now)];
     const time = `${two(then.getUTCHours())}:${two(then.getUTCMinutes())}`;
     return then.getUTCDay() === today.getUTCDay() ? time : `${WEEKDAYS[then.getUTCDay()]} ${time}`;
   }
   /** Every text of the limit's colour that was on the screen at some moment of the next `seconds`. */
-  function amberOver(page, seconds) {
+  function amberOver(page, seconds: number) {
     const seen = new Set();
     for (let i = 0; i < seconds * 2; i++) {
       page.run(0.5);
@@ -1017,8 +1017,8 @@ describe('the page: a limit that holds the town up is told at the top of the scr
 // ---------------------------------------------------------------------------------------------
 
 describe('a relay passes a limit on to the page of its owner alone', () => {
-  let sandbox;
-  let relay;
+  let sandbox: string;
+  let relay: Awaited<ReturnType<typeof devRelay>>;
 
   before(async () => {
     sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-limit-'));
@@ -1058,8 +1058,8 @@ describe('a relay passes a limit on to the page of its owner alone', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('a relay with its bot tells the person of a limit, and of its end by the clock', () => {
-  let sandbox;
-  let relay;
+  let sandbox: string;
+  let relay: Awaited<ReturnType<typeof botRelay>>;
 
   before(async () => {
     sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-limit-bot-'));
@@ -1080,7 +1080,7 @@ describe('a relay with its bot tells the person of a limit, and of its end by th
     const far = Math.round(start / 1000) * 1000 + 2 * DAY + HOUR + 30 * MIN;
     // (sheets as a collector sends them at the usual level of detail, their moments at the present)
     const now = () => Date.now();
-    const sheet = (entries, id, more = {}) => redactFacts([{ ...sheetOf(entries, { ...AGENT, id }), lastEventAt: now() - 500, turnStartedAt: start - 60e3, ...more }], 'names')[0];
+    const sheet = (entries, id: string, more = {}) => redactFacts([{ ...sheetOf(entries, { ...AGENT, id }), lastEventAt: now() - 500, turnStartedAt: start - 60e3, ...more }], 'names')[0];
     const weather = { sky: 'overcast', force: 0, tempC: 3, windKmh: 4, windFrom: 90, cloud: 100, snowCm: 0, south: false, sun: null, offsetMin: 420, at: start - MIN };
 
     await relay.push({ agents: [sheet(WORKED, 'session-1'), sheet(WORKED, 'session-2')], weather });

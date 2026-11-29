@@ -20,7 +20,7 @@ const DAY_SEC = 24 * 3600;
 /** The clock of most tests: one minute after the sign-in was issued, one day allowed. */
 const FRESH = { maxAgeSec: DAY_SEC, now: (ISSUED_SEC + 60) * 1000 };
 
-const hmac = (key, text) => crypto.createHmac('sha256', key).update(text).digest();
+const hmac = (key: NonSharedBuffer | string, text) => crypto.createHmac('sha256', key).update(text).digest();
 
 const dataCheckString = fields => Object.keys(fields)
   .filter(name => name !== 'hash')
@@ -29,13 +29,13 @@ const dataCheckString = fields => Object.keys(fields)
   .join('\n');
 
 /** Telegram's rule, written independently of the module under test. */
-const telegramHash = (fields, botToken) => hmac(hmac('WebAppData', botToken), dataCheckString(fields)).toString('hex');
+const telegramHash = (fields, botToken: string) => hmac(hmac('WebAppData', botToken), dataCheckString(fields)).toString('hex');
 
 /** A query string as Telegram writes it: names and values percent-encoded, in the given order. */
 const toQuery = pairs => pairs.map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join('&');
 
 /** Genuine initData for `fields`. */
-const sign = (fields, botToken = TOKEN) => toQuery([...Object.entries(fields), ['hash', telegramHash(fields, botToken)]]);
+const sign = (fields: { auth_date: string; query_id: string; user: string; } | { query_id: string; user: string; } | { auth_date: string; query_id: string; }, botToken = TOKEN) => toQuery([...Object.entries(fields), ['hash', telegramHash(fields, botToken)]]);
 
 const userJson = (overrides = {}) => JSON.stringify({
   id: 279058397, first_name: 'Vera', last_name: 'Smith', username: 'vera_s', language_code: 'en', allows_write_to_pm: true, ...overrides,
@@ -342,8 +342,8 @@ describe('readSignIn: input that is not sign-in data', () => {
 
 describe('writeSignIn', () => {
   /** A deliberately plain parser, so that this check does not lean on URLSearchParams either. */
-  function parseQuery(query) {
-    const decode = text => decodeURIComponent(text.replace(/\+/g, ' '));
+  function parseQuery(query: string) {
+    const decode = (text: string) => decodeURIComponent(text.replace(/\+/g, ' '));
     const fields = {};
     for (const pair of query.split('&')) {
       const cut = pair.indexOf('=');

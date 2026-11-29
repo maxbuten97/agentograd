@@ -3,9 +3,9 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
-let composePainting;
-let PAINTING;
-let PAL;
+let composePainting: typeof import('../public/js/gfx/paintings.ts').composePainting;
+let PAINTING: typeof import('../public/js/gfx/paintings.ts').PAINTING;
+let PAL: typeof import('../public/js/gfx/palette.ts').PAL;
 
 before(async () => {
   ({ composePainting, PAINTING } = await import('../public/js/gfx/paintings.ts'));

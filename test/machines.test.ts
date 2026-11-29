@@ -4,16 +4,16 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
-let palette;
-let finish;
-let machines;
+let palette: typeof import('../public/js/gfx/palette.ts');
+let finish: typeof import('../public/js/gfx/finish.ts');
+let machines: typeof import('../public/js/gfx/machines.ts');
 
 before(async () => {
   [palette, finish, machines] = await Promise.all([import('../public/js/gfx/palette.ts'), import('../public/js/gfx/finish.ts'), import('../public/js/gfx/machines.ts')]);
 });
 
 /** RGBA pixel data from rows of [r, g, b] (or null for a clear pixel). */
-function pixels(rows) {
+function pixels(rows: number[][][] | (number[] | null)[][]) {
   const data = new Uint8ClampedArray(rows.length * rows[0].length * 4);
   rows.flat().forEach((color, i) => {
     if (color) data.set([...color, 255], i * 4);
@@ -21,15 +21,15 @@ function pixels(rows) {
   return data;
 }
 
-const pixelAt = (data, width, x, y) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
-const onGrid = value => palette.LEVELS.includes(value);
+const pixelAt = (data: Uint8ClampedArray<ArrayBuffer>, width: number, x: number, y: number) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)];
+const onGrid = (value: number) => palette.LEVELS.includes(value);
 
 // ---------------------------------------------------------------------------------------------
 
 test('machineOf knows the machines and falls back to the 16-bit one', () => {
   assert.equal(machines.machineOf('dendy').id, 'dendy');
   assert.equal(machines.machineOf('sega').id, 'sega');
-  for (const odd of [undefined, null, '', 'constructor', '__proto__', 'snes']) assert.equal(machines.machineOf(odd).id, 'sega', String(odd));
+  for (const odd of [undefined, null, '', 'constructor', '__proto__', 'snes']) assert.equal(machines.machineOf(odd!).id, 'sega', String(odd));
 });
 
 test('the machines differ in what they may paint, not only in colours', () => {
@@ -62,7 +62,7 @@ test('16-bit colours: what is on the grid passes unchanged, wherever the pattern
 test('16-bit colours: a value between two levels becomes a pattern of exactly those two', () => {
   const quantize = palette.quantizerFor('grid512');
   const [low, high] = [palette.LEVELS[3], palette.LEVELS[4]];
-  const share = value => {
+  const share = (value: number) => {
     const data = pixels(Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => [value, value, value])));
     quantize(data, 4);
     const seen = [];
@@ -82,7 +82,7 @@ test('16-bit colours: the pattern is anchored by the phase, so a piece of a pict
   const quantize = palette.quantizerFor('grid512');
   const width = 9;
   const height = 6;
-  const value = (x, y) => (x * 23 + y * 37) % 256;
+  const value = (x: number, y: number) => (x * 23 + y * 37) % 256;
   const whole = pixels(Array.from({ length: height }, (_, y) => Array.from({ length: width }, (_, x) => [value(x, y), value(x + 1, y), value(x, y + 1)])));
   quantize(whole, width, 0, 0);
   for (const [left, top] of [[1, 0], [0, 1], [3, 2], [4, 3]]) {
@@ -150,7 +150,7 @@ test('the 16-bit machine turns a black outline into a dark shade of what it surr
   const line = pixelAt(data, 9, 4, 1);
   assert.notDeepEqual(line, BLACK);
   assert.ok(line.every(onGrid), `outline ${line} is on the colour grid`);
-  const brightness = color => color[0] + color[1] + color[2];
+  const brightness = (color: number[]) => color[0] + color[1] + color[2];
   assert.ok(brightness(line) < brightness(WOOD) && brightness(line) < brightness(WALL), 'darker than both neighbours');
 });
 

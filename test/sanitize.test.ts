@@ -77,16 +77,16 @@ const sheet = (overrides = {}) => ({
 });
 
 /** An agent whose turn ran to its end, with the gist of its report (sent when the person asked for that). */
-const reported = (report, overrides = {}) => sheet({
+const reported = (report: string | number | boolean | string[] | { text: string; } | null | undefined, overrides = {}) => sheet({
   id: 'session-9', phase: 'done', ended: 'completed', endId: 'end-9', activity: null, pending: [], apiRetry: null, report, ...overrides,
 });
-const reportOf = (report, overrides) => clean([reported(report, overrides)])[0].report;
+const reportOf = (report: string | number | boolean | string[] | { text: string; } | null | undefined, overrides?: { phase: string; ended: null; endId: null; } | { ended: string; } | { ended: string; error: string; } | { ended: null; }) => clean([reported(report, overrides)])![0].report;
 
 /** An agent whose turn a limit of the account broke off (server/limit.ts). */
 const limited = (limit, overrides = {}) => sheet({
   id: 'session-8', phase: 'done', ended: 'error', endId: 'end-8', error: 'rate_limit', activity: null, pending: [], apiRetry: null, limit, ...overrides,
 });
-const limitOf = (limit, overrides, shift = 0) => clean([limited(limit, overrides)], shift)[0].limit;
+const limitOf = (limit, overrides?: { phase: string; ended: null; endId: null; } | { phase: string; } | { ended: string; error: null; } | { ended: null; } | { error: string; }, shift = 0) => clean([limited(limit, overrides)], shift)![0].limit;
 
 const helper = (overrides = {}) => sheet({
   id: 'session-1/agent-7', role: 'sub', parentId: 'session-1', title: 'Look for usages', agentType: 'Explore', finished: true,
@@ -94,7 +94,7 @@ const helper = (overrides = {}) => sheet({
 });
 
 const clean = (sheets, shift = 0) => cleanFacts(wire(sheets), shift);
-const cleanOne = (overrides, shift = 0) => clean([sheet(overrides)], shift)[0];
+const cleanOne = (overrides, shift = 0) => clean([sheet(overrides)], shift)![0];
 
 function everyString(value, visit) {
   if (typeof value === 'string') visit(value);
@@ -106,7 +106,7 @@ function everyNumber(value, visit) {
   else if (value && typeof value === 'object') for (const item of Object.values(value)) everyNumber(item, visit);
 }
 
-const assertKeys = (object, names, what) => {
+const assertKeys = (object, names: string[], what: string) => {
   assert.equal(Object.getPrototypeOf(object), Object.prototype, `${what} is a plain object`);
   assert.deepEqual(Reflect.ownKeys(object).map(String).sort(), [...names].sort(), `fields of ${what}`);
 };
@@ -115,7 +115,7 @@ const textOrNull = value => value === null || (typeof value === 'string' && valu
 const momentOrNull = value => value === null || Number.isFinite(value);
 const countOrNull = value => value === null || (Number.isInteger(value) && value >= 0);
 
-function assertActivityShape(activity, what) {
+function assertActivityShape(activity, what: string) {
   assertKeys(activity, ACTIVITY_FIELDS, what);
   assert.ok(textOrNull(activity.id), `${what}.id`);
   assert.ok(KINDS.includes(activity.kind), `${what}.kind`);
@@ -238,7 +238,7 @@ describe('cleanFacts: the limit of the account a turn ran into', () => {
       assert.deepEqual(limitOf({ kind: 'hours', resetsAt }), { kind: 'hours', resetsAt: null }, JSON.stringify(resetsAt));
     }
     const beyond = JSON.parse(JSON.stringify([limited({ kind: 'hours', resetsAt: 1 })]).replace('"resetsAt":1', '"resetsAt":1e999'));
-    assert.deepEqual(cleanFacts(beyond, 0)[0].limit, { kind: 'hours', resetsAt: null }, 'beyond any number');
+    assert.deepEqual(cleanFacts(beyond, 0)![0].limit, { kind: 'hours', resetsAt: null }, 'beyond any number');
     assert.deepEqual(limitOf({ kind: 'hours', resetsAt: 8.64e15 }), { kind: 'hours', resetsAt: 8.64e15 }, 'the last moment a calendar has');
   });
 
@@ -252,7 +252,7 @@ describe('cleanFacts: the limit of the account a turn ran into', () => {
 
   test('nothing but the kind and the moment gets through', () => {
     const sent = JSON.parse('{"kind":"week","resetsAt":1800000000000,"message":"Лимит исчерпан","account":"someone@example.test","__proto__":{"extra":1},"constructor":"x"}');
-    const cleaned = cleanFacts([{ ...wire(limited(null)), limit: sent }], 0)[0].limit;
+    const cleaned = cleanFacts([{ ...wire(limited(null)), limit: sent }], 0)![0].limit;
     assert.deepEqual(cleaned, { kind: 'week', resetsAt: T });
     assert.equal(Object.getPrototypeOf(cleaned), Object.prototype);
     assert.equal(cleaned.extra, undefined);
@@ -268,7 +268,7 @@ describe('cleanFacts: the limit of the account a turn ran into', () => {
     assert.equal(limitOf(limit, { ended: 'interrupted', error: null }), null, 'a turn that was stopped');
     assert.equal(limitOf(limit, { ended: null }), null);
     assert.deepEqual(limitOf(limit, { error: 'server_error' }), limit, 'what the error is called is the word of the sender: the limit is told by itself');
-    assert.deepEqual(clean([limited(limit, { id: 'session-8/agent-1', role: 'sub', parentId: 'session-8' })])[0].limit, limit, 'a helper runs into the limits of the same account');
+    assert.deepEqual(clean([limited(limit, { id: 'session-8/agent-1', role: 'sub', parentId: 'session-8' })])![0].limit, limit, 'a helper runs into the limits of the same account');
   });
 });
 
@@ -280,9 +280,9 @@ describe('cleanFacts: the gist of a report', () => {
   });
 
   test('a report too long or too tall is cut: a message of the bot stays a message', () => {
-    assert.equal(reportOf('я'.repeat(2000)).length, 500);
-    assert.equal(reportOf(`${'я'.repeat(499)}😀`).length, 499, 'not in the middle of a character');
-    const tall = reportOf(Array.from({ length: 40 }, (_, i) => `строка ${i}`).join('\n'));
+    assert.equal(reportOf('я'.repeat(2000))!.length, 500);
+    assert.equal(reportOf(`${'я'.repeat(499)}😀`)!.length, 499, 'not in the middle of a character');
+    const tall = reportOf(Array.from({ length: 40 }, (_, i) => `строка ${i}`).join('\n'))!;
     assert.deepEqual(tall.split('\n'), ['строка 0', 'строка 1', 'строка 2', 'строка 3', 'строка 4', 'строка 5']);
     assert.equal(reportOf('\n'.repeat(5000) + 'Готово'), 'Готово');
   });
@@ -306,7 +306,7 @@ describe('cleanFacts: the gist of a report', () => {
     assert.equal(reportOf('Готово', { ended: 'interrupted' }), null, 'a turn that was stopped');
     assert.equal(reportOf('Готово', { ended: 'error', error: 'rate_limit' }), null, 'a turn that broke off');
     assert.equal(reportOf('Готово', { ended: null }), null);
-    assert.equal(clean([helper({ report: 'Готово' })])[0].report, null, 'a helper hands over to its agent, not to the person');
+    assert.equal(clean([helper({ report: 'Готово' })])![0].report, null, 'a helper hands over to its agent, not to the person');
   });
 
   test('a report is text, whatever it says: nothing in it is taken for anything else', () => {
@@ -319,7 +319,7 @@ describe('cleanFacts: the gist of a report', () => {
 describe('cleanFacts: junk', () => {
   test('entries that are not fact sheets are dropped and the good ones keep their order', () => {
     const payload = [null, sheet({ id: 'a' }), 5, 'sheet', true, [], [sheet()], {}, sheet({ id: 'b' }), { id: 'c' }, [['id', 'd']], sheet({ id: 'e' })];
-    assert.deepEqual(clean(payload).map(cleaned => cleaned.id), ['a', 'b', 'e']);
+    assert.deepEqual(clean(payload)!.map(cleaned => cleaned.id), ['a', 'b', 'e']);
   });
 
   test('a sheet without a usable id, time, phase or role is dropped', () => {
@@ -360,7 +360,7 @@ describe('cleanFacts: junk', () => {
   test('unknown kinds of work are dropped, the known ones are kept', () => {
     for (const kind of KINDS) {
       const cleaned = cleanOne({ activity: call({ kind }), pending: [call({ kind })], recent: [call({ kind })] });
-      assert.equal(cleaned.activity.kind, kind);
+      assert.equal(cleaned.activity!.kind, kind);
       assert.equal(cleaned.pending[0].kind, kind);
       assert.equal(cleaned.recent[0].kind, kind);
     }
@@ -402,32 +402,32 @@ describe('cleanFacts: junk', () => {
     const junk = [5, 0, true, false, {}, [], ['text'], { toString: 'text' }, ''];
     for (const value of junk) {
       const overrides = Object.fromEntries(TEXT_FIELDS.map(name => [name, value]));
-      const cleaned = clean([sheet({ ...overrides, activity: call({ tool: value, detail: value }) }), helper({ parentId: value })]);
+      const cleaned = clean([sheet({ ...overrides, activity: call({ tool: value, detail: value }) }), helper({ parentId: value })])!;
       assert.equal(cleaned.length, 2, `junk ${JSON.stringify(value)}`);
       for (const name of TEXT_FIELDS) assert.equal(cleaned[0][name], null, `${name} = ${JSON.stringify(value)}`);
-      assert.equal(cleaned[0].activity.tool, null);
-      assert.equal(cleaned[0].activity.detail, null);
-      assert.equal(cleaned[0].activity.detailType, null, 'no detail, no type of detail');
+      assert.equal(cleaned[0].activity!.tool, null);
+      assert.equal(cleaned[0].activity!.detail, null);
+      assert.equal(cleaned[0].activity!.detailType, null, 'no detail, no type of detail');
       assert.equal(cleaned[1].parentId, null);
       cleaned.forEach(assertSheetShape);
     }
     for (const value of ['true', 'yes', 1, {}, [], [true], null]) {
       const cleaned = cleanOne({ finished: value, activity: call({ failed: value }) });
       assert.equal(cleaned.finished, false, `finished = ${JSON.stringify(value)}`);
-      assert.equal(cleaned.activity.failed, false, `failed = ${JSON.stringify(value)}`);
+      assert.equal(cleaned.activity!.failed, false, `failed = ${JSON.stringify(value)}`);
     }
     assert.equal(cleanOne({ finished: true }).finished, true);
-    assert.equal(cleanOne({ activity: call({ failed: true }) }).activity.failed, true);
+    assert.equal(cleanOne({ activity: call({ failed: true }) }).activity!.failed, true);
   });
 
   test('a detail of an unknown type is never passed off as a file name', () => {
     for (const detailType of ['FILE', 'File', 'path', '', 5, true, null, undefined, ['file'], { type: 'file' }, ...PROTOTYPE_NAMES]) {
       const cleaned = cleanOne({ activity: call({ detail: 'something', detailType }) });
       assertSheetShape(cleaned);
-      assert.notEqual(cleaned.activity.detailType, 'file', JSON.stringify(detailType));
+      assert.notEqual(cleaned.activity!.detailType, 'file', JSON.stringify(detailType));
     }
-    assert.equal(cleanOne({ activity: call({ detail: 'app.js', detailType: 'file' }) }).activity.detailType, 'file');
-    assert.equal(cleanOne({ activity: call({ detail: 'npm test', detailType: 'text' }) }).activity.detailType, 'text');
+    assert.equal(cleanOne({ activity: call({ detail: 'app.js', detailType: 'file' }) }).activity!.detailType, 'file');
+    assert.equal(cleanOne({ activity: call({ detail: 'npm test', detailType: 'text' }) }).activity!.detailType, 'text');
   });
 
   test('the parent is kept for helpers only', () => {
@@ -455,7 +455,7 @@ describe('cleanFacts: sizes', () => {
     const cleaned = clean([
       sheet({ id: long, title: long, agentType: long, project: long, branch: long, model: long, entrypoint: long, error: long, activity: longCall, pending: [longCall], recent: [longCall] }),
       helper({ parentId: long }),
-    ]);
+    ])!;
     assert.equal(cleaned.length, 2);
     let strings = 0;
     everyString(cleaned, value => {
@@ -466,9 +466,9 @@ describe('cleanFacts: sizes', () => {
     assert.ok(strings > 20);
     for (const name of ['id', ...TEXT_FIELDS]) assert.ok(cleaned[0][name].length > 0 && long.startsWith(cleaned[0][name]), name);
     for (const item of [cleaned[0].activity, cleaned[0].pending[0], cleaned[0].recent[0]]) {
-      assert.ok(long.startsWith(item.tool) && long.startsWith(item.detail));
+      assert.ok(long.startsWith(item!.tool!) && long.startsWith(item!.detail!));
     }
-    assert.ok(long.startsWith(cleaned[1].parentId));
+    assert.ok(long.startsWith(cleaned[1].parentId!));
     cleaned.forEach(assertSheetShape);
   });
 
@@ -483,7 +483,7 @@ describe('cleanFacts: sizes', () => {
 
   test('the lists are capped', () => {
     const many = Array.from({ length: 500 }, (_, index) => sheet({ id: `session-${index}` }));
-    const cleaned = clean(many);
+    const cleaned = clean(many)!;
     assert.ok(cleaned.length > 0 && cleaned.length <= MAX_AGENTS, `${cleaned.length} fact sheets`);
     assert.deepEqual(cleaned.map(item => item.id), many.slice(0, cleaned.length).map(item => item.id), 'the first sheets are the ones kept (the collector sends the most active first)');
 
@@ -520,11 +520,11 @@ describe('cleanFacts: prototype keys', () => {
   }]`);
 
   test('__proto__ and constructor keys leak nothing into the result', () => {
-    const cleaned = cleanFacts(hostile(), 0);
+    const cleaned = cleanFacts(hostile(), 0)!;
     assert.equal(cleaned.length, 1);
     assertSheetShape(cleaned[0]);
     assert.equal(cleaned[0].title, null);
-    assert.equal(cleaned[0].activity.detail, null);
+    assert.equal(cleaned[0].activity!.detail, null);
     assert.equal(cleaned[0].pending.length, 1, 'a call whose kind exists only under __proto__ is not a call');
     assert.equal(cleaned[0].pending[0].failed, false);
     assert.deepEqual(cleaned[0].recent, []);
@@ -532,9 +532,9 @@ describe('cleanFacts: prototype keys', () => {
     assert.ok(!JSON.stringify(cleaned).includes('polluted'));
     assert.ok(!JSON.stringify(cleaned).includes('from the prototype'));
     for (const value of [cleaned[0], cleaned[0].activity, cleaned[0].pending[0], cleaned[0].apiRetry]) {
-      assert.equal(value.polluted, undefined);
-      assert.equal(value.isAdmin, undefined);
-      assert.equal(value.constructor, Object);
+      assert.equal(value!.polluted, undefined);
+      assert.equal(value!.isAdmin, undefined);
+      assert.equal(value!.constructor, Object);
     }
   });
 
@@ -554,10 +554,10 @@ describe('cleanFacts: prototype keys', () => {
   test('names of Object.prototype members are just text in the free fields', () => {
     for (const name of PROTOTYPE_NAMES) {
       const overrides = Object.fromEntries(TEXT_FIELDS.map(field => [field, name]));
-      const cleaned = clean([sheet({ ...overrides, id: name, activity: call({ tool: name, detail: name }) }), helper({ parentId: name })]);
+      const cleaned = clean([sheet({ ...overrides, id: name, activity: call({ tool: name, detail: name }) }), helper({ parentId: name })])!;
       cleaned.forEach(assertSheetShape);
       assert.equal(cleaned[0].id, name);
-      assert.equal(cleaned[0].activity.tool, name);
+      assert.equal(cleaned[0].activity!.tool, name);
       assert.equal(cleaned[1].parentId, name);
     }
   });
@@ -597,13 +597,13 @@ describe('cleanFacts: clocks', () => {
   });
 
   test('nothing else is changed by the shift', () => {
-    const strip = cleaned => JSON.parse(JSON.stringify(cleaned, (key, value) => (['at', 'lastEventAt', 'turnStartedAt'].includes(key) ? undefined : value)));
+    const strip = (cleaned: ReturnType<typeof clean>) => JSON.parse(JSON.stringify(cleaned, (key, value) => (['at', 'lastEventAt', 'turnStartedAt'].includes(key) ? undefined : value)));
     assert.deepEqual(strip(clean([stamped(), helper()], 98765)), strip(clean([stamped(), helper()], 0)));
   });
 
   test('a shift with a fraction moves the timestamps by that much, to the millisecond', () => {
     const [cleaned] = clean([stamped()], 1234.4);
-    const expected = moments(clean([stamped()], 0)[0]);
+    const expected = moments(clean([stamped()], 0)![0]);
     const got = moments(cleaned);
     for (const [name, value] of Object.entries(expected)) {
       for (const [index, moment] of [value].flat().entries()) {
@@ -627,7 +627,7 @@ describe('cleanFacts: clocks', () => {
     for (const shift of [NaN, Infinity, -Infinity, undefined]) {
       let cleaned;
       try {
-        cleaned = cleanFacts(wire([stamped()]), shift);
+        cleaned = cleanFacts(wire([stamped()]), shift!);
       } catch (err) {
         continue; // refusing such a shift is a fine answer
       }
@@ -643,7 +643,7 @@ describe('cleanFacts: the result', () => {
       { ...sheet(), ...extra, activity: { ...call(), ...extra }, pending: [{ ...call(), ...extra }], recent: [{ ...call(), ...extra }], apiRetry: { attempt: 1, max: 2, at: T, ...extra } },
       { ...helper(), ...extra },
     ];
-    const cleaned = clean(payload);
+    const cleaned = clean(payload)!;
     assert.equal(cleaned.length, 2);
     cleaned.forEach(assertSheetShape);
     const json = JSON.stringify(cleaned);

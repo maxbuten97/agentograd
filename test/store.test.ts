@@ -15,9 +15,9 @@ import { Store } from '../relay/store.ts';
  * A fresh directory for one test. Stores opened through `open` are flushed before the directory
  * is removed, so that no pending save can fire into a directory that is gone.
  */
-function scratch(t) {
+function scratch(t: test.TestContext) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-store-'));
-  const stores = [];
+  const stores: Store[] = [];
   t.after(() => {
     for (const store of stores) {
       try {
@@ -38,8 +38,8 @@ function scratch(t) {
   };
 }
 
-const usersFile = dir => path.join(dir, 'users.json');
-const readUsers = dir => JSON.parse(fs.readFileSync(usersFile(dir), 'utf8'));
+const usersFile = (dir: string) => path.join(dir, 'users.json');
+const readUsers = (dir: string) => JSON.parse(fs.readFileSync(usersFile(dir), 'utf8'));
 const NEW_USER = { generation: 1, notify: true, started: false };
 
 describe('Store: people', () => {
@@ -92,8 +92,8 @@ describe('Store: people', () => {
     store.update('42', { generation: 7 });
     for (const other of ['042', '42 ', '4', '420', '42.0']) assert.equal(store.get(other), null, JSON.stringify(other));
     store.ensure('420', 2000);
-    assert.equal(store.get('420').generation, 1);
-    assert.equal(store.get('42').generation, 7);
+    assert.equal(store.get('420')!.generation, 1);
+    assert.equal(store.get('42')!.generation, 7);
   });
 });
 

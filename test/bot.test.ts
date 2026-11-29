@@ -28,7 +28,7 @@ const settle = (ms = 60) => new Promise(resolve => setTimeout(resolve, ms));
  * Waits for something the bot does in its own time: until `happened` says so, however busy the
  * computer is (a pause of a fixed length is too short on a busy one, and a test fails for no fault).
  */
-async function until(happened, what, ms = 5000) {
+async function until(happened: () => boolean, what: string, ms = 5000) {
   for (const deadline = Date.now() + ms; !happened();) {
     assert.ok(Date.now() < deadline, `it did not happen in ${ms} ms: ${what}`);
     await settle(5);
@@ -43,7 +43,7 @@ async function until(happened, what, ms = 5000) {
  * @param options.greetings what the first askings of the bot's own name (getMe) end with, in order; later ones are answered
  * @param options.local the tie to the computer the relay runs on (relay/local.ts), where there is one
  */
-function setup(t, { publicUrl = 'https://agents.example.com', admit = () => 'ok', refuse = null, outcomes = [], polls = [], greetings = [], local = null, pace = PACE } = {}) {
+function setup(t: test.TestContext, { publicUrl = 'https://agents.example.com', admit = () => 'ok', refuse = null, outcomes = [], polls = [], greetings = [], local = null, pace = PACE } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-bot-'));
   const store = new Store(dir);
   const codes = createCodes(store.secret());
@@ -86,7 +86,7 @@ function setup(t, { publicUrl = 'https://agents.example.com', admit = () => 'ok'
     fs.rmSync(dir, { recursive: true, force: true });
   });
   /** A person writes to the bot. Resolves when the bot has sent, or given up, all it had to say. */
-  const say = async (text, from = 777, chat = { id: from, type: 'private' }, who = {}) => {
+  const say = async (text: string, from = 777, chat = { id: from, type: 'private' }, who = {}) => {
     await bot.handle({ update_id: 1, message: { from: { id: from, ...who }, chat, text } });
     await bot.idle();
   };
@@ -135,7 +135,7 @@ test('Start by the link of the computer the relay runs on: the sender becomes it
   assert.match(message.text, /Городок открывается кнопкой под этим сообщением\./);
   assert.doesNotMatch(message.text, /--code/);
   assert.deepEqual(message.reply_markup.inline_keyboard[0][0].web_app, { url: 'https://agents.example.com' });
-  assert.equal(store.get('777').started, true, 'the bot may write to them from now on');
+  assert.equal(store.get('777')!.started, true, 'the bot may write to them from now on');
   assert.deepEqual(local.take(), { id: '777', name: 'Анна', username: 'anna_k' });
 
   // the word is spent: sent again, by them or by anybody, it is a Start like any other
@@ -157,7 +157,7 @@ test('Start by a link, at a relay that is tied to no computer, or closed to the 
 });
 
 test('starting: a Telegram that cannot be reached is asked again until it answers, and that is said once; then the bot receives messages', async t => {
-  const logged = [];
+  const logged: string[] = [];
   t.mock.method(console, 'error', line => logged.push(String(line)));
   t.mock.method(console, 'log', line => logged.push(String(line)));
   const { bot, calls } = setup(t, { greetings: [noAnswer(), noAnswer(), refusal(429, { retryAfter: 0.01 })], polls: [[{ update_id: 5, message: { from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/help' } }]] });
@@ -211,9 +211,9 @@ test('/newcode makes the previous code stale', async t => {
   const after = bot.pairing('777').code;
 
   assert.notEqual(before, after);
-  assert.equal(store.get('777').generation, 2);
-  assert.equal(codes.read(before).generation, 1, 'the old code still names its generation, which no longer matches');
-  assert.equal(codes.read(after).generation, 2);
+  assert.equal(store.get('777')!.generation, 2);
+  assert.equal(codes.read(before)!.generation, 1, 'the old code still names its generation, which no longer matches');
+  assert.equal(codes.read(after)!.generation, 2);
 });
 
 test('/status tells apart "never connected" and a reporting computer, and escapes names', async t => {
@@ -258,14 +258,14 @@ test('/notify toggles notifications, and switched-off notifications are not sent
   const { bot, store, calls, say } = setup(t);
   await say('/start');
   await say('/notify');
-  assert.equal(store.get('777').notify, false);
+  assert.equal(store.get('777')!.notify, false);
   const sentBefore = calls.length;
   bot.notify('777', { text: 'агент ждёт' });
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(calls.length, sentBefore);
 
   await say('/notify');
-  assert.equal(store.get('777').notify, true);
+  assert.equal(store.get('777')!.notify, true);
 });
 
 test('notifications go only to people who started the bot, with their text escaped', async t => {
@@ -287,7 +287,7 @@ test('when Telegram forbids writing to a person, the bot stops trying until they
   store.update('777', { started: true });
   bot.notify('777', { text: 'первое' });
   await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(store.get('777').started, false);
+  assert.equal(store.get('777')!.started, false);
 
   const attempts = calls.length;
   bot.notify('777', { text: 'второе' });
@@ -392,7 +392,7 @@ test('an answer and the news go to a chat through one queue: in the order they w
 test('so many messages wait for one chat and no more: what is said beyond that is dropped, and that is logged once', async t => {
   const { bot, delivered } = setup(t, { outcomes: [noAnswer(), noAnswer(), noAnswer()] });
   const errors = t.mock.method(console, 'error', () => {});
-  const written = index => ({ update_id: index, message: { from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/help' } });
+  const written = (index: number) => ({ update_id: index, message: { from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/help' } });
   // (sixty messages come while the answer to the first cannot be sent)
   for (let index = 0; index < 60; index++) await bot.handle(written(index));
   await bot.idle();
@@ -411,7 +411,7 @@ test('news that waits behind an answer is still dropped when the person switches
   started();
   bot.notify('777', { text: 'уже не нужно' });
   await say('/notify');
-  assert.equal(store.get('777').notify, false);
+  assert.equal(store.get('777')!.notify, false);
   assert.deepEqual(delivered, ['Уведомления выключены.']);
 });
 
@@ -419,7 +419,7 @@ test('an answer is for whoever asked: also for one who wants no notifications, a
   const { store, delivered, say } = setup(t, { admit: userId => (userId === '555' ? 'closed' : 'ok') });
   await say('/start');
   await say('/notify');
-  assert.equal(store.get('777').notify, false);
+  assert.equal(store.get('777')!.notify, false);
   await say('/status');
   await say('/start', 555);
   assert.equal(delivered.length, 4);

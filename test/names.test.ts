@@ -13,8 +13,8 @@ const CATALOG = '59799a45-1111-4222-8333-444455556666';
 const HANDOVER = '6d55d857-1111-4222-8333-444455556666';
 const THIRD = 'aaaa0000-1111-4222-8333-444455556666';
 
-const main = (id, more = {}) => ({ id, role: 'main', parentId: null, project: 'market_front', branch: 'feat/catalog-v2', title: null, ...more });
-const helper = (parentId, more = {}) => ({ id: `${parentId}/agent-1`, role: 'sub', parentId, project: 'market_front', branch: 'feat/catalog-v2', title: 'Find every call', ...more });
+const main = (id: string, more = {}) => ({ id, role: 'main', parentId: null, project: 'market_front', branch: 'feat/catalog-v2', title: null, ...more });
+const helper = (parentId: string, more = {}) => ({ id: `${parentId}/agent-1`, role: 'sub', parentId, project: 'market_front', branch: 'feat/catalog-v2', title: 'Find every call', ...more });
 const called = (...facts) => {
   const names = namesOf(facts);
   return facts.filter(fact => fact.role === 'main').map(fact => names.of(fact));

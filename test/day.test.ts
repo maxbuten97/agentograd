@@ -22,11 +22,11 @@ import { loadTown } from '../relay/town.ts';
 import { wire } from '../testkit/wire.ts';
 
 /** The town's reading and wording, as the relay loads them. */
-let town;
-let daybook;
-let text;
-let presence;
-let tiers;
+let town: Awaited<ReturnType<typeof loadTown>>;
+let daybook: typeof import('../public/js/sim/daybook.ts');
+let text: typeof import('../public/js/ui/text.ts');
+let presence: typeof import('../public/js/sim/presence.ts');
+let tiers: Awaited<ReturnType<typeof loadTown>>['tiers'];
 
 before(async () => {
   town = await loadTown();
@@ -37,40 +37,40 @@ before(async () => {
 const NOON = new Date(2026, 10, 22, 12, 0, 0).getTime();
 const SEC = 1000;
 const MIN = 60e3;
-const at = ms => new Date(ms).toISOString();
+const at = (ms: number) => new Date(ms).toISOString();
 const IDENTITY = { id: 's1', role: 'main', parentId: null, title: null, agentType: null, finished: false };
 const NO_REST = { sessions: 0, ...noWork() };
 
 // ---- transcript entries --------------------------------------------------------------------------
 
 let serial = 0;
-const prompt = (time, kind = 'human') => ({ type: 'user', uuid: `u${++serial}`, origin: { kind }, message: { content: 'go' }, timestamp: at(time), cwd: 'C:/work/shop' });
+const prompt = (time: number, kind = 'human') => ({ type: 'user', uuid: `u${++serial}`, origin: { kind }, message: { content: 'go' }, timestamp: at(time), cwd: 'C:/work/shop' });
 /** A user entry that is no prompt and no result: what the harness itself feeds back to the model. */
-const fedBack = time => ({ type: 'user', uuid: `u${++serial}`, message: { content: 'Stop hook feedback' }, timestamp: at(time) });
-const interrupt = time => ({ type: 'user', uuid: `u${++serial}`, message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] }, timestamp: at(time) });
-const request = time => ({ type: 'api-request', timestamp: at(time) });
-const call = (time, name, input, id = `toolu_${++serial}`) => ({
+const fedBack = (time: number) => ({ type: 'user', uuid: `u${++serial}`, message: { content: 'Stop hook feedback' }, timestamp: at(time) });
+const interrupt = (time: number) => ({ type: 'user', uuid: `u${++serial}`, message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] }, timestamp: at(time) });
+const request = (time: number) => ({ type: 'api-request', timestamp: at(time) });
+const call = (time: number, name: string, input: { file_path: string; } | { command: string; }, id = `toolu_${++serial}`) => ({
   type: 'assistant', uuid: `a${++serial}`, timestamp: at(time), message: { stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name, input }] },
 });
-const result = (time, id, failed = false) => ({
+const result = (time: number, id: string, failed = false) => ({
   type: 'user', uuid: `r${++serial}`, timestamp: at(time), message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: failed }] },
 });
-const lastWords = (time, stop = 'end_turn') => ({ type: 'assistant', uuid: `a${++serial}`, timestamp: at(time), message: { stop_reason: stop, content: [{ type: 'text', text: 'done' }] } });
-const apiError = time => ({ type: 'assistant', uuid: `a${++serial}`, timestamp: at(time), isApiErrorMessage: true, error: 'server_error', message: { content: [{ type: 'text', text: 'API Error' }] } });
-const retry = time => ({ type: 'system', subtype: 'api_error', retryAttempt: 1, maxRetries: 10, timestamp: at(time) });
-const boundary = time => ({ type: 'system', subtype: 'compact_boundary', timestamp: at(time) });
+const lastWords = (time: number, stop = 'end_turn') => ({ type: 'assistant', uuid: `a${++serial}`, timestamp: at(time), message: { stop_reason: stop, content: [{ type: 'text', text: 'done' }] } });
+const apiError = (time: number) => ({ type: 'assistant', uuid: `a${++serial}`, timestamp: at(time), isApiErrorMessage: true, error: 'server_error', message: { content: [{ type: 'text', text: 'API Error' }] } });
+const retry = (time: number) => ({ type: 'system', subtype: 'api_error', retryAttempt: 1, maxRetries: 10, timestamp: at(time) });
+const boundary = (time: number) => ({ type: 'system', subtype: 'compact_boundary', timestamp: at(time) });
 /** The boundary as 2.1.3xx writes it: with who asked for the compaction, the harness itself ('auto') or the person ('manual'). */
-const boundaryOf = (time, trigger) => ({ ...boundary(time), compactMetadata: { trigger, preTokens: 900000 } });
+const boundaryOf = (time: number, trigger: string) => ({ ...boundary(time), compactMetadata: { trigger, preTokens: 900000 } });
 /** What follows a boundary: the summary the context was compacted to, with no word of where it came from, stamped with the moment it was made. */
-const summary = time => ({ type: 'user', uuid: `u${++serial}`, isCompactSummary: true, message: { content: 'This session is being continued from a previous conversation.' }, timestamp: at(time) });
+const summary = (time: number) => ({ type: 'user', uuid: `u${++serial}`, isCompactSummary: true, message: { content: 'This session is being continued from a previous conversation.' }, timestamp: at(time) });
 /** One call that goes through: an edit of `file`, its result half a second later. */
-const edit = (time, file = 'app.js') => {
+const edit = (time: number, file = 'app.js') => {
   const id = `toolu_${++serial}`;
   return [call(time, 'Edit', { file_path: `C:/work/shop/${file}` }, id), result(time + 500, id)];
 };
 
 /** A turn from `start`: `calls` edits of files a0.js, a1.js, a0.js, … a minute apart, then the end. */
-function turn(start, calls, { failEvery = 0 } = {}) {
+function turn(start: number, calls: number, { failEvery = 0 } = {}) {
   const entries = [prompt(start), request(start + SEC)];
   for (let i = 0; i < calls; i++) {
     const id = `toolu_${++serial}`;
@@ -122,7 +122,7 @@ test('a new prompt starts the score afresh; the day keeps counting', () => {
   const state = feed([...turn(NOON, 3, { failEvery: 3 }), ...turn(NOON + 10 * MIN, 1)]);
   assert.deepEqual(toFact(state, IDENTITY).turn, { calls: 1, failed: 0, files: 1 });
   assert.equal(toFact(state, IDENTITY).turnStartedAt, NOON + 10 * MIN);
-  const day = toDayFact(state);
+  const day = toDayFact(state)!;
   assert.deepEqual({ ...day, kinds: undefined }, { date: localDate(NOON), project: 'shop', turns: 2, workMs: 6 * MIN, calls: 4, failed: 1, files: 2, kinds: undefined });
   assert.deepEqual(day.kinds, { code: 4 });
 });
@@ -136,8 +136,8 @@ test('the time of a turn is the day\'s as the turn goes on: up to its latest ent
 
 test('a last message written as several lines ends the turn once', () => {
   const state = feed([prompt(NOON), request(NOON + 1000), lastWords(NOON + 2 * MIN), lastWords(NOON + 2 * MIN), lastWords(NOON + 2 * MIN)]);
-  assert.equal(toDayFact(state).turns, 1);
-  assert.equal(toDayFact(state).workMs, 2 * MIN);
+  assert.equal(toDayFact(state)!.turns, 1);
+  assert.equal(toDayFact(state)!.workMs, 2 * MIN);
 });
 
 test('a turn that goes on after its end without a new prompt is the same turn: counted once, and only the time it worked', () => {
@@ -282,7 +282,7 @@ test('the day turns at midnight: its totals start from nothing, and a turn acros
     result(midnight + 6 * MIN, 'd1'),
     lastWords(midnight + 20 * MIN),
   ]);
-  assert.equal(toDayFact(state).date, localDate(NOON));
+  assert.equal(toDayFact(state)!.date, localDate(NOON));
   assert.deepEqual(dayOf(state), { turns: 1, workMs: 20 * MIN, calls: 1, failed: 0, files: 1 });
 });
 
@@ -291,7 +291,7 @@ test('the day only moves forward: an entry stamped with an earlier day takes not
   const state = feed(turn(NOON, 4));
   const today = dayOf(state);
   feed([...edit(midnight - 5 * SEC, 'late.js'), result(midnight - 3 * SEC, 'unknown', true)], state);
-  assert.equal(toDayFact(state).date, localDate(NOON));
+  assert.equal(toDayFact(state)!.date, localDate(NOON));
   assert.deepEqual(dayOf(state), today);
   feed(turn(NOON + 30 * MIN, 1), state);
   assert.deepEqual(dayOf(state), { ...today, turns: today.turns + 1, workMs: today.workMs + 2 * MIN, calls: today.calls + 1 });
@@ -305,11 +305,11 @@ test('a session that did nothing has no day', () => {
 // ---- reading from where the day begins -----------------------------------------------------------
 
 /** A transcript file made of entries, with lines that carry no state strewn in. @returns its path */
-function writeTranscript(t, entries, name = 'session.jsonl'): string {
+function writeTranscript(t: test.TestContext, entries: { type: string; timestamp: string; }[], name = 'session.jsonl'): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-day-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const file = path.join(dir, name);
-  const lines = [];
+  const lines: string[] = [];
   entries.forEach((entry, i) => {
     lines.push(JSON.stringify(entry));
     // a megabyte of request body now and then, and an entry without a time
@@ -361,7 +361,7 @@ test('readForward hands over every entry once and stops at the last complete lin
  * A folder of transcripts and a watcher over it. `sessions` maps a file name (inside the project
  * folder) to its entries, or to { entries, modified } when the file was last written before `now`.
  */
-function watcherOver(t, sessions, now, config = {}) {
+function watcherOver(t: test.TestContext, sessions, now: number, config = {}) {
   const projectsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-projects-'));
   t.after(() => fs.rmSync(projectsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   for (const [name, given] of Object.entries(sessions)) {
@@ -372,7 +372,7 @@ function watcherOver(t, sessions, now, config = {}) {
     fs.utimesSync(file, new Date(modified), new Date(modified));
   }
   const watcher = new SessionWatcher({ ...serverConfig, projectsDir, ...config, tail: { ...serverConfig.tail, ...config.tail } });
-  const look = at => {
+  const look = (at: number) => {
     watcher.discover(at);
     watcher.poll(at);
   };
@@ -380,7 +380,7 @@ function watcherOver(t, sessions, now, config = {}) {
   return { watcher, projectsDir, look };
 }
 
-const helperOf = (session, name) => path.join(session, 'subagents', `agent-${name}.jsonl`);
+const helperOf = (session: string, name: string) => path.join(session, 'subagents', `agent-${name}.jsonl`);
 const rowsById = report => Object.fromEntries(report.sessions.map(row => [row.id, row]));
 
 test('the day is read from its beginning, however short the tail of the transcript is', t => {
@@ -528,11 +528,11 @@ test('the report lists the busiest sessions and sums up the rest: its totals are
   assert.deepEqual([report.rest.turns, report.rest.calls, report.rest.kinds], [6, 6, { code: 6 }]);
 
   // and so says the window, and the bot
-  const summary = daybook.summarizeDay(wire(report), new Set());
+  const summary = daybook.summarizeDay(wire(report), new Set())!;
   assert.deepEqual([summary.rows.length, summary.unlisted, summary.total.turns, summary.total.calls], [24, 6, 30, 90]);
   // one more session of quick work does not make the totals smaller
   const one = { ...report.sessions[0], id: 'one-more', turns: 1, calls: 3 };
-  const more = daybook.summarizeDay(wire({ ...report, sessions: [...report.sessions.slice(0, 23), one], rest: { ...addWork({ ...report.rest, kinds: { ...report.rest.kinds } }, report.sessions[23]), sessions: 7 } }), new Set());
+  const more = daybook.summarizeDay(wire({ ...report, sessions: [...report.sessions.slice(0, 23), one], rest: { ...addWork({ ...report.rest, kinds: { ...report.rest.kinds } }, report.sessions[23]), sessions: 7 } }), new Set())!;
   assert.ok(more.total.calls > summary.total.calls && more.total.turns > summary.total.turns);
 });
 
@@ -578,38 +578,38 @@ test('a report that is not one is no report; junk inside a report is dropped or 
       { id: 'a', project: 5, turns: -1, workMs: 1e12, calls: 'many', failed: 2.5, files: null, kinds: { code: 3, shopping: 9, constructor: 4, terminal: -2 }, helperCalls: {} },
       { id: 'b', project: 'x'.repeat(500), kinds: 'none', extra: { deep: true } },
     ],
-  }));
+  }))!;
   assert.deepEqual(cleaned.sessions[0], { id: 'a', project: null, turns: 0, workMs: 24 * 60 * MIN, calls: 0, failed: 0, files: 0, kinds: { code: 3 }, helperCalls: 0 });
-  assert.equal(cleaned.sessions[1].project.length, 80);
+  assert.equal(cleaned.sessions[1].project!.length, 80);
   assert.deepEqual(Object.keys(cleaned.sessions[1]).sort(), Object.keys(REPORT.sessions[0]).sort());
-  assert.equal(cleanDay({ date: '2026-11-22', sessions: Array.from({ length: 500 }, (_, i) => ({ id: `s${i}` })) }).sessions.length, 40);
+  assert.equal(cleanDay({ date: '2026-11-22', sessions: Array.from({ length: 500 }, (_, i) => ({ id: `s${i}` })) })!.sessions.length, 40);
 });
 
 test('the rest of a report is rebuilt like its rows; a report that has none (an older collector) has the rest of nobody', () => {
-  assert.deepEqual(cleanDay({ date: '2026-11-22', sessions: [] }).rest, NO_REST);
+  assert.deepEqual(cleanDay({ date: '2026-11-22', sessions: [] })!.rest, NO_REST);
   for (const rest of [null, 'much', 5, [], { sessions: 'many' }, { sessions: -3, calls: 5 }]) {
-    const cleaned = cleanDay({ date: '2026-11-22', sessions: [], rest }).rest;
+    const cleaned = cleanDay({ date: '2026-11-22', sessions: [], rest })!.rest;
     assert.equal(cleaned.sessions, 0, JSON.stringify(rest));
     assert.equal(cleaned.workMs, 0);
     assert.deepEqual(Object.keys(cleaned).sort(), Object.keys(NO_REST).sort());
   }
-  const odd = cleanDay({ date: '2026-11-22', sessions: [], rest: { sessions: 2, turns: 3.5, workMs: 1e15, calls: 7, failed: '1', files: 2, helperCalls: -1, kinds: { code: 7, __proto__: { web: 1 }, shopping: 2 }, id: 'x', project: 'y' } }).rest;
+  const odd = cleanDay({ date: '2026-11-22', sessions: [], rest: { sessions: 2, turns: 3.5, workMs: 1e15, calls: 7, failed: '1', files: 2, helperCalls: -1, kinds: { code: 7, __proto__: { web: 1 }, shopping: 2 }, id: 'x', project: 'y' } })!.rest;
   assert.deepEqual(odd, { sessions: 2, turns: 0, workMs: 2 * 24 * 60 * MIN, calls: 7, failed: 0, files: 2, kinds: { code: 7 }, helperCalls: 0 });
-  assert.equal(cleanDay({ date: '2026-11-22', sessions: [], rest: { sessions: 1e9 } }).rest.sessions, 10000);
+  assert.equal(cleanDay({ date: '2026-11-22', sessions: [], rest: { sessions: 1e9 } })!.rest.sessions, 10000);
 });
 
 test('the fact sheet carries the score of the turn through the relay; a sheet without one has done nothing', () => {
   const sheet = { ...IDENTITY, phase: 'thinking', lastEventAt: NOON, turn: { calls: 12, failed: 1, files: 3 } };
-  assert.deepEqual(cleanFacts(wire([sheet]), 0)[0].turn, { calls: 12, failed: 1, files: 3 });
+  assert.deepEqual(cleanFacts(wire([sheet]), 0)![0].turn, { calls: 12, failed: 1, files: 3 });
   for (const turnOf of [undefined, null, 'x', [], { calls: -1, failed: 'no', files: 1.5 }]) {
-    assert.deepEqual(cleanFacts(wire([{ ...sheet, turn: turnOf }]), 0)[0].turn, { calls: 0, failed: 0, files: 0 });
+    assert.deepEqual(cleanFacts(wire([{ ...sheet, turn: turnOf }]), 0)![0].turn, { calls: 0, failed: 0, files: 0 });
   }
 });
 
 test('the hub adds up the days of a person\'s computers, each counted once', () => {
   const OFFLINE = 45e3;
   const hub = new Hub({ offlineMs: OFFLINE, keepMs: 12 * 3600e3, maxViewersPerUser: 8, maxMachinesPerUser: 8 });
-  const day = (date, sessions, rest = NO_REST) => ({ day: cleanDay({ date, sessions, rest }) });
+  const day = (date: string, sessions: { id: string; calls: number; }[], rest = NO_REST) => ({ day: cleanDay({ date, sessions, rest }) });
   const ids = view => view.day.sessions.map(row => [row.id, row.calls]).sort();
   assert.equal(hub.view('anna', NOON).day, null);
 
@@ -624,11 +624,11 @@ test('the hub adds up the days of a person\'s computers, each counted once', () 
   hub.accept('boris', 'pc', [], NOON + 3, day('2026-11-23', [{ id: 'b1', calls: 100 }]));
 
   const view = hub.view('anna', NOON + 5);
-  assert.equal(view.day.date, '2026-11-22', 'the latest of their dates');
+  assert.equal(view.day!.date, '2026-11-22', 'the latest of their dates');
   assert.deepEqual(ids(view), [['s1', 3], ['s2', 5], ['v1', 300]]);
-  assert.deepEqual(view.day.rest, { ...NO_REST, sessions: 3, turns: 3, calls: 13, kinds: { code: 6, terminal: 7 } }, 'the desktop is counted once, under its new id');
+  assert.deepEqual(view.day!.rest, { ...NO_REST, sessions: 3, turns: 3, calls: 13, kinds: { code: 6, terminal: 7 } }, 'the desktop is counted once, under its new id');
   // what the hub hands out is its own sum: the reports it was given stay as they were
-  assert.deepEqual(hub.view('anna', NOON + 6).day.rest, view.day.rest);
+  assert.deepEqual(hub.view('anna', NOON + 6).day!.rest, view.day!.rest);
 
   // the server falls silent: its yesterday is not today's
   assert.deepEqual(ids(hub.view('anna', NOON + 1 + OFFLINE + 1)), [['s1', 3], ['s2', 5]]);
@@ -639,7 +639,7 @@ test('the hub adds up the days of a person\'s computers, each counted once', () 
 // ---------------------------------------------------------------------------------------------
 
 test('the summary puts the busiest first, marks who is at work, and adds the rest to the totals', () => {
-  const summary = daybook.summarizeDay(REPORT, new Set(['session-2', 'somebody-else']));
+  const summary = daybook.summarizeDay(REPORT, new Set(['session-2', 'somebody-else']))!;
   assert.equal(summary.date, '2026-11-22');
   assert.deepEqual(summary.rows.map(row => [row.id, row.running, row.workMs]), [['session-1', false, 42 * MIN], ['session-2', true, 5 * MIN]]);
   assert.equal(summary.unlisted, 3);
@@ -654,7 +654,7 @@ test('the summary puts the busiest first, marks who is at work, and adds the res
 });
 
 test('who is at work is asked of the town\'s own reading of the fact sheets', () => {
-  const sheet = (id, changes) => ({ ...IDENTITY, id, phase: 'done', ended: 'completed', lastEventAt: NOON, turnStartedAt: NOON - 10 * MIN, pending: [], recent: [], ...changes });
+  const sheet = (id: string, changes) => ({ ...IDENTITY, id, phase: 'done', ended: 'completed', lastEventAt: NOON, turnStartedAt: NOON - 10 * MIN, pending: [], recent: [], ...changes });
   const facts = [
     sheet('working', { phase: 'thinking' }),
     sheet('asking', { phase: 'tool', pending: [{ id: 'q', kind: 'ask', at: NOON }] }),
@@ -670,7 +670,7 @@ test('who is at work is asked of the town\'s own reading of the fact sheets', ()
   // the bot's /today reads the same
   const dayLines = createDayLines(town);
   const report = { date: '2026-11-22', sessions: [{ ...REPORT.sessions[0], id: 'abandoned' }, { ...REPORT.sessions[1], id: 'working' }], rest: REPORT.rest };
-  const lines = dayLines(report, facts, NOON + 1000);
+  const lines = dayLines(report, facts, NOON + 1000)!;
   assert.deepEqual(lines.rows.map(row => [row.project, row.running]), [['shop', false], ['blog', true]]);
   assert.equal(lines.unlisted, 3);
   assert.match(lines.total, /ходов: 7, действий: 54/);
@@ -697,7 +697,7 @@ test('the score of the panel: from the fullest wording to the shortest; "from" w
 });
 
 test('the message about a finished turn says what the turn did, when the whole turn is known', () => {
-  const sheet = (phase, lastEventAt, extra = {}) => cleanFacts(wire([{
+  const sheet = (phase: string, lastEventAt: number, extra = {}) => cleanFacts(wire([{
     ...IDENTITY, project: 'shop', phase, ended: phase === 'done' ? 'completed' : null, endId: phase === 'done' ? `end-${lastEventAt}` : null,
     lastEventAt, turnStartedAt: NOON, turn: { calls: 34, failed: 1, files: 5 }, pending: [], recent: [], ...extra,
   }]), 0);

@@ -21,9 +21,9 @@ import { SETTINGS_NAME, REAL_SETTINGS, NOT_REDIRECTED, snapshot, environment } f
 // ---------------------------------------------------------------------------------------------
 
 describe('the settings file and the programs that keep the city in it', () => {
-  let sandbox;
+  let sandbox: string;
   let homes = 0;
-  let real;
+  let real: ReturnType<typeof snapshot>;
 
   before(() => {
     sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-weather-'));
@@ -45,18 +45,18 @@ describe('the settings file and the programs that keep the city in it', () => {
    * The environment of this process, with the home directory and the Claude folders pointed at `home`,
    * and the clock in a time zone that is no place, so that no weather is asked unless a test says so.
    */
-  const inHome = (home, zone = 'UTC') => environment(home, { TZ: zone });
+  const inHome = (home: string, zone = 'UTC') => environment(home, { TZ: zone });
 
-  const started = (home, zone) => ({ env: inHome(home, zone), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const started = (home: string, zone?: string) => ({ env: inHome(home, zone), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
   /** Runs a script in a process whose home is `home`; the script gets `home` and `args` as its arguments. */
-  const runScript = (home, script, ...args) => spawnSync(process.execPath, ['-e', script, home, ...args], started(home));
+  const runScript = (home: string, script: string, ...args) => spawnSync(process.execPath, ['-e', script, home, ...args], started(home));
   /** The same, on a clock in the time zone `zone`. */
-  const runIn = (zone, home, script, ...args) => spawnSync(process.execPath, ['-e', script, home, ...args], started(home, zone));
-  const runProgram = (home, program, args) => spawnSync(process.execPath, [path.join(ROOT, program), ...args], started(home));
+  const runIn = (zone: string, home: string, script: string, ...args) => spawnSync(process.execPath, ['-e', script, home, ...args], started(home, zone));
+  const runProgram = (home: string, program: string, args: string[]) => spawnSync(process.execPath, [path.join(ROOT, program), ...args], started(home));
   const describeRun = result => `status ${result.status}, signal ${result.signal}, error ${result.error && result.error.message}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`;
 
   /** The result a script printed, or null (with the test skipped) when its home could not be redirected. */
-  function outputOf(t, result) {
+  function outputOf(t: test.TestContext, result: ReturnType<typeof runScript> | ReturnType<typeof runIn>) {
     if (result.status === NOT_REDIRECTED) {
       t.skip('the home directory of the started program could not be redirected');
       return null;
@@ -81,7 +81,7 @@ describe('the settings file and the programs that keep the city in it', () => {
 
   test('two programs changing the settings at the same moment lose nothing and never leave the file half written', async t => {
     const home = freshHome();
-    const writer = field => `${PREAMBLE}
+    const writer = (field: string) => `${PREAMBLE}
       for (let i = 1; i <= 40; i++) {
         settings.saveSettings({ ${field}: i });
         // and reads in between: the file is whole whenever anybody looks
@@ -91,7 +91,7 @@ describe('the settings file and the programs that keep the city in it', () => {
       out.done = true;
       print();
     `;
-    const run = field => new Promise(resolve => {
+    const run = (field: string) => new Promise(resolve => {
       const child = spawn(process.execPath, ['-e', writer(field), home], { env: environment(home), cwd: ROOT, windowsHide: true });
       let stdout = '';
       let stderr = '';

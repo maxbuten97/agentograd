@@ -28,13 +28,13 @@ const SHOP = '0a1b2c3d-1111-4222-8333-444455556666';
 const BLOG = 'ffffffff-1111-4222-8333-444455556666';
 
 const settle = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
-async function until(happened, what, ms = 5000) {
+async function until(happened, what: string, ms = 5000) {
   for (const deadline = Date.now() + ms; !happened();) {
     assert.ok(Date.now() < deadline, `it did not happen in ${ms} ms: ${what}`);
     await settle(5);
   }
 }
-const tempDir = t => {
+const tempDir = (t: test.TestContext) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-post-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
@@ -42,16 +42,16 @@ const tempDir = t => {
 
 describe('the post of the relay', () => {
   function post(options = {}) {
-    const outcomes = [];
+    const outcomes: string[][] = [];
     let now = 1e12;
     const office = createPost({ outcome: (userId, letter, outcome) => outcomes.push([userId, letter.text, outcome]), clock: () => now, holdMs: 60, keepMs: 1000, ...options });
-    return { office, outcomes, pass: ms => { now += ms; } };
+    return { office, outcomes, pass: (ms: number) => { now += ms; } };
   }
-  const written = text => ({ agent: SHOP, name: 'shop', text });
+  const written = (text: string) => ({ agent: SHOP, name: 'shop', text });
 
   test('a letter is named to its computer until that computer has told what became of it, and to no other', async () => {
     const { office, outcomes } = post();
-    const letter = office.send('1', 'pc-1', written('Привет'));
+    const letter = office.send('1', 'pc-1', written('Привет'))!;
     assert.match(letter.id, /^[A-Za-z0-9_-]{12}$/);
     assert.deepEqual(await office.ask('1', 'pc-1'), [{ id: letter.id, agent: SHOP, text: 'Привет' }]);
     assert.deepEqual(await office.ask('1', 'pc-1'), [{ id: letter.id, agent: SHOP, text: 'Привет' }], 'again: the computer has not said that it has it');
@@ -68,13 +68,13 @@ describe('the post of the relay', () => {
 
   test('that it waits is said once and is not the last word; every other outcome is', async () => {
     const { office, outcomes } = post();
-    const letter = office.send('1', 'pc-1', written('Подождёт'));
+    const letter = office.send('1', 'pc-1', written('Подождёт'))!;
     await office.ask('1', 'pc-1', { done: [{ id: letter.id, outcome: 'waiting' }] });
     await office.ask('1', 'pc-1', { done: [{ id: letter.id, outcome: 'waiting' }] });
     assert.deepEqual(outcomes, [['1', 'Подождёт', 'waiting']]);
     assert.deepEqual(await office.ask('1', 'pc-1'), [{ id: letter.id, agent: SHOP, text: 'Подождёт' }], 'still on its way');
     for (const last of ['nobody', 'expired']) {
-      const other = office.send('1', 'pc-1', written(last));
+      const other = office.send('1', 'pc-1', written(last))!;
       await office.ask('1', 'pc-1', { done: [{ id: other.id, outcome: last }] });
     }
     assert.deepEqual(outcomes.slice(1), [['1', 'nobody', 'nobody'], ['1', 'expired', 'expired']]);
@@ -82,7 +82,7 @@ describe('the post of the relay', () => {
 
   test("a computer's word on letters is taken for what it is worth: junk changes nothing, and nobody settles another person's letter", async () => {
     const { office, outcomes } = post();
-    const letter = office.send('1', 'pc-1', written('Цело'));
+    const letter = office.send('1', 'pc-1', written('Цело'))!;
     for (const done of [null, 'taken', 7, {}, [null], ['x'], [{ id: letter.id }], [{ id: letter.id, outcome: 'lost' }], [{ id: letter.id, outcome: 'constructor' }], [{ id: 'no-such', outcome: 'taken' }], [{ id: 5, outcome: 'taken' }]]) {
       await office.ask('1', 'pc-1', { done, have: done });
     }
@@ -98,7 +98,7 @@ describe('the post of the relay', () => {
     assert.ok(Date.now() - began >= 50, 'it was held');
 
     const waiting = office.ask('1', 'pc-1', { wait: true });
-    const letter = office.send('1', 'pc-1', written('Сразу'));
+    const letter = office.send('1', 'pc-1', written('Сразу'))!;
     assert.deepEqual(await waiting, [{ id: letter.id, agent: SHOP, text: 'Сразу' }]);
 
     // with a letter it does not have, it is not held at all; with one it has, it is
@@ -116,7 +116,7 @@ describe('the post of the relay', () => {
     const older = office.ask('1', 'pc-1', { wait: true });
     const newer = office.ask('1', 'pc-1', { wait: true });
     assert.deepEqual(await older, []);
-    const letter = office.send('1', 'pc-1', written('Новому'));
+    const letter = office.send('1', 'pc-1', written('Новому'))!;
     assert.deepEqual((await newer).map(one => one.id), [letter.id]);
     const last = office.ask('1', 'pc-1', { wait: true, have: [letter.id] });
     office.stop();
@@ -144,7 +144,7 @@ describe('the post of the relay', () => {
     assert.equal(sent.filter(Boolean).length, 12);
     assert.equal(sent[12], null);
     assert.ok(office.send('2', 'pc-1', written('Чужое')), "another person's letters are counted apart");
-    await office.ask('1', 'pc-1', { done: [{ id: sent[0].id, outcome: 'taken' }] });
+    await office.ask('1', 'pc-1', { done: [{ id: sent[0]!.id, outcome: 'taken' }] });
     assert.ok(office.send('1', 'pc-1', written('Теперь можно')));
     office.forget('1');
     assert.deepEqual(await office.ask('1', 'pc-1'), []);
@@ -192,7 +192,7 @@ describe('what the bot remembers its messages to be about', () => {
 });
 
 describe('where an agent is', () => {
-  const fact = (id, more = {}) => ({ id, role: 'main', project: 'shop', takesLetters: true, ...more });
+  const fact = (id: string, more = {}) => ({ id, role: 'main', project: 'shop', takesLetters: true, ...more });
 
   test('the computer whose report shows it, whether that computer reports now, and whether it takes letters', () => {
     const hub = new Hub(LIMITS);
@@ -204,7 +204,7 @@ describe('where an agent is', () => {
     assert.deepEqual(hub.computerOf('1', BLOG, now), { machine: 'pc-2', online: true, letters: false, fact: fact(BLOG) });
     assert.equal(hub.computerOf('1', 'no-such', now), null);
     assert.equal(hub.computerOf('3', SHOP, now), null);
-    assert.equal(hub.computerOf('1', SHOP, now + LIMITS.offlineMs + 1).online, false);
+    assert.equal(hub.computerOf('1', SHOP, now + LIMITS.offlineMs + 1)!.online, false);
     assert.equal(hub.takesLetters('1', now), true);
     assert.equal(hub.takesLetters('1', now + LIMITS.offlineMs + 1), false, 'a computer that has fallen silent takes none');
     assert.equal(hub.takesLetters('3', now), false);
@@ -218,15 +218,15 @@ describe('where an agent is', () => {
     const hub = new Hub(LIMITS);
     hub.accept('1', 'old-name', [fact(SHOP)], 1e12, { letters: false });
     hub.accept('1', 'new-name', [fact(SHOP)], 1e12 + 1000, { letters: true });
-    assert.equal(hub.computerOf('1', SHOP, 1e12 + 2000).machine, 'new-name');
+    assert.equal(hub.computerOf('1', SHOP, 1e12 + 2000)!.machine, 'new-name');
     hub.accept('1', 'old-name', [], 1e12 + 3000, {});
-    assert.equal(hub.computerOf('1', SHOP, 1e12 + 4000).machine, 'new-name');
+    assert.equal(hub.computerOf('1', SHOP, 1e12 + 4000)!.machine, 'new-name');
   });
 });
 
 describe('what a collector may say of letters', () => {
   const sheet = more => ({ id: SHOP, role: 'main', phase: 'done', ended: 'completed', lastEventAt: 1e12, ...more });
-  const clean = more => cleanFacts([sheet(more)], 0)[0];
+  const clean = more => cleanFacts([sheet(more)], 0)![0];
 
   test('that an agent takes letters is a plain yes or it is no; of a helper it is no', () => {
     assert.equal(clean({ takesLetters: true }).takesLetters, true);
@@ -251,13 +251,13 @@ describe('what a collector may say of letters', () => {
     const bell = String.fromCharCode(7);
     const answer = clean({ letter: 'letter-77', answer: `  Готово.  \r\n\r\n\r\n\r\n\tif (x) {\r\n\t\treturn${bell}1;\n\t}\n\n${turned}конец   ` }).answer;
     assert.equal(answer, 'Готово.\n\n\tif (x) {\n\t\treturn 1;\n\t}\n\nконец');
-    assert.equal(clean({ letter: 'letter-77', answer: 'я'.repeat(9000) }).answer.length, 6000);
-    assert.equal(clean({ letter: 'letter-77', answer: `${'я'.repeat(5999)}😀` }).answer.length, 5999, 'not in the middle of a character');
+    assert.equal(clean({ letter: 'letter-77', answer: 'я'.repeat(9000) }).answer!.length, 6000);
+    assert.equal(clean({ letter: 'letter-77', answer: `${'я'.repeat(5999)}😀` }).answer!.length, 5999, 'not in the middle of a character');
   });
 });
 
 describe('the news an agent makes', () => {
-  let town;
+  let town: Awaited<ReturnType<typeof loadTown>>;
   before(async () => { town = await loadTown(); });
   const T0 = 1800000000000;
   const sheet = more => ({
@@ -265,7 +265,7 @@ describe('the news an agent makes', () => {
     phase: 'thinking', ended: null, endId: null, error: null, limit: null, activity: null, pending: [], apiRetry: null, lastEventAt: T0, turnStartedAt: T0, recent: [],
     turn: { calls: 0, failed: 0, files: 0 }, report: null, takesLetters: false, letter: null, answer: null, ...more,
   });
-  const done = (at, more) => sheet({ phase: 'done', ended: 'completed', endId: `end-${at}`, lastEventAt: at, ...more });
+  const done = (at: number, more?: { letter: string; answer: string; takesLetters: boolean; } | { letter: string; } | { turnStartedAt: number; takesLetters: boolean; }) => sheet({ phase: 'done', ended: 'completed', endId: `end-${at}`, lastEventAt: at, ...more });
   const notifier = () => createNotifier({ ...town, minTurnMs: 30e3 });
 
   test('an answer to a letter is told whole, however short the turn was and whoever is watching: it was asked for', () => {
@@ -291,7 +291,7 @@ describe('the news an agent makes', () => {
     news.review('1', [sheet({ turnStartedAt: T0 + 60e3, lastEventAt: T0 + 60e3 })], T0 + 61e3, { watched: false });
     const told = news.review('1', [done(T0 + 200e3, { turnStartedAt: T0 + 60e3, takesLetters: true })], T0 + 201e3, { watched: false });
     assert.equal(told.length, 1);
-    assert.match(told[0].text, /^✅ shop: ход закончен/);
+    assert.match(told[0].text!, /^✅ shop: ход закончен/);
     assert.deepEqual([told[0].agent, told[0].reply, told[0].direct], [SHOP, true, false]);
   });
 
@@ -300,7 +300,7 @@ describe('the news an agent makes', () => {
     news.review('1', [sheet({ letter: 'letter-77' })], T0 + 500, { watched: false });
     const told = news.review('1', [sheet({ phase: 'done', ended: 'error', endId: 'end-x', error: 'api_error', lastEventAt: T0 + 2000, letter: 'letter-77' })], T0 + 2500, { watched: false });
     assert.equal(told.length, 1);
-    assert.match(told[0].text, /^⚠️ shop: ход прерван ошибкой API/);
+    assert.match(told[0].text!, /^⚠️ shop: ход прерван ошибкой API/);
     assert.deepEqual([told[0].agent, told[0].direct], [SHOP, false]);
   });
 });
@@ -326,7 +326,7 @@ describe('the bot takes letters', () => {
    * A bot with a post and a memory of its messages; one person (777) has started it. `sent` are
    * the messages it sent, each with the id Telegram gave it.
    */
-  function office(t, { withPost = true, admit = () => 'ok', outcomes = [] } = {}) {
+  function office(t: test.TestContext, { withPost = true, admit = () => 'ok', outcomes = [] } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-post-'));
     const store = new Store(dir);
     const hub = new Hub(LIMITS);
@@ -350,8 +350,8 @@ describe('the bot takes letters', () => {
       }
       return method === 'getMe' ? { username: 'test_bot' } : true;
     };
-    let bot = null;
-    const post = withPost ? createPost({ outcome: (userId, letter, outcome) => bot.settled(userId, letter, outcome) }) : null;
+    let bot: ReturnType<typeof createBot> | null = null;
+    const post = (withPost ? createPost({ outcome: (userId, letter, outcome) => bot!.settled(userId, letter, outcome) }) : null)!;
     bot = createBot({
       api, config: { publicUrl: 'https://agents.example.com', miniAppReady: true }, store, codes: createCodes(store.secret()), hub, admit,
       forget: () => {}, statusOf: () => 'правит файл', dayLines: () => null, post, threads: withPost ? threads : null, pace: PACE,
@@ -378,13 +378,13 @@ describe('the bot takes letters', () => {
     return {
       bot, store, hub, post, threads, calls, sent, texts, handed,
       /** The person's computer reports its agents. */
-      report(agents, { machine = 'pc-1', letters = true, at = Date.now(), userId = '777' } = {}) {
+      report(agents: { id: string; role: string; project: string; branch: string; takesLetters: boolean; }[], { machine = 'pc-1', letters = true, at = Date.now(), userId = '777' } = {}) {
         hub.accept(userId, machine, agents, at, { letters });
       },
-      say: (text, { replyTo, from = 777, chat = { id: from, type: 'private' } } = {}) => handed({
+      say: (text: string, { replyTo, from = 777, chat = { id: from, type: 'private' } } = {}) => handed({
         update_id: 1, message: { message_id: 5000, from: { id: from }, chat, text, ...(replyTo ? { reply_to_message: { message_id: replyTo } } : {}) },
       }),
-      press: (data, { from = 777, chat = { id: from, type: 'private' } } = {}) => handed({ update_id: 1, callback_query: { id: 'q-1', from: { id: from }, data, message: { message_id: 1, chat } } }),
+      press: (data: string, { from = 777, chat = { id: from, type: 'private' } } = {}) => handed({ update_id: 1, callback_query: { id: 'q-1', from: { id: from }, data, message: { message_id: 1, chat } } }),
       /** The letters that wait for a computer of the person. */
       letters: (machine = 'pc-1', userId = '777') => post.ask(userId, machine, {}),
       alerts: () => calls.filter(call => call.method === 'answerCallbackQuery').map(call => call.params),
@@ -546,7 +546,7 @@ describe('the bot takes letters', () => {
   test('a letter that cannot be handed over is refused in words that say why', async t => {
     const { report, say, bot, sent, texts, letters, post } = office(t);
     const now = Date.now();
-    const about = async (id, text = 'Письмо') => {
+    const about = async (id: string, text = 'Письмо') => {
       const before = sent().length;
       bot.notify('777', { text: `новость о ${id}`, agent: id });
       await until(() => sent().length === before + 1, 'the notification');
@@ -567,7 +567,7 @@ describe('the bot takes letters', () => {
     assert.deepEqual(await letters('pc-on'), [], 'none of them went anywhere');
     for (const machine of ['pc-deaf', 'pc-silent', 'pc-on-2']) assert.deepEqual(await letters(machine), [], machine);
 
-    for (let index = 0; index < 12; index++) post.send('777', 'pc-on', { agent: SHOP, name: 'shop', text: `№${index}` });
+    for (let index = 0; index < 12; index++) post!.send('777', 'pc-on', { agent: SHOP, name: 'shop', text: `№${index}` });
     assert.equal(await about(SHOP), 'Подождите: предыдущие сообщения ещё не переданы.');
     assert.equal((await letters('pc-on')).length, 12);
   });

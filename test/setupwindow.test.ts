@@ -37,7 +37,7 @@ const BOT = { state: 'polling', username: 'my_town_bot' };
 const ANNA = { where: 'here', person: { name: 'Анна', username: 'anna_k' }, online: true };
 
 describe('what the window says', () => {
-  let text;
+  let text: typeof import('../public/js/ui/setuptext.ts');
   before(async () => {
     text = await import('../public/js/ui/setuptext.ts');
   });
@@ -59,7 +59,7 @@ describe('what the window says', () => {
     assert.deepEqual(line({}), { text: 'Свой бот не подключён: городок виден только на этом компьютере.', tone: 'plain' });
 
     // the token is there, and the relay does not answer yet: why, as far as the keeper tells
-    const silent = programs => line({ token: 'file' }, programs);
+    const silent = (programs: { tunnel: string; server: string; collector: string; } | { server: string; tunnel: string; collector: string; } | { server: string; } | null) => line({ token: 'file' }, programs);
     assert.deepEqual(silent({ ...BARE.programs, tunnel: 'running' }), { text: 'Открываю адрес для Telegram и запускаю бота: это занимает до минуты…', tone: 'plain' });
     assert.equal(silent({ ...BARE.programs, tunnel: 'waiting' }).tone, 'bad');
     assert.match(silent({ ...BARE.programs, tunnel: 'waiting' }).text, /не запускается, смотритель пробует снова.*tunnel\.log/);
@@ -83,7 +83,7 @@ describe('what the window says', () => {
     assert.deepEqual(line({ ...works, computer: { ...ANNA, online: false } }, running).text, 'Бот @my_town_bot работает. Компьютер привязан: Анна (@anna_k). Сборщик пока не на связи.');
     assert.deepEqual(line({ ...works, address: null, computer: ANNA }, running), { text: 'Бот @my_town_bot работает. Компьютер привязан: Анна (@anna_k). Сборщик на связи. Адрес для Telegram ещё открывается: кнопка «Городок» появится у бота чуть позже.', tone: 'plain' });
     // a person as far as they are known: a name, a nick, both, or neither (a computer that was tied by a command)
-    const tied = person => line({ ...works, computer: { where: 'here', person, online: null } }, running).text;
+    const tied = (person: { name: string; username: null; } | { name: null; username: string; } | { name: null; username: null; } | null) => line({ ...works, computer: { where: 'here', person, online: null } }, running).text;
     assert.equal(tied({ name: 'Анна', username: null }), 'Бот @my_town_bot работает. Компьютер привязан: Анна.');
     assert.equal(tied({ name: null, username: 'anna_k' }), 'Бот @my_town_bot работает. Компьютер привязан: @anna_k.');
     assert.equal(tied({ name: null, username: null }), 'Бот @my_town_bot работает. Компьютер привязан.');
@@ -133,7 +133,7 @@ function standInElement(about = {}) {
       if (name === 'href') delete element.href;
     },
     /** something happens to it: a click, a change, a key */
-    happen(type, event = {}) {
+    happen(type: string, event = {}) {
       for (const [itsType, listener] of listeners) if (itsType === type) listener({ target: element, ...event });
     },
   };
@@ -153,12 +153,12 @@ function standInSheet() {
     throw new Error(`the sheet was asked for something this stand-in does not know: ${selector}`);
   };
   /** A press of the button of an action (the sheet finds the button from where the press lands). */
-  const press = action => root.happen('click', { target: { closest: () => ({ dataset: { action } }) } });
-  return { root, part: name => root.querySelector(`[data-part="${name}"]`), button: name => root.querySelector(`button[data-action="${name}"]`), press };
+  const press = (action: string) => root.happen('click', { target: { closest: () => ({ dataset: { action } }) } });
+  return { root, part: (name: string) => root.querySelector(`[data-part="${name}"]`), button: (name: string) => root.querySelector(`button[data-action="${name}"]`), press };
 }
 
 describe('what the window says of the letters to the agents', () => {
-  let text;
+  let text: typeof import('../public/js/ui/setuptext.ts');
   before(async () => {
     text = await import('../public/js/ui/setuptext.ts');
   });
@@ -173,13 +173,13 @@ describe('what the window says of the letters to the agents', () => {
 });
 
 describe('the sheet', () => {
-  let SetupSheet;
+  let SetupSheet: typeof import('../public/js/ui/setup.ts').SetupSheet;
   const replaced = new Map();
   /** what the stand-in town answers next, and what it was asked */
   let town;
   let timers;
 
-  const standIn = (name, value) => {
+  const standIn = (name: string, value) => {
     replaced.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   };
@@ -319,7 +319,7 @@ describe('the sheet', () => {
   });
 
   test('letters to the agents: the switch follows the town, a change goes to the town, and a switch the town did not take goes back', async () => {
-    const tied = letters => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters } });
+    const tied = (letters: { wanted: boolean; on: boolean; trouble: null; ownWord: boolean; }) => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters } });
     const { sheet, part, posts } = made(tied(NO_LETTERS));
     sheet.open();
     await settled();
@@ -355,7 +355,7 @@ describe('the sheet', () => {
   });
 
   test('the questions of the agents in Telegram: a switch of the letters, not to be pressed without them; its change is a setting of what the collector does', async () => {
-    const tied = (letters, questions) => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters, questions } });
+    const tied = (letters: { wanted: boolean; on: boolean; trouble: null; ownWord: boolean; }, questions: boolean) => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters, questions } });
     const { sheet, part, posts } = made(tied(NO_LETTERS, false));
     sheet.open();
     await settled();
@@ -391,7 +391,7 @@ describe('the sheet', () => {
   });
 
   test('a letter as the person\'s own word: the switch is theirs to press only where letters are taken, follows the town, and its change goes to the town by itself', async () => {
-    const tied = letters => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters } });
+    const tied = (letters: { wanted: boolean; on: boolean; trouble: null; ownWord: boolean; } | { wanted: boolean; on: boolean; trouble: null; }) => withState({ weather: TOMSK, telegram: { token: 'file', bot: BOT, computer: ANNA }, sending: { detail: 'names', digest: false, showCity: false, letters } });
     const { sheet, part, posts } = made(tied(NO_LETTERS));
     sheet.open();
     await settled();
@@ -446,7 +446,7 @@ describe('the sheet', () => {
     const said = () => Object.fromEntries(['weather', 'telegram', 'sending', 'computer'].map(place => [place, part(`said-${place}`).textContent]));
     sheet.open();
     await settled();
-    const answers = text => town.answers.push({ status: 200, body: { said: text, ...BARE } });
+    const answers = (text: string) => town.answers.push({ status: 200, body: { said: text, ...BARE } });
     // (a place of its own for what is said of the letters: wiped with the others)
     answers('о письмах');
     part('letters').happen('change', { target: { checked: true } });
@@ -513,7 +513,7 @@ describe('the sheet', () => {
     part('token').happen('keydown', { key: 'Enter' });
     await settled();
     assert.equal(posts().length, 1, 'the others were not sent');
-    answer();
+    answer!();
     await settled();
     assert.equal(part('said-weather').textContent, 'Погода выключена.');
 
@@ -657,13 +657,13 @@ describe('the window is opened from the town', () => {
   test('where the controls of the window stand: each button by what it acts on, and the one that shuts the window by itself', () => {
     const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'index.html'), 'utf8');
     const sheet = html.slice(html.indexOf('<section id="setup"'), html.indexOf('</section>'));
-    const at = text => {
+    const at = (text: string) => {
       const index = sheet.indexOf(text);
       assert.ok(index >= 0 && sheet.indexOf(text, index + 1) === -1, `once in the window: ${text}`);
       return index;
     };
     /** the block (a row, a field) a control stands in: from the opening of the nearest div before it to its closing */
-    const blockOf = text => {
+    const blockOf = (text: string) => {
       const from = sheet.lastIndexOf('<div', at(text));
       return sheet.slice(from, sheet.indexOf('</div>', at(text)));
     };

@@ -90,7 +90,7 @@ async function makeJob(env: object): Promise<{take: (pid: number) => Promise<voi
     waiting = { resolve, reject };
     deliver();
   });
-  const ask = line => {
+  const ask = (line: string) => {
     holder.stdin.write(`${line}\n`);
     return answer();
   };

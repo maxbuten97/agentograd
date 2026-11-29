@@ -23,12 +23,12 @@ const GENERATIONS = [1, 2, 9, 10, 17, 999, 999999];
 
 const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz';
 /** Base 36 read digit by digit, to check the id part without the conversion the module uses. */
-const readBase36 = text => [...text].reduce((value, digit) => value * 36n + BigInt(DIGITS.indexOf(digit)), 0n);
+const readBase36 = (text: string) => [...text].reduce((value, digit) => value * 36n + BigInt(DIGITS.indexOf(digit)), 0n);
 
-const split = code => code.split('.');
+const split = (code: string) => code.split('.');
 const join = (...parts) => parts.join('.');
-const replaceAt = (text, index, char) => text.slice(0, index) + char + text.slice(index + 1);
-const another = char => (char === 'A' ? 'B' : 'A');
+const replaceAt = (text: string, index: number, char: string) => text.slice(0, index) + char + text.slice(index + 1);
+const another = (char: string) => (char === 'A' ? 'B' : 'A');
 
 describe('codes: issue and read', () => {
   test('a code read back names its owner and generation', () => {
@@ -40,7 +40,7 @@ describe('codes: issue and read', () => {
   });
 
   test('the owner comes back as a string of decimal digits and the generation as a number', () => {
-    const read = codes.read(codes.issue('4503599627370495', 3));
+    const read = codes.read(codes.issue('4503599627370495', 3))!;
     assert.equal(typeof read.userId, 'string');
     assert.equal(read.userId, '4503599627370495');
     assert.equal(typeof read.generation, 'number');

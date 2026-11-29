@@ -99,7 +99,7 @@ function codeOf(source: string): string {
 }
 
 /** The name a part of `{ a, b: c, d as e }` gives the thing in this file. */
-function localName(part) {
+function localName(part: string) {
   const name = part.trim();
   if (name.includes(':')) return name.split(':')[1].trim();
   if (name.includes(' as ')) return name.split(' as ')[1].trim();
@@ -116,7 +116,7 @@ function unusedNames(source: string): string[] {
   for (const [, list] of code.matchAll(/^(?:import(?: type)?|const) \{([^}]+)\} (?:= require\(|from\b)/gm)) names.push(...list.split(',').map(localName).filter(Boolean));
   for (const [, required, imported, whole] of code.matchAll(/^(?:const ([\w$]+) = require\(|import ([\w$]+) from\b|import \* as ([\w$]+) from\b)/gm)) names.push(required || imported || whole);
   // (a name is used where it stands by itself: not as a part of a longer one, and not as a member of something)
-  const uses = name => (code.match(new RegExp(`(?<![\\w$])(?<!(?<!\\.\\.)\\.)${name.replace(/\$/g, '\\$')}(?![\\w$])`, 'g')) || []).length;
+  const uses = (name: string) => (code.match(new RegExp(`(?<![\\w$])(?<!(?<!\\.\\.)\\.)${name.replace(/\$/g, '\\$')}(?![\\w$])`, 'g')) || []).length;
   return names.filter(name => uses(name) <= 1);
 }
 

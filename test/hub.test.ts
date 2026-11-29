@@ -12,19 +12,19 @@ const LIMITS = { offlineMs: 45e3, keepMs: 12 * 3600e3, maxViewersPerUser: 4, max
 const T = 1800000000000;
 
 /** A stand-in for a fact sheet that remembers whose it is. */
-const agent = (owner, id) => ({ id, owner, role: 'main' });
+const agent = (owner: string, id: string) => ({ id, owner, role: 'main' });
 
 const ids = view => view.agents.map(item => item.id).sort();
 
 /** Subscribes a recorder; `calls` holds every view it was given. */
-function recorder(hub, userId) {
+function recorder(hub: Hub, userId: string) {
   const calls = [];
   const unsubscribe = hub.watch(userId, view => calls.push(view));
   return { calls, unsubscribe };
 }
 
 /** Runs something that may pass an error on: whether it does is not what these tests are about. */
-function quietly(action) {
+function quietly(action: () => void) {
   try {
     action();
   } catch (err) {
@@ -128,7 +128,7 @@ describe('Hub: limits', () => {
     const anna = recorder(hub, 'anna');
     assert.equal(recorder(hub, 'anna').unsubscribe, null);
     assert.equal(typeof recorder(hub, 'boris').unsubscribe, 'function', 'another person is not affected');
-    anna.unsubscribe();
+    anna.unsubscribe!();
     const again = recorder(hub, 'anna');
     assert.equal(typeof again.unsubscribe, 'function');
     hub.accept('anna', 'pc', [agent('anna', 'a1')], T);
@@ -162,8 +162,8 @@ describe('Hub: watching', () => {
     const leaving = recorder(hub, 'anna');
     const staying = recorder(hub, 'anna');
     hub.accept('anna', 'pc', [agent('anna', 'a1')], T);
-    leaving.unsubscribe();
-    leaving.unsubscribe(); // a second call is harmless
+    leaving.unsubscribe!();
+    leaving.unsubscribe!(); // a second call is harmless
     hub.accept('anna', 'pc', [agent('anna', 'a2')], T + 1);
     hub.sweep(T + LIMITS.offlineMs + 2);
     hub.forget('anna');
@@ -178,9 +178,9 @@ describe('Hub: watching', () => {
     const second = recorder(hub, 'anna');
     assert.equal(hub.isWatched('anna'), true);
     assert.equal(hub.isWatched('boris'), false);
-    first.unsubscribe();
+    first.unsubscribe!();
     assert.equal(hub.isWatched('anna'), true);
-    second.unsubscribe();
+    second.unsubscribe!();
     assert.equal(hub.isWatched('anna'), false);
   });
 
@@ -285,8 +285,8 @@ describe('Hub: sweep', () => {
     const anna = recorder(hub, 'anna');
     hub.accept('anna', 'pc', [agent('anna', 'a1')], T);
     hub.accept('boris', 'pc', [agent('boris', 'b1')], T);
-    recorder(hub, 'clara').unsubscribe();
-    anna.unsubscribe();
+    recorder(hub, 'clara').unsubscribe!();
+    anna.unsubscribe!();
     hub.sweep(T + LIMITS.keepMs + 1);
     assert.deepEqual([...hub.reports(T + LIMITS.keepMs + 1)], []);
     assert.deepEqual(hub.counts(T + LIMITS.keepMs + 1), { online: 0, viewers: 0 });
@@ -359,7 +359,7 @@ describe('Hub: people are kept apart', () => {
     const anna = recorder(hub, 'anna');
     hub.accept('boris', 'pc', [agent('boris', 'b1')], T);
     hub.accept('boris', 'laptop', [agent('boris', 'b2')], T + 1);
-    recorder(hub, 'boris').unsubscribe();
+    recorder(hub, 'boris').unsubscribe!();
     hub.sweep(T + LIMITS.offlineMs + 2);
     hub.forget('boris');
     hub.accept('boris', 'pc', [agent('boris', 'b3')], T + LIMITS.offlineMs + 3);
@@ -433,7 +433,7 @@ describe('Hub: people are kept apart', () => {
       const activeOf = userId => watchers.filter(watcher => watcher.userId === userId && watcher.active);
 
       const expectedView = userId => {
-        const reports = [...stored.get(userId).values()];
+        const reports = [...stored.get(userId)!.values()];
         const seenAt = reports.length ? Math.max(...reports.map(report => report.receivedAt)) : null;
         // a session that several machines report is shown once, from the report that arrived last
         const newestFirst = [...reports].sort((a, b) => b.receivedAt - a.receivedAt);
@@ -454,7 +454,7 @@ describe('Hub: people are kept apart', () => {
       const sorted = view => ({ ...view, agents: [...view.agents].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)) });
 
       const subscribe = userId => {
-        const watcher = { userId, active: true, calls: 0, last: null, unsubscribe: null };
+        const watcher = { userId, active: true, calls: 0, last: null, unsubscribe: null as (() => void) | null };
         const hadPlace = activeOf(userId).length < limits.maxViewersPerUser;
         watchers.push(watcher);
         watcher.unsubscribe = hub.watch(userId, view => {
@@ -494,7 +494,7 @@ describe('Hub: people are kept apart', () => {
             id: `session-${index}`, owner: userId, role: 'main', key: `${userId}/${machineId}/${index}/${serial++}`,
           }));
           hub.accept(userId, machineId, agents, now);
-          const reports = stored.get(userId);
+          const reports = stored.get(userId)!;
           reports.set(machineId, { agents, receivedAt: now });
           while (reports.size > limits.maxMachinesPerUser) {
             const oldest = [...reports].reduce((a, b) => (b[1].receivedAt < a[1].receivedAt ? b : a));
@@ -545,7 +545,7 @@ describe('Hub: people are kept apart', () => {
         } else if (dice < 0.94) {
           const hadWatchers = activeOf(userId).length > 0;
           hub.forget(userId);
-          stored.get(userId).clear();
+          stored.get(userId)!.clear();
           announcedOnline.set(userId, false);
           if (hadWatchers) toldOnce(userId);
           else toldOnce(null);
@@ -561,7 +561,7 @@ describe('Hub: people are kept apart', () => {
           for (const item of view.agents) assert.equal(item.owner, owner, `step ${step}: reports() mixed people up`);
         }
         for (const owner of people) {
-          if (stored.get(owner).size) assert.ok(reported.has(owner), `step ${step}: reports() misses ${owner}`);
+          if (stored.get(owner)!.size) assert.ok(reported.has(owner), `step ${step}: reports() misses ${owner}`);
         }
         assert.deepEqual(hub.counts(now), {
           online: people.filter(owner => expectedView(owner).collector.online).length,

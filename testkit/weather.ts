@@ -66,7 +66,7 @@ function service(answers) {
  * reported (with how each was found in `foundBy`).
  */
 function watchOver(net, options = {}) {
-  const said = [];
+  const said: string[] = [];
   const found = [];
   const foundBy = [];
   const time = { now: 1000 };

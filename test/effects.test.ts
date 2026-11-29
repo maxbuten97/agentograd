@@ -6,12 +6,12 @@ import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
 describe('words over the heads of the agents', () => {
-  let Effects;
-  let wordTop;
-  let font;
+  let Effects: typeof import('../public/js/world/effects.ts').Effects;
+  let wordTop: typeof import('../public/js/world/effects.ts').wordTop;
+  let font: typeof import('../public/js/gfx/font.ts');
   let Director;
-  let demo;
-  let config;
+  let demo: typeof import('../public/js/data/demo.ts');
+  let config: typeof import('../public/js/config.ts');
 
   before(async () => {
     const [effects, fontModule, director, demoModule, configModule] = await Promise.all([
@@ -84,7 +84,7 @@ describe('words over the heads of the agents', () => {
     const [word] = effects.words;
     assert.equal(wordTop(word), 50);
     effects.update(0.8);
-    const risen = 50 - wordTop(effects.words[0]);
+    const risen = 50 - wordTop(effects.words[0])!;
     assert.ok(risen >= 8 && risen <= 12, `risen ${risen} px in half its life`);
     const { seen } = watch(effects);
     assert.equal(seen.size, 1);
@@ -105,7 +105,7 @@ describe('words over the heads of the agents', () => {
     const { seen, most } = watch(effects);
     assert.deepEqual([...seen.keys()], ['✓ app.js', '✓ server.ts']);
     assert.equal(seen.get('✓ app.js'), 0);
-    assert.ok(seen.get('✓ server.ts') > 0.5 && seen.get('✓ server.ts') < 1.2, `the second came at ${seen.get('✓ server.ts')}`);
+    assert.ok(seen.get('✓ server.ts')! > 0.5 && seen.get('✓ server.ts')! < 1.2, `the second came at ${seen.get('✓ server.ts')}`);
     assert.equal(most, 2, 'for a while both are read together, one above the other');
   });
 
@@ -224,7 +224,7 @@ describe('words over the heads of the agents', () => {
           effects.word(100, 50 + below, '✓ a.js', 'good');
           for (let i = 0; i < frames; i++) effects.update(step);
           effects.word(100, 50, '✓ b.js', 'good');
-          if (wordTop(effects.words.at(-1)) === null) waited++;
+          if (wordTop(effects.words.at(-1)!) === null) waited++;
           for (let time = 0; time < 4 && effects.words.length; time += step) {
             assert.deepEqual(collisions(effects), [], `a picture every ${step.toFixed(4)} s, the first word ${below} px lower and ${frames} pictures old`);
             effects.update(step);
@@ -240,7 +240,7 @@ describe('words over the heads of the agents', () => {
     const effects = new Effects();
     effects.word(100, 50, '✓ a.js', 'good');
     effects.word(100, 50, '✓ b.js', 'good');
-    const order = [];
+    const order: string[] = [];
     let said = false;
     watch(effects, {
       each: time => {
@@ -260,7 +260,7 @@ describe('words over the heads of the agents', () => {
     assert.equal(effects.word(100, 50, 'ГОТОВО!', 'cheer', { from: 'байт', final: true }), true);
     assert.deepEqual(effects.words.map(word => word.text), ['✓ a.js', 'ГОТОВО!'], 'the one on the screen stays, the waiting ones are dropped');
     const { seen } = watch(effects);
-    assert.ok(seen.get('ГОТОВО!') > 0.5 && seen.get('ГОТОВО!') < 1.2, `it came at ${seen.get('ГОТОВО!')}`);
+    assert.ok(seen.get('ГОТОВО!')! > 0.5 && seen.get('ГОТОВО!')! < 1.2, `it came at ${seen.get('ГОТОВО!')}`);
 
     // what the speaker says after the end of the turn is of the next turn: it takes its turn as usual
     const next = new Effects();
@@ -285,7 +285,7 @@ describe('words over the heads of the agents', () => {
     desks.word(236, 100, 'ГОТОВО!', 'cheer', { from: 'пинг', final: true });
     const { seen } = watch(desks);
     assert.deepEqual([...seen.keys()], ['✓ app.tsx', 'ГОТОВО!', '✓ server.ts', '✓ cart.ts']);
-    assert.ok(seen.get('ГОТОВО!') < 1.2, `the neighbour's word came at ${seen.get('ГОТОВО!')}`);
+    assert.ok(seen.get('ГОТОВО!')! < 1.2, `the neighbour's word came at ${seen.get('ГОТОВО!')}`);
 
     // the same without names for the speakers: nobody's words are taken for the speaker's own
     const nameless = new Effects();
@@ -303,7 +303,7 @@ describe('words over the heads of the agents', () => {
     assert.deepEqual(effects.words.map(word => word.text), ['✓ a.js', 'СТОП', 'ГОТОВО!'], 'the last word of one speaker is not dropped for the last word of another');
     const { seen } = watch(effects);
     assert.deepEqual([...seen.keys()], ['✓ a.js', 'СТОП', 'ГОТОВО!']);
-    assert.ok(seen.get('ГОТОВО!') < 2, `it came at ${seen.get('ГОТОВО!')}`);
+    assert.ok(seen.get('ГОТОВО!')! < 2, `it came at ${seen.get('ГОТОВО!')}`);
   });
 
   test('a stream of words faster than they can be read: the place does not fall behind, the surplus is not said', () => {
@@ -326,7 +326,7 @@ describe('words over the heads of the agents', () => {
     assert.ok(waiting >= 3);
     assert.equal(effects.word(104, 50, 'СБОЙ', 'bad', { from: 'пинг', final: true }), true);
     const after = watch(effects).seen;
-    assert.ok(after.get('СБОЙ') > 0.5 && after.get('СБОЙ') < 1.2, `it came at ${after.get('СБОЙ')}`);
+    assert.ok(after.get('СБОЙ')! > 0.5 && after.get('СБОЙ')! < 1.2, `it came at ${after.get('СБОЙ')}`);
     assert.ok(after.size >= waiting && after.size <= waiting + 2, `${after.size} words shown of ${waiting + 2}`);
     assert.ok(Math.max(...after.values()) <= 3.3);
   });
@@ -369,15 +369,15 @@ describe('words over the heads of the agents', () => {
 
   test('the director: what an agent did between two looks is said in its own voice, and the end of its turn is its last word', () => {
     const director = new Director(config.TIERS.demo);
-    const actorAt = (id, x) => ({
+    const actorAt = (id: string, x: number) => ({
       id, hidden: false, x, y: 100, facing: 1, arrived: true, spot: { zone: 'desk' }, name: id.toUpperCase(),
       intent: { mode: 'break' }, reactWith: () => {}, reacting: () => false,
     });
     const actor = actorAt('байт', 200);
     const neighbour = actorAt('пинг', 236);
-    const saved = name => ({ type: 'finished', call: { id: name, kind: 'code', detail: name, detailType: 'file', failed: false } });
-    const failed = name => ({ type: 'finished', call: { id: name, kind: 'code', detail: name, detailType: 'file', failed: true } });
-    const ran = id => ({ type: 'finished', call: { id, kind: 'terminal', detail: 'npm test', detailType: 'text', failed: false } });
+    const saved = (name: string) => ({ type: 'finished', call: { id: name, kind: 'code', detail: name, detailType: 'file', failed: false } });
+    const failed = (name: string) => ({ type: 'finished', call: { id: name, kind: 'code', detail: name, detailType: 'file', failed: true } });
+    const ran = (id: string) => ({ type: 'finished', call: { id, kind: 'terminal', detail: 'npm test', detailType: 'text', failed: false } });
     const texts = () => director.effects.words.map(word => word.text);
     const clear = () => { director.effects.words.length = 0; };
 

@@ -18,8 +18,8 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-icon-'));
 after(() => removeFolder(sandbox));
 
 /** A pixel of the emblem drawn in `size`: "#rrggbb", or null where there is nothing. */
-function pixel(size, x, y) {
-  const [red, green, blue, alpha] = icon.rgba(size).subarray((y * size + x) * 4, (y * size + x) * 4 + 4);
+function pixel(size: number, x: string | number | null, y: string | number | null) {
+  const [red, green, blue, alpha] = icon.rgba(size).subarray((y! * size + x!) * 4, (y! * size + x!) * 4 + 4);
   assert.ok(alpha === 0 || alpha === 255, 'a pixel of the emblem is there or is not');
   return alpha ? `#${[red, green, blue].map(value => value.toString(16).padStart(2, '0')).join('')}` : null;
 }
@@ -48,7 +48,7 @@ describe('server/icon.ts: the emblem of the town', () => {
       const times = size / 16;
       assert.equal(icon.rgba(size).length, size * size * 4);
       for (const [x, y, color] of MARKS) {
-        for (const [dx, dy] of [[0, 0], [times - 1, 0], [0, times - 1], [times - 1, times - 1]]) assert.equal(pixel(size, x * times + dx, y * times + dy), color, `${size}: the corner ${dx}, ${dy} of the square of ${x}, ${y}`);
+        for (const [dx, dy] of [[0, 0], [times - 1, 0], [0, times - 1], [times - 1, times - 1]]) assert.equal(pixel(size, x! * times + dx, y! * times + dy), color, `${size}: the corner ${dx}, ${dy} of the square of ${x}, ${y}`);
       }
     }
   });
@@ -105,10 +105,10 @@ describe('server/icon.ts: the emblem of the town', () => {
       assert.deepEqual([file.readUInt32LE(at), file.readInt32LE(at + 4), file.readInt32LE(at + 8), file.readUInt16LE(at + 12), file.readUInt16LE(at + 14), file.readUInt32LE(at + 16)], [40, size, size * 2, 1, 32, 0], `${size}: the head of its bitmap`);
       const times = size / 16;
       for (const [x, y, color] of MARKS) {
-        const up = size - 1 - y * times;
-        const [blue, green, red, alpha] = file.subarray(at + 40 + (up * size + x * times) * 4, at + 40 + (up * size + x * times) * 4 + 4);
+        const up = size - 1 - y! * times;
+        const [blue, green, red, alpha] = file.subarray(at + 40 + (up * size + x! * times) * 4, at + 40 + (up * size + x! * times) * 4 + 4);
         assert.equal(alpha ? `#${[red, green, blue].map(value => value.toString(16).padStart(2, '0')).join('')}` : null, color, `${size}: at ${x}, ${y}`);
-        const hidden = (file[at + 40 + size * size * 4 + up * maskRow + ((x * times) >> 3)] >> (7 - ((x * times) & 7))) & 1;
+        const hidden = (file[at + 40 + size * size * 4 + up * maskRow + ((x! * times) >> 3)] >> (7 - ((x! * times) & 7))) & 1;
         assert.equal(hidden, color === null ? 1 : 0, `${size}: the map at ${x}, ${y}`);
       }
       expected += length;
@@ -162,12 +162,12 @@ describe('server/icon.ts: the emblem of the town', () => {
   test('as files of the server: /icon-<size>.png in the sizes a page asks for, /favicon.ico, and nothing else', () => {
     assert.deepEqual(icon.PNG_SIZES, [16, 32, 48, 64, 128, 192, 256, 512]);
     for (const size of icon.PNG_SIZES) {
-      const file = icon.fileAt(`/icon-${size}.png`);
+      const file = icon.fileAt(`/icon-${size}.png`)!;
       assert.equal(file.type, 'image/png');
       assert.ok(file.body.equals(icon.png(size)), String(size));
       assert.equal(icon.fileAt(`/icon-${size}.png`), file, 'made once');
     }
-    const favicon = icon.fileAt('/favicon.ico');
+    const favicon = icon.fileAt('/favicon.ico')!;
     assert.equal(favicon.type, 'image/x-icon');
     assert.ok(favicon.body.equals(icon.ico()));
     for (const other of ['/icon-24.png', '/icon-1024.png', '/icon-8.png', '/icon-032.png', '/icon-32.PNG', '/ICON-32.png', '/icon-32.png/', '/x/icon-32.png', '/icon-.png', '/favicon.png', '/favicon.ico/', '/', '']) {
@@ -177,7 +177,7 @@ describe('server/icon.ts: the emblem of the town', () => {
 });
 
 describe('the town\'s server hands the emblem out, and its page names it', () => {
-  let server;
+  let server: ReturnType<typeof start>;
   let origin;
 
   after(async () => {

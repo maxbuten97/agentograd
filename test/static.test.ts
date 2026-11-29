@@ -16,7 +16,7 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-static-'));
 after(() => fs.rmSync(sandbox, { recursive: true, force: true }));
 
 /** What a request for `pathname` is answered with. */
-function answered(serve, pathname) {
+function answered(serve, pathname: string | undefined) {
   return new Promise(resolve => {
     let status = null;
     let type = null;
@@ -87,7 +87,7 @@ describe('a folder of modules of the test\'s own', () => {
   const root = path.join(sandbox, 'page');
   fs.mkdirSync(root);
   const serve = createStaticHandler(root);
-  const put = (name, text) => fs.writeFileSync(path.join(root, name), text);
+  const put = (name: string, text: string) => fs.writeFileSync(path.join(root, name), text);
 
   test('a module that is changed is handed over as it is now', async () => {
     put('a.ts', 'export const a: number = 1;\n');

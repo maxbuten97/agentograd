@@ -35,9 +35,9 @@ import { NOON, prompt, handed, request, says, call, result, compacted } from '..
 const SESSION = '0a1b2c3d-1111-4222-8333-444455556666';
 const OTHER = 'ffffffff-1111-4222-8333-444455556666';
 
-let sandbox;
+let sandbox: string;
 let folders = 0;
-const folder = name => {
+const folder = (name: string) => {
   const dir = path.join(sandbox, `${name}-${++folders}`);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
@@ -45,7 +45,7 @@ const folder = name => {
 before(() => { sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-letters-')); });
 after(() => removeFolder(sandbox));
 
-const until = async (what, ms = 5000) => {
+const until = async (what: () => boolean, ms = 5000) => {
   for (const deadline = Date.now() + ms; Date.now() < deadline;) {
     if (await what()) return true;
     await pause(15);
@@ -120,7 +120,7 @@ describe('a letter as the agent gets it', () => {
 });
 
 describe('the rule by which a letter is the person\'s own word (server/lettersRule.ts)', () => {
-  const ruleIn = home => path.join(home, '.claude', 'rules', 'agentograd-letters.md');
+  const ruleIn = (home: string) => path.join(home, '.claude', 'rules', 'agentograd-letters.md');
 
   test('granted: a file among the person\'s rules of Claude Code, in their own voice, that names a sign; withdrawn: no file', () => {
     const file = ruleIn(folder('home'));
@@ -429,7 +429,7 @@ describe('the waiter', () => {
     const isAlive = pid => alive.has(pid);
     const box = letterboxAt(folder('box'), { clock: () => now, isAlive });
     const waiter = (session = SESSION, more = {}) => wait({ box, session, claude: 50, pid: 1, clock: () => now, isAlive, lookMs: 5, waitMs, ...more });
-    return { box, waiter, alive, pass: ms => { now += ms; } };
+    return { box, waiter, alive, pass: (ms: number) => { now += ms; } };
   }
 
   test('where letters are not taken it does not begin to wait', async () => {
@@ -528,7 +528,7 @@ describe('the waiter', () => {
 
   describe('as the program Claude Code starts', () => {
     /** Starts the waiter as a hook is started: what Claude Code tells a hook comes on its input. */
-    function startWaiter(lettersDir, told, more = {}, home = folder('home')) {
+    function startWaiter(lettersDir: string, told: string, more = {}, home = folder('home')) {
       const child = spawn(process.execPath, [path.join(ROOT, 'collector.ts'), WAIT], {
         // (Claude Code tells its hooks how it is run: here, in a terminal, by a person)
         env: environment(home, { AGENTOGRAD_LETTERS_DIR: lettersDir, CLAUDE_CODE_ENTRYPOINT: 'cli', ...more }), cwd: os.tmpdir(), windowsHide: true,
@@ -541,7 +541,7 @@ describe('the waiter', () => {
       const ended = new Promise(resolve => child.on('close', code => resolve({ code, stderr, stdout })));
       return { child, ended };
     }
-    const told = session => JSON.stringify({ session_id: session, transcript_path: 'x.jsonl', cwd: 'C:\\work', hook_event_name: 'Stop', stop_hook_active: true });
+    const told = (session: string) => JSON.stringify({ session_id: session, transcript_path: 'x.jsonl', cwd: 'C:\\work', hook_event_name: 'Stop', stop_hook_active: true });
 
     test('a letter comes out on stderr with code 2: that is what wakes a session', async () => {
       const dir = folder('box');
@@ -564,7 +564,7 @@ describe('the waiter', () => {
       box.open();
       // (where Claude Code itself looks for the person's rules: the folder `rules` beside its settings)
       const rule = path.join(home, '.claude', 'rules', 'agentograd-letters.md');
-      const handedOver = async id => {
+      const handedOver = async (id: string) => {
         box.put(SESSION, { id, text: 'Коммить.' });
         const { code, stderr } = await startWaiter(dir, told(SESSION), {}, home).ended;
         assert.equal(code, 2, stderr);
@@ -597,9 +597,9 @@ describe('the waiter', () => {
     test('the command of the hook, run by the shell the hook names, ends as the waiter ends: 2 with the letter, 0 without a word', async t => {
       // (Claude Code learns what the waiter did from how the shell ended: a shell that ends its own way would lose the letter)
       const shells = process.platform === 'win32'
-        ? [{ bash: false, file: 'powershell.exe', args: command => ['-NoProfile', '-NonInteractive', '-Command', command] },
-          ...(gitBash() ? [{ bash: true, file: gitBash(), args: command => ['-c', command] }] : [])]
-        : [{ bash: true, file: '/bin/sh', args: command => ['-c', command] }];
+        ? [{ bash: false, file: 'powershell.exe', args: (command: string) => ['-NoProfile', '-NonInteractive', '-Command', command] },
+          ...(gitBash() ? [{ bash: true, file: gitBash(), args: (command: string) => ['-c', command] }] : [])]
+        : [{ bash: true, file: '/bin/sh', args: (command: string) => ['-c', command] }];
       for (const shell of shells) {
         const dir = folder('box');
         const box = letterboxAt(dir);
@@ -672,8 +672,8 @@ describe('the waiter', () => {
 describe('the hooks of Claude Code', () => {
   // (a Windows without Git, unless a test says otherwise: what the hook is does not depend on the computer the tests run on)
   const HOW = { node: 'C:\\Program Files\\nodejs\\node.exe', program: 'C:\\Агентоград\\collector.ts', platform: 'win32', bash: false };
-  const settingsIn = dir => path.join(dir, '.claude', 'settings.json');
-  const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const settingsIn = (dir: string) => path.join(dir, '.claude', 'settings.json');
+  const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
   test('the hook starts the waiter in the background, wakes the session with what it says, and may wait as long as a waiter waits', () => {
     const hook = hookFor(HOW);
@@ -710,7 +710,7 @@ describe('the hooks of Claude Code', () => {
     at('portable', 'cmd', 'git.exe');
     assert.equal(gitBash({ PATH: path.join(dir, 'portable', 'cmd') }), null, 'a git without its bash');
     const portable = at('portable', 'bin', 'bash.exe');
-    assert.equal(path.resolve(gitBash({ PATH: `C:\\nowhere;${path.join(dir, 'portable', 'cmd')}` })), portable);
+    assert.equal(path.resolve(gitBash({ PATH: `C:\\nowhere;${path.join(dir, 'portable', 'cmd')}` })!), portable);
     // where Git is installed by default: for the computer, or for the person
     const installed = at('pf', 'Git', 'bin', 'bash.exe');
     assert.equal(gitBash({ ProgramFiles: path.join(dir, 'pf') }), installed);
@@ -849,7 +849,7 @@ describe('the hooks of Claude Code', () => {
 });
 
 describe('letters on this computer, on and off', () => {
-  const placeIn = home => ({
+  const placeIn = (home: string) => ({
     claudeSettings: path.join(home, '.claude', 'settings.json'), claudeRule: path.join(home, '.claude', 'rules', 'agentograd-letters.md'),
     lettersDir: path.join(home, '.agentograd', 'letters'), node: process.execPath, program: path.join(ROOT, 'collector.ts'),
   });
@@ -944,7 +944,7 @@ describe('letters on this computer, on and off', () => {
     assert.equal(letterboxAt(place.lettersDir).isOpen(), false, 'the box is not opened for waiters nobody will start');
     const now = lettersNow(place);
     assert.equal(now.on, false);
-    assert.match(now.trouble, /не читается как настройки/);
+    assert.match(now.trouble!, /не читается как настройки/);
     assert.equal(fs.readFileSync(place.claudeSettings, 'utf8'), '{ broken');
   });
 
@@ -958,7 +958,7 @@ describe('letters on this computer, on and off', () => {
 });
 
 describe('the collector and --own-word', () => {
-  const started = (home, args) => spawnSync(process.execPath, [path.join(ROOT, 'collector.ts'), ...args], { env: environment(home, { TZ: 'UTC' }), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const started = (home: string, args: string[]) => spawnSync(process.execPath, [path.join(ROOT, 'collector.ts'), ...args], { env: environment(home, { TZ: 'UTC' }), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
   const PAIRED = ['--code', 'ag1.test.1.code', '--server', 'http://relay.example.test', '--no-city'];
 
   test('the usage names the switch and says what it means; both of its sides together, or the word without the letters, are a mistake that changes nothing', () => {
@@ -1144,10 +1144,10 @@ describe('the mailroom', () => {
     const dir = folder('box');
     const box = letterboxAt(dir, { isAlive: pid => alive.has(pid) });
     box.open();
-    const outcomes = [];
+    const outcomes: string[] = [];
     const post = createPost({ outcome: (userId, letter, outcome) => outcomes.push(`${letter.text}: ${outcome}`), holdMs: 80 });
     const net = { up: true, asked: 0, bodies: [] };
-    const said = [];
+    const said: string[] = [];
     const fetch = async (url, options) => {
       net.asked++;
       if (!net.up) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
@@ -1162,7 +1162,7 @@ describe('the mailroom', () => {
     };
     const open = () => createMailroom({ server: 'http://relay.test', code: 'the-code', machine: MACHINE, box, fetch, pace: { retryMs: RETRY_MS, lookMs: 10, waitingAfterMs: 120, keepMs: 600, ...pace }, say: line => said.push(line) });
     const mailroom = open();
-    const send = (session, text) => post.send(PERSON, MACHINE, { agent: session, name: 'shop', text });
+    const send = (session: string, text: string) => post.send(PERSON, MACHINE, { agent: session, name: 'shop', text });
     return { box, post, mailroom, open, send, outcomes, net, said, alive, dir };
   }
 
@@ -1171,7 +1171,7 @@ describe('the mailroom', () => {
     const token = box.attend(SESSION, { pid: 1, claude: null });
     mailroom.start();
     try {
-      const letter = send(SESSION, 'Привет');
+      const letter = send(SESSION, 'Привет')!;
       assert.ok(await until(() => box.stateOf(SESSION, letter.id) === 'waiting'), 'it is in the box');
       assert.deepEqual(box.waiting(SESSION), [{ id: letter.id, text: 'Привет' }]);
       assert.deepEqual(outcomes, []);
@@ -1209,7 +1209,7 @@ describe('the mailroom', () => {
     box.handing(SESSION, token);
     mailroom.start();
     try {
-      const letter = send(SESSION, 'Когда освободишься');
+      const letter = send(SESSION, 'Когда освободишься')!;
       assert.ok(await until(() => outcomes.length === 1));
       assert.deepEqual(outcomes, ['Когда освободишься: waiting']);
       await pause(200);
@@ -1234,7 +1234,7 @@ describe('the mailroom', () => {
     };
     mailroom.start();
     try {
-      const letter = send(SESSION, 'В последний миг');
+      const letter = send(SESSION, 'В последний миг')!;
       assert.ok(await until(() => outcomes.length === 1), outcomes.join(' | '));
       assert.deepEqual(outcomes, ['В последний миг: taken']);
       assert.ok(await until(() => box.stateOf(SESSION, letter.id) === 'gone'));
@@ -1248,7 +1248,7 @@ describe('the mailroom', () => {
     ending.box.attend(SESSION, { pid: 1, claude: null });
     ending.mailroom.start();
     try {
-      const letter = ending.send(SESSION, 'Сессия закроется');
+      const letter = ending.send(SESSION, 'Сессия закроется')!;
       assert.ok(await until(() => ending.box.stateOf(SESSION, letter.id) === 'waiting'));
       ending.alive.delete(1);
       assert.ok(await until(() => ending.outcomes.includes('Сессия закроется: nobody')));
@@ -1262,7 +1262,7 @@ describe('the mailroom', () => {
     busy.box.handing(SESSION, token);
     busy.mailroom.start();
     try {
-      const letter = busy.send(SESSION, 'Не дождётся');
+      const letter = busy.send(SESSION, 'Не дождётся')!;
       assert.ok(await until(() => busy.outcomes.includes('Не дождётся: expired')));
       assert.deepEqual(busy.outcomes, ['Не дождётся: waiting', 'Не дождётся: expired']);
       assert.equal(busy.box.stateOf(SESSION, letter.id), 'gone');
@@ -1276,7 +1276,7 @@ describe('the mailroom', () => {
     const token = box.attend(SESSION, { pid: 1, claude: null });
     mailroom.start();
     try {
-      const letter = send(SESSION, 'Перед обрывом');
+      const letter = send(SESSION, 'Перед обрывом')!;
       assert.ok(await until(() => box.stateOf(SESSION, letter.id) === 'waiting'));
       net.up = false;
       box.take(SESSION, letter.id);
@@ -1308,8 +1308,8 @@ describe('the mailroom', () => {
     const { box, mailroom, open, send, outcomes, net } = office();
     const token = box.attend(SESSION, { pid: 1, claude: null });
     mailroom.start();
-    const taken = send(SESSION, 'Уже у агента');
-    const waits = send(SESSION, 'Ещё ждёт');
+    const taken = send(SESSION, 'Уже у агента')!;
+    const waits = send(SESSION, 'Ещё ждёт')!;
     assert.ok(await until(() => box.waiting(SESSION).length === 2));
     // the waiter takes the first; the collector ends before the relay hears of it
     net.up = false;
@@ -1338,7 +1338,7 @@ describe('the mailroom', () => {
     box.handing(SESSION, token);
     mailroom.start();
     try {
-      const letter = send(SESSION, 'Ждёт долго');
+      const letter = send(SESSION, 'Ждёт долго')!;
       assert.ok(await until(() => net.bodies.some(body => body.have.includes(letter.id))), 'it says which letters it has');
       const asked = net.asked;
       await pause(400);

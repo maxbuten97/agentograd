@@ -39,7 +39,7 @@ const endHook = child => {
   else child.kill();
 };
 
-let sandbox;
+let sandbox: string;
 before(() => { sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-chain-')); });
 after(() => removeFolder(sandbox));
 
@@ -79,7 +79,7 @@ describe('a question of an agent, to Telegram and back', () => {
     fs.mkdirSync(path.dirname(transcript), { recursive: true });
     const writes = entry => fs.appendFileSync(transcript, `${JSON.stringify({ timestamp: new Date().toISOString(), cwd: 'C:\\work\\shop', ...entry })}\n`);
     /** The agent asks its person: a call of the tool, which Claude Code is about to show in the window. */
-    const asks = (id, toolInput) => writes({ type: 'assistant', uuid: `call-${id}`, message: { id: `m-${id}`, role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name: ASK_TOOL, input: toolInput }] } });
+    const asks = (id: string, toolInput) => writes({ type: 'assistant', uuid: `call-${id}`, message: { id: `m-${id}`, role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'tool_use', content: [{ type: 'tool_use', id, name: ASK_TOOL, input: toolInput }] } });
 
     const relay = await botRelay(sandbox);
     t.after(() => relay.end());
@@ -178,7 +178,7 @@ describe('a letter from Telegram to a session, and the answer back', () => {
 
     /** Claude Code writes a line of the session's transcript, now. */
     const writes = entry => fs.appendFileSync(transcript, `${JSON.stringify({ timestamp: new Date().toISOString(), cwd: 'C:\\work\\shop', ...entry })}\n`);
-    const says = (id, text) => writes({ type: 'assistant', uuid: `end-${id}`, message: { id, role: 'assistant', model: 'claude-fable-5-2', stop_reason: 'end_turn', content: [{ type: 'text', text }] } });
+    const says = (id: string, text: string) => writes({ type: 'assistant', uuid: `end-${id}`, message: { id, role: 'assistant', model: 'claude-fable-5-2', stop_reason: 'end_turn', content: [{ type: 'text', text }] } });
     const asks = () => writes({ type: 'api-request', querySource: 'sdk', params: { model: 'claude-fable-5-2' } });
 
     const relay = await botRelay(sandbox);
@@ -201,7 +201,7 @@ describe('a letter from Telegram to a session, and the answer back', () => {
      * Claude Code starts the hook: by the shell the hook names, with the command as it stands in
      * the settings, and what it tells hooks on the input.
      */
-    function startHook(event): {ended: Promise<{code: number, stderr: string}>, child: object} {
+    function startHook(event: string): {ended: Promise<{code: number, stderr: string}>, child: object} {
       const [shell, args] = hook.shell === 'powershell'
         ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', hook.command]]
         : [hook.shell === 'bash' ? gitBash() : '/bin/sh', ['-c', hook.command]];

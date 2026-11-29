@@ -21,7 +21,7 @@ import { ROOT, SETTINGS_NAME, REAL_SETTINGS, environment, snapshot } from '../te
 const SERVER = 'https://relay.example.test:8443';
 const USAGE_FLAGS = ['--code', '--server', '--detail', '--forget', '--help'];
 
-let sandbox;
+let sandbox: string;
 let homes = 0;
 
 before(() => {
@@ -40,15 +40,15 @@ function freshHome() {
   return home;
 }
 
-const spawnOptions = home => ({ env: environment(home), encoding: 'utf8', timeout: 60000, windowsHide: true });
+const spawnOptions = (home: string) => ({ env: environment(home), encoding: 'utf8', timeout: 60000, windowsHide: true });
 
 /** Starts the packed collector the way people do: the program on standard input, outside the project folder. */
-function runPacked(source, args, home) {
+function runPacked(source: string, args: string[], home: string) {
   return spawnSync(process.execPath, ['-', ...args], { ...spawnOptions(home), input: source, cwd: path.join(sandbox, 'elsewhere') });
 }
 
 /** Starts the packed collector as whoever has saved it does: from a file of its own, in a folder that is no project. */
-function runSaved(source, args, home) {
+function runSaved(source: string, args: string[], home: string) {
   const file = path.join(sandbox, 'elsewhere', 'saved-collector.js');
   fs.writeFileSync(file, source);
   try {
@@ -59,10 +59,10 @@ function runSaved(source, args, home) {
 }
 
 /** The modules a packed program holds, by their names, in the order they are held in. */
-const packedNames = packed => [...packed.matchAll(/^"([\w-]+\.ts)": \[$/gm)].map(match => match[1]);
+const packedNames = (packed: string) => [...packed.matchAll(/^"([\w-]+\.ts)": \[$/gm)].map(match => match[1]);
 
 /** Starts collector.ts of the project. */
-function runOriginal(args, home) {
+function runOriginal(args: string[], home: string) {
   return spawnSync(process.execPath, [path.join(ROOT, 'collector.ts'), ...args], { ...spawnOptions(home), cwd: path.join(sandbox, 'elsewhere') });
 }
 
@@ -260,7 +260,7 @@ describe('buildCollector: what it is made of', () => {
   });
 
   test('a module that asks for what the packed program could not load is refused when the relay starts, by name', () => {
-    const entry = asked => modules({ 'program.ts': "export const run = () => import('./part.ts');\n", 'part.ts': `export * from ${JSON.stringify(asked)};\n` });
+    const entry = (asked: string) => modules({ 'program.ts': "export const run = () => import('./part.ts');\n", 'part.ts': `export * from ${JSON.stringify(asked)};\n` });
     for (const asked of ['../relay/config.ts', './deeper/part.ts', './part', './part.js', 'left-pad', '@scope/package', '/etc/passwd']) {
       assert.throws(() => buildCollector(SERVER, { dir: entry(asked) }), error => {
         assert.ok(error.message.includes('part.ts asks for') && error.message.includes(`"${asked}"`), error.message);

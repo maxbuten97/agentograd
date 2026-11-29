@@ -143,7 +143,7 @@ describe('classifyTool: file details are names, never paths', () => {
       for (const [given] of paths) {
         const { detail } = classifyTool(tool, { [field]: given });
         for (const folder of ['ivan', 'Иван', 'Users', 'home', 'projects', 'проекты', 'fileserver', 'share']) {
-          assert.ok(!detail.includes(folder), `${tool} ${given} gave ${detail}`);
+          assert.ok(!detail!.includes(folder), `${tool} ${given} gave ${detail}`);
         }
       }
     }
@@ -172,9 +172,9 @@ describe('classifyTool: web addresses', () => {
     const result = classifyTool('WebFetch', { url: 'https://user:PASSWORD@example.com:8443/private/path?token=SECRET#fragment' });
     assert.equal(result.kind, 'web');
     assert.equal(result.detailType, 'text');
-    assert.ok(result.detail.includes('example.com'), result.detail);
+    assert.ok(result.detail!.includes('example.com'), result.detail!);
     for (const part of ['user', 'PASSWORD', 'private', 'path', 'token', 'SECRET', 'fragment']) {
-      assert.ok(!result.detail.includes(part), `${part} in ${result.detail}`);
+      assert.ok(!result.detail!.includes(part), `${part} in ${result.detail}`);
     }
   });
 
@@ -182,7 +182,7 @@ describe('classifyTool: web addresses', () => {
     for (const tool of ['WebFetch', 'mcp__playwright__browser_navigate']) {
       const result = classifyTool(tool, { url: `https://${'a'.repeat(5000)}.example/` });
       assertShape(result, tool);
-      assert.ok(result.detail.length <= RELAY_DETAIL_LIMIT, `${tool}: a detail of ${result.detail.length} characters`);
+      assert.ok(result.detail!.length <= RELAY_DETAIL_LIMIT, `${tool}: a detail of ${result.detail!.length} characters`);
     }
   });
 });
@@ -259,7 +259,7 @@ describe('classifyTool: hostile input', () => {
       const result = classifyTool(tool, input);
       assertShape(result, tool);
       assert.equal(typeof result.detail, 'string', `${tool} ${Object.keys(input)}`);
-      assert.ok(result.detail.length <= RELAY_DETAIL_LIMIT, `${tool} ${Object.keys(input)}: a detail of ${result.detail.length} characters`);
+      assert.ok(result.detail!.length <= RELAY_DETAIL_LIMIT, `${tool} ${Object.keys(input)}: a detail of ${result.detail!.length} characters`);
     }
   });
 
@@ -281,8 +281,8 @@ describe('classifyTool: hostile input', () => {
     for (const [tool, input] of cases) {
       const { detail } = classifyTool(tool, input);
       assert.equal(typeof detail, 'string', tool);
-      assert.doesNotMatch(detail, /[\r\n\t]/, `${tool}: ${JSON.stringify(detail)}`);
-      assert.equal(detail, detail.trim(), tool);
+      assert.doesNotMatch(detail!, /[\r\n\t]/, `${tool}: ${JSON.stringify(detail)}`);
+      assert.equal(detail, detail!.trim(), tool);
     }
   });
 
@@ -292,7 +292,7 @@ describe('classifyTool: hostile input', () => {
       const cases = [['Bash', { command: text }], ['Edit', { file_path: `/folder/${text}` }], ['Grep', { pattern: text }], ['WebSearch', { query: text }], ['AskUserQuestion', { questions: [{ question: text }] }]];
       for (const [tool, input] of cases) {
         const { detail } = classifyTool(tool, input);
-        assert.ok(detail.isWellFormed(), `${tool}, ${lead} characters before the emoji: ${JSON.stringify(detail.slice(-4))}`);
+        assert.ok(detail!.isWellFormed(), `${tool}, ${lead} characters before the emoji: ${JSON.stringify(detail!.slice(-4))}`);
       }
     }
   });

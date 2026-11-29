@@ -6,14 +6,14 @@ import { describe, test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
 describe('the camera of the town', () => {
-  let Camera;
-  let WORLD;
+  let Camera: typeof import('../public/js/ui/camera.ts').Camera;
+  let WORLD: typeof import('../public/js/world/map.ts').WORLD;
 
   before(async () => {
     [{ Camera }, { WORLD }] = await Promise.all([import('../public/js/ui/camera.ts'), import('../public/js/world/map.ts')]);
   });
 
-  const actor = (id, mode, x = 100) => ({ id, x, intent: { mode } });
+  const actor = (id: string, mode: string, x = 100) => ({ id, x, intent: { mode } });
   const VIEW = 300;
 
   test('left to itself it watches whoever is most worth watching', () => {
@@ -38,7 +38,7 @@ describe('the camera of the town', () => {
   test('among equals it takes turns, staying with each for a while', () => {
     const camera = new Camera();
     const cast = [actor('a', 'work'), actor('b', 'work'), actor('c', 'sleep'), actor('d', 'work')];
-    const watched = now => {
+    const watched = (now: number) => {
       camera.pick(cast, cast.find(one => one.id === camera.selectedId) || null, now);
       return camera.selectedId;
     };
@@ -179,8 +179,8 @@ describe('the camera of the town', () => {
 });
 
 describe('what the page says in words', () => {
-  let notices;
-  let weather;
+  let notices: typeof import('../public/js/ui/notices.ts');
+  let weather: typeof import('../public/js/sim/weather.ts');
 
   before(async () => {
     [notices, weather] = await Promise.all([import('../public/js/ui/notices.ts'), import('../public/js/sim/weather.ts')]);
@@ -188,7 +188,7 @@ describe('what the page says in words', () => {
 
   const NOON = new Date(2026, 10, 24, 12);
   const overcast = { sky: 'overcast', force: 0, tempC: 3, windKmh: 4, windFrom: 90, cloud: 100, snowCm: 0, south: false, sun: null, offsetMin: 420, at: NOON.getTime() };
-  const agent = (name, more = {}) => ({
+  const agent = (name: string, more = {}) => ({
     kind: 'agent', name, arrived: true, spot: { zone: 'desk' }, intent: { mode: 'work', thinking: true },
     fact: { project: 'shop', phase: 'thinking', apiRetry: null, ended: null }, ...more,
   });
@@ -216,7 +216,7 @@ describe('what the page says in words', () => {
   });
 
   test('an empty town says why it is empty, and what to do about it; a town whose facts have stopped coming says that', () => {
-    const source = (connected, more = {}) => ({ denied: false, connected, lost: false, meta: { collector: { online: false, seenAt: null } }, ...more });
+    const source = (connected: boolean | null, more = {}) => ({ denied: false, connected, lost: false, meta: { collector: { online: false, seenAt: null } }, ...more });
     const notice = town => notices.townNotice({ demo: false, inTelegram: false, residents: 0, source: source(true), ...town });
     const heading = town => (notice(town) || [null])[0];
     assert.equal(notice({ demo: true }), null, 'the demo is never empty');

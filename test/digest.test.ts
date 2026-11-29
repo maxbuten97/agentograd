@@ -61,10 +61,10 @@ describe('the gist of a report', () => {
 
   test('half a character left in the text by a cut is not passed on', () => {
     const half = String.fromCharCode(0xD83D);
-    const gist = digestOf(`Готово ${half} и дальше.`);
+    const gist = digestOf(`Готово ${half} и дальше.`)!;
     assert.equal(gist, gist.toWellFormed());
     assert.match(gist, /^Готово . и дальше\.$/u);
-    assert.equal(digestOf(`${'я'.repeat(399)}😀`), digestOf(`${'я'.repeat(399)}😀`).toWellFormed(), 'nor made by its own cut');
+    assert.equal(digestOf(`${'я'.repeat(399)}😀`), digestOf(`${'я'.repeat(399)}😀`)!.toWellFormed(), 'nor made by its own cut');
   });
 
   test('the gist is the opening of the report: the details under it are left out', () => {
@@ -108,9 +108,9 @@ describe('the gist of a report', () => {
   });
 
   test('sentences are taken whole: the gist ends where one ends, not in the middle', () => {
-    const sentence = n => `Предложение номер ${n} рассказывает о сделанном довольно подробно и занимает место.`;
+    const sentence = (n: number) => `Предложение номер ${n} рассказывает о сделанном довольно подробно и занимает место.`;
     const long = Array.from({ length: 12 }, (_, i) => sentence(i + 1)).join(' ');
-    const gist = digestOf(long);
+    const gist = digestOf(long)!;
     assert.ok(gist.length <= DIGEST_MAX && gist.length > DIGEST_MAX - sentence(1).length - 1, `${gist.length} characters`);
     assert.ok(gist.endsWith('место.'), gist.slice(-30));
     assert.equal(gist, Array.from({ length: gist.split('место.').length - 1 }, (_, i) => sentence(i + 1)).join(' '));
@@ -125,29 +125,29 @@ describe('the gist of a report', () => {
 
   test('a first sentence too long by itself is given as far as it goes, cut between words', () => {
     const endless = `Сделано ${'очень '.repeat(200)}много`;
-    const gist = digestOf(endless);
+    const gist = digestOf(endless)!;
     assert.ok(gist.length <= DIGEST_MAX && gist.length > DIGEST_MAX - 10, `${gist.length} characters`);
     assert.ok(gist.endsWith('очень…'), gist.slice(-20));
-    assert.equal(digestOf('Сверхдлинноесловобезпробелов'.repeat(40)).length, DIGEST_MAX);
-    assert.ok(digestOf(`${'я'.repeat(398)}😀😀`).length <= DIGEST_MAX);
+    assert.equal(digestOf('Сверхдлинноесловобезпробелов'.repeat(40))!.length, DIGEST_MAX);
+    assert.ok(digestOf(`${'я'.repeat(398)}😀😀`)!.length <= DIGEST_MAX);
     assert.equal(digestOf('Одно. Два. Три.', 5), 'Одно.');
     assert.equal(digestOf('Одиннадцать', 5), 'Один…');
   });
 
   test('a gist is a few lines, however short they are', () => {
     const items = Array.from({ length: 30 }, (_, i) => `- п${i + 1}`).join('\n');
-    assert.deepEqual(digestOf(items).split('\n'), ['• п1', '• п2', '• п3', '• п4', '• п5', '• п6']);
+    assert.deepEqual(digestOf(items)!.split('\n'), ['• п1', '• п2', '• п3', '• п4', '• п5', '• п6']);
   });
 
   test('a gist is 400 characters at most, as the person is told, and a relay takes the longest one whole', () => {
     assert.equal(DIGEST_MAX, 400);
-    const longest = digestOf(`${'Слово '.repeat(200)}и конец.`);
+    const longest = digestOf(`${'Слово '.repeat(200)}и конец.`)!;
     assert.ok(longest.length > 390 && longest.length <= 400, `${longest.length} characters`);
-    const tallest = digestOf(Array.from({ length: 30 }, (_, i) => `- ${'пункт '.repeat(9)}${i}`).join('\n'));
+    const tallest = digestOf(Array.from({ length: 30 }, (_, i) => `- ${'пункт '.repeat(9)}${i}`).join('\n'))!;
     assert.equal(tallest.split('\n').length, 6);
     for (const gist of [longest, tallest]) {
       const sheet = { id: 's', role: 'main', phase: 'done', ended: 'completed', lastEventAt: 5, pending: [], recent: [], report: gist };
-      assert.equal(cleanFacts(wire([sheet]), 0)[0].report, gist);
+      assert.equal(cleanFacts(wire([sheet]), 0)![0].report, gist);
     }
   });
 
@@ -169,7 +169,7 @@ describe('the gist of a report', () => {
       // (marks have a meaning where they stand as marks: at the beginning of a line, or around words)
       if (asLines) assert.doesNotMatch(gist, /```|\*\*|__|^#{1,6}\s|^\||^>|<b>/m, report);
       // (a gist is plain text: read as a report in its turn, it loses nothing but its line breaks)
-      assert.equal(digestOf(gist).replace(/\n/g, ' '), gist.replace(/\n/g, ' '), JSON.stringify(gist));
+      assert.equal(digestOf(gist)!.replace(/\n/g, ' '), gist.replace(/\n/g, ' '), JSON.stringify(gist));
     }
     assert.ok(gists > 400, `only ${gists} of the texts had a gist`);
   });
@@ -179,7 +179,7 @@ describe('the gist of a report', () => {
 // Which text of a turn it is the gist of
 // ---------------------------------------------------------------------------------------------
 
-const recapCall = (ms, id, toolId, recap) => call(ms, id, toolId, RECAP_TOOL, { recap });
+const recapCall = (ms: number, id: string, toolId: string, recap: string) => call(ms, id, toolId, RECAP_TOOL, { recap });
 
 const AGENT = { id: 'session-1', role: 'main', parentId: null, title: null, agentType: null, finished: false };
 function sheetOf(entries, identity = AGENT) {
@@ -214,14 +214,14 @@ describe('the report of a turn', () => {
     const entries = [...WORKED, recapCall(3000, 'm2', 't2', RECAP), result(3100, 't2'), request(3200), says(4000, 'm3', LAST_WORDS)];
     assert.equal(reportOf(entries), RECAP);
     // the agent ticks off its plan in the same message as it sums up: in whichever order the two are written
-    const plan = (ms, id) => call(ms, id, 'p1', 'mcp__ccd_turn__update_plan', { advance: true });
+    const plan = (ms: number, id: string) => call(ms, id, 'p1', 'mcp__ccd_turn__update_plan', { advance: true });
     for (const together of [[recapCall(3000, 'm2', 't2', RECAP), plan(3001, 'm2')], [plan(3000, 'm2'), recapCall(3001, 'm2', 't2', RECAP)]]) {
       assert.equal(reportOf([...WORKED, ...together, result(3100, 't2'), result(3101, 'p1'), request(3200), says(4000, 'm3', LAST_WORDS)]), RECAP);
     }
     // a recap is cut like any text when it is long
     const long = `${'Сделано многое. '.repeat(60)}Конец.`;
-    const report = reportOf([...WORKED, recapCall(3000, 'm2', 't2', long), result(3100, 't2'), request(3200), says(4000, 'm3', 'Готово.')]);
-    assert.ok(report.length <= DIGEST_MAX && report.startsWith('Сделано многое. Сделано многое.') && report.endsWith('многое.'), report);
+    const report = reportOf([...WORKED, recapCall(3000, 'm2', 't2', long), result(3100, 't2'), request(3200), says(4000, 'm3', 'Готово.')])!;
+    assert.ok(report.length <= DIGEST_MAX && report.startsWith('Сделано многое. Сделано многое.') && report.endsWith('многое.'), report!);
   });
 
   test('work that goes on after the summing-up is not in it: then the last words are the report', () => {
@@ -261,7 +261,7 @@ describe('the report of a turn', () => {
 
   test('what the harness writes in the agent\'s name is not the agent\'s report', () => {
     // (an answer nobody asked for is closed by the harness with a line of its own)
-    const synthetic = (ms, text) => {
+    const synthetic = (ms: number, text: string) => {
       const entry = says(ms, 'm-synthetic', text, 'stop_sequence');
       return { ...entry, message: { ...entry.message, model: '<synthetic>' } };
     };
@@ -312,9 +312,9 @@ describe('the report of a turn', () => {
   test('only the beginning of very long last words is kept', () => {
     const last = says(3000, 'm2', `Начало отчёта.\n\n${'Подробность. '.repeat(50000)}`);
     // (the one who keeps the words is asked how much it keeps: server/turnReport.ts)
-    const kept = hear(noReport(), last.message, [], true).words.text;
+    const kept = hear(noReport(), last.message, [], true).words!.text;
     assert.ok(kept.length <= 6000, `${kept.length} characters are kept`);
-    assert.equal(reportOf([...WORKED, last]).split('\n')[0], 'Начало отчёта.');
+    assert.equal(reportOf([...WORKED, last])!.split('\n')[0], 'Начало отчёта.');
   });
 });
 
@@ -324,8 +324,8 @@ describe('the report of a turn', () => {
 
 describe('the gist on its way to Telegram', () => {
   const SESSION = '55555555-5555-4555-8555-555555555555';
-  let projectsDir;
-  let base;
+  let projectsDir: string;
+  let base: number;
   let notifierDeps;
 
   before(async () => {
@@ -366,12 +366,12 @@ describe('the gist on its way to Telegram', () => {
   }
 
   /** What the bot is told to say when a relay takes in the two reports of a collector at this level. */
-  function messagesAt(level, also, lastEntries, { watched = false } = {}) {
+  function messagesAt(level: string, also, lastEntries, { watched = false } = {}) {
     const { running, over, endedAt } = readTwice(lastEntries);
     const hub = new Hub({ offlineMs: 45e3, keepMs: 12 * 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 });
     const notifier = inWords(createNotifier(notifierDeps));
-    const receive = (facts, now) => {
-      hub.accept('501', 'pc-1', cleanFacts(wire(redactFacts(facts, level, also)), 0), now);
+    const receive = (facts: object[], now: number) => {
+      hub.accept('501', 'pc-1', cleanFacts(wire(redactFacts(facts, level, also)), 0)!, now);
       return notifier.review('501', hub.view('501', now).agents, now, { watched });
     };
     assert.deepEqual(receive(running, base + 61 * SEC), [], 'a turn that runs is no news');
@@ -427,8 +427,8 @@ describe('the gist on its way to Telegram', () => {
 describe('the collector and --digest', () => {
 
   const SESSION = '66666666-6666-4666-8666-666666666666';
-  let sandbox;
-  let real;
+  let sandbox: string;
+  let real: ReturnType<typeof snapshot>;
   let homes = 0;
 
   before(() => {
@@ -447,7 +447,7 @@ describe('the collector and --digest', () => {
     const file = path.join(home, '.claude', 'projects', 'C--work-shop', `${SESSION}.jsonl`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const start = Date.now() - 3 * MIN;
-    const at = (ms, entry) => ({ ...entry, timestamp: new Date(start + ms).toISOString() });
+    const at = (ms: number, entry) => ({ ...entry, timestamp: new Date(start + ms).toISOString() });
     const entries = [
       at(0, prompt(0)), at(100, request(0)), at(1000, call(0, 'm1', 't1', 'Edit', { file_path: `${SHOP}\\login.js` })), at(60000, result(0, 't1')), at(60100, request(0)),
       at(115000, recapCall(0, 'm2', 't2', RECAP)), at(116000, result(0, 't2')), at(116100, request(0)), at(120000, says(0, 'm3', LAST_WORDS)),
@@ -457,7 +457,7 @@ describe('the collector and --digest', () => {
   }
 
   /** The home of a program started here; its clock is in no place, so the collector asks no weather service anything. */
-  const inHome = home => environment(home, { TZ: 'UTC' });
+  const inHome = (home: string) => environment(home, { TZ: 'UTC' });
 
   /** The collector, run for a moment with the relay played by a function; prints what it pushed, what it said and what it saved. */
   const COLLECTOR = `
@@ -483,7 +483,7 @@ describe('the collector and --digest', () => {
   `;
   const PAIRED = ['--code', 'ag1.test.1.code', '--server', 'http://relay.example.test'];
 
-  function run(t, home, args) {
+  function run(t: test.TestContext, home: string, args) {
     const result = spawnSync(process.execPath, ['-e', COLLECTOR, home, JSON.stringify(args)], { env: inHome(home), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
     if (result.status === NOT_REDIRECTED) {
       t.skip('the home directory of the started program could not be redirected');
@@ -535,7 +535,7 @@ describe('the collector and --digest', () => {
   test('the usage names the switch, and both of its sides together are a mistake', () => {
     const home = path.join(sandbox, `home-${++homes}`);
     fs.mkdirSync(home);
-    const started = args => spawnSync(process.execPath, [path.join(ROOT, 'collector.ts'), ...args], { env: inHome(home), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
+    const started = (args: string[]) => spawnSync(process.execPath, [path.join(ROOT, 'collector.ts'), ...args], { env: inHome(home), cwd: ROOT, encoding: 'utf8', timeout: 60000, windowsHide: true });
     const help = started(['--help']);
     assert.equal(help.status, 0);
     for (const flag of ['--digest', '--no-digest']) assert.ok(help.stdout.includes(flag), flag);

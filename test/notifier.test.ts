@@ -22,9 +22,9 @@ const watched = { watched: true };
 /** Names that exist on every object: a table looked up with them answers with a function. */
 const PROTOTYPE_NAMES = ['constructor', '__proto__', 'toString', 'valueOf', 'hasOwnProperty'];
 
-let deps;
+let deps: Awaited<ReturnType<typeof loadTown>>;
 /** How long an instant call must be pending before it is taken for a wait for approval. */
-let hintMs;
+let hintMs: number;
 
 before(async () => {
   deps = await loadTown();
@@ -34,7 +34,7 @@ before(async () => {
 const notifierWith = (options = {}) => inWords(createNotifier({ ...deps, minTurnMs: MIN_TURN_MS, ...options }));
 
 /** A tool call; like a real one it has an id of its own (here made of what tells the test's calls apart). */
-const call = (kind, tool, at, detail = null, detailType = 'text') => ({ id: `${tool}@${at}`, kind, tool, detail, detailType: detail === null ? null : detailType, at, failed: false });
+const call = (kind: string, tool: string, at: number, detail = null, detailType = 'text') => ({ id: `${tool}@${at}`, kind, tool, detail, detailType: detail === null ? null : detailType, at, failed: false });
 
 /** A fact sheet as server/sessionState.ts toFact builds it. */
 const sheet = (overrides = {}) => ({
@@ -61,7 +61,7 @@ const sheet = (overrides = {}) => ({
 });
 
 /** The model is generating: a turn is running. */
-const thinking = (lastEventAt, overrides = {}) => sheet({ phase: 'thinking', lastEventAt, ...overrides });
+const thinking = (lastEventAt: number, overrides = {}) => sheet({ phase: 'thinking', lastEventAt, ...overrides });
 
 /** Tool calls that have no result yet. */
 const calling = (calls, overrides = {}) => sheet({
@@ -69,27 +69,27 @@ const calling = (calls, overrides = {}) => sheet({
 });
 
 /** The turn is over. */
-const ended = (how, lastEventAt, overrides = {}) => sheet({ phase: 'done', ended: how, lastEventAt, ...overrides });
+const ended = (how: string, lastEventAt, overrides = {}) => sheet({ phase: 'done', ended: how, lastEventAt, ...overrides });
 
-const helperOf = (parentId, finished, lastEventAt) => sheet({
+const helperOf = (parentId: string, finished: boolean, lastEventAt: number) => sheet({
   id: `${parentId}/agent-7`, role: 'sub', parentId, finished, title: 'Look for usages', agentType: 'Explore',
   phase: finished ? 'done' : 'thinking', ended: finished ? 'completed' : null, lastEventAt, turnStartedAt: null,
 });
 
-const kindOf = message => (
+const kindOf = (message: string) => (
   message.startsWith('❓') ? 'question'
     : message.startsWith('🔐') ? 'approval'
       : message.startsWith('✅') ? 'finished'
         : message.startsWith('⚠') ? 'error'
           : `unknown: ${message}`
 );
-const kinds = messages => messages.map(kindOf);
+const kinds = (messages: string[] | undefined) => messages!.map(kindOf);
 
 /** What arrives at the relay: the value after a trip through JSON and the sanitizer. */
 const received = sheets => cleanFacts(JSON.parse(JSON.stringify(sheets)), 0);
 
 describe('notifier: questions', () => {
-  const question = at => call('ask', 'AskUserQuestion', at, 'Which database should I use?');
+  const question = (at: number) => call('ask', 'AskUserQuestion', at, 'Which database should I use?');
 
   test('a pending question gives one message that names the project and the question', () => {
     const notifier = notifierWith();
@@ -515,9 +515,9 @@ describe('notifier: several people', () => {
     ];
     const messages = notifier.review('u1', later, T0 + 51 * SEC, unwatched);
     assert.deepEqual(kinds(messages).sort(), ['approval', 'error', 'finished']);
-    assert.ok(messages.find(message => kindOf(message) === 'approval').includes('blog'));
-    assert.ok(messages.find(message => kindOf(message) === 'finished').includes('docs'));
-    assert.ok(messages.find(message => kindOf(message) === 'error').includes('api'));
+    assert.ok(messages.find(message => kindOf(message) === 'approval')!.includes('blog'));
+    assert.ok(messages.find(message => kindOf(message) === 'finished')!.includes('docs'));
+    assert.ok(messages.find(message => kindOf(message) === 'error')!.includes('api'));
     assert.deepEqual(notifier.review('u1', later, T0 + 52 * SEC, unwatched), []);
   });
 });
@@ -533,7 +533,7 @@ describe('notifier: fact sheets from a hostile collector, as the sanitizer lets 
     for (const name of PROTOTYPE_NAMES) {
       const notifier = notifierWith();
       notifier.review('u1', received([thinking(T0 + SEC)]), T0 + 2 * SEC, unwatched);
-      const broken = received([ended('error', T0 + 45 * SEC, { error: name })]);
+      const broken = received([ended('error', T0 + 45 * SEC, { error: name })])!;
       assert.equal(broken[0].error, name, 'the sanitizer lets the name through as text');
       let messages;
       assert.doesNotThrow(() => {
@@ -546,7 +546,7 @@ describe('notifier: fact sheets from a hostile collector, as the sanitizer lets 
   test('a tool named like a member of Object.prototype does not break the review', () => {
     for (const name of PROTOTYPE_NAMES) {
       const notifier = notifierWith();
-      const waiting = received([calling([call('code', name, T0)])]);
+      const waiting = received([calling([call('code', name, T0)])])!;
       assert.equal(waiting[0].pending[0].tool, name, 'the sanitizer lets the name through as text');
       let messages;
       assert.doesNotThrow(() => {
@@ -558,8 +558,8 @@ describe('notifier: fact sheets from a hostile collector, as the sanitizer lets 
 
   test('every message is text of a length Telegram accepts, whatever the sheet holds', () => {
     const long = 'я&<'.repeat(50000);
-    const hostile = overrides => ({ id: long, title: long, project: long, branch: long, agentType: long, model: long, entrypoint: long, error: long, ...overrides });
-    const longCall = (kind, at) => ({ id: `long-${at}`, kind, tool: long, detail: long, detailType: 'text', at, failed: false });
+    const hostile = (overrides?: { turnStartedAt: number; }) => ({ id: long, title: long, project: long, branch: long, agentType: long, model: long, entrypoint: long, error: long, ...overrides });
+    const longCall = (kind: string, at: number) => ({ id: `long-${at}`, kind, tool: long, detail: long, detailType: 'text', at, failed: false });
     const runs = [
       [received([calling([longCall('ask', T0)], hostile())]), T0 + SEC],
       [received([calling([longCall('code', T0)], hostile())]), T0 + hintMs + SEC],

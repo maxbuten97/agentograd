@@ -31,13 +31,13 @@ function standInPage() {
   const clock = { now: START, perf: 1000 };
   /** what the scenario in progress has registered with the stand-in browser */
   let browser;
-  let font;
-  let GLYPH_H;
+  let font: typeof import('../public/js/gfx/font.ts');
+  let GLYPH_H: number;
   /** where a glyph stands in the font's atlas -> the character it is read as */
   const readAs = new Map();
   let runs = 0;
 
-  function standIn(name, value) {
+  function standIn(name: string, value) {
     replaced.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   }
@@ -259,7 +259,7 @@ function standInPage() {
        * Lets time pass, a tenth of a second at a time: the page's timers run, and it draws. (What the
        * page does once something it waits for has come is not done within this: see `pass`.)
        */
-      run(seconds) {
+      run(seconds: number) {
         for (let i = 0; i < Math.round(seconds * 10); i++) {
           clock.perf += 100;
           clock.now += 100;
@@ -277,7 +277,7 @@ function standInPage() {
        * Lets time pass as `run` does, and between its tenths of a second lets the page go on with
        * what it was waiting for: so it asks the server again when its pause is over.
        */
-      async pass(seconds) {
+      async pass(seconds: number) {
         for (let i = 0; i < Math.round(seconds * 10); i++) {
           page.run(0.1);
           await settled(2);
@@ -304,17 +304,17 @@ function standInPage() {
       /** what the page has complained of (console.warn) */
       warnings: () => browser.warnings,
       /** a thing of the page that it asked for by its name (a sheet over the game): what the page has made of it */
-      named: id => browser.named[id],
+      named: (id: string) => browser.named[id],
       /** what the page has marked on its body (which place it serves, which machine it is shown on) */
       marks: () => ({ ...browser.body.dataset }),
-      press(code) {
+      press(code: string) {
         for (const [type, listener] of browser.listeners.window) {
           if (type === 'keydown') listener({ code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, preventDefault: noop });
         }
         page.run(0.5);
       },
       /** A click at a point of the picture, in game pixels. */
-      click(x, y) {
+      click(x: number, y: number) {
         const pixel = width / browser.screen.width;
         const event = { clientX: (x + 0.5) * pixel, clientY: (y + 0.5) * pixel, pointerId: 1, pointerType: 'mouse' };
         for (const wanted of ['pointerdown', 'pointerup']) {
@@ -333,17 +333,17 @@ function standInPage() {
             last = { text: '', x: glyph.x, y: glyph.y, right: glyph.x - 1, color: glyph.color, scale: glyph.scale };
             found.push(last);
           }
-          last.text += readAs.get(glyph.at) || '\uFFFD';
-          last.right = glyph.x + glyph.w - 1;
+          last!.text += readAs.get(glyph.at) || '\uFFFD';
+          last!.right = glyph.x + glyph.w - 1;
         }
         // (an outline is the same text in near-black, a pixel away in every direction: it is not another text)
         return found.filter(entry => !/^#0{4}[0-9a-f]{2}$/i.test(entry.color) && entry.text.trim());
       },
       /** The texts whose top is at `y`, from left to right; the name of the town, which stands before them where there is room, left out. */
-      row(y) {
+      row(y: number) {
         return page.texts().filter(entry => entry.y === y && entry.text !== read('АГЕНТОГРАД')).sort((a, b) => a.x - b.x).map(entry => entry.text);
       },
-      has(text, where = {}) {
+      has(text: string, where = {}) {
         const wanted = read(text);
         return page.texts().some(entry => entry.text === wanted && (where.y === undefined || entry.y === where.y) && (where.x === undefined || entry.x === where.x));
       },
@@ -356,18 +356,18 @@ function standInPage() {
     return page;
   }
 
-  const agent = id => ({
+  const agent = (id: string) => ({
     id, role: 'main', parentId: null, title: 'Задача', agentType: null, finished: false, project: 'shop', branch: 'main', model: 'claude-fable-5-2', entrypoint: 'cli',
     phase: 'done', ended: 'completed', endId: `end-${id}`, error: null, activity: null, pending: [], apiRetry: null, lastEventAt: START - 60e3, turnStartedAt: null, recent: [], turn: { calls: 0, failed: 0, files: 0 },
   });
   /** An overcast +3° in a city whose clock is `offsetMin` ahead of UTC. */
-  const overcast = offsetMin => ({
+  const overcast = (offsetMin: number | null) => ({
     sky: 'overcast', force: 0, tempC: 3, windKmh: 4, windFrom: 93, cloud: 100, snowCm: 0, south: false,
     sun: offsetMin === null ? null : { rise: 9, set: 17.5, offsetMin }, offsetMin, at: START - 5 * 60e3,
   });
-  const clockAt = date => `${WEEKDAYS[date.getUTCDay()]} ${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`;
+  const clockAt = (date: Date) => `${WEEKDAYS[date.getUTCDay()]} ${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`;
   /** What a clock that is `offsetMin` ahead of UTC shows at the moment the stand-in clock is at. */
-  const clockThere = offsetMin => clockAt(new RealDate(clock.now + offsetMin * 60e3));
+  const clockThere = (offsetMin: number) => clockAt(new RealDate(clock.now + offsetMin * 60e3));
   const clockHere = () => clockThere(-new RealDate(clock.now).getTimezoneOffset());
   /** A city three hours ahead of this computer, wherever the tests are run: its clock is not the device's. */
   const AHEAD = -new RealDate(START).getTimezoneOffset() + 180;

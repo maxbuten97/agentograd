@@ -38,7 +38,7 @@ describe('relay/local.ts: the key of this computer', () => {
 });
 
 describe('relay/local.ts: the word of the moment', () => {
-  const from = (id, more = {}) => ({ id, is_bot: false, ...more });
+  const from = (id: number, more = {}) => ({ id, is_bot: false, ...more });
 
   test('whoever sends it is the person of the computer: once; then the word is another, and the old one is a word like any other', () => {
     const local = createLocal({ botToken: TOKEN });
@@ -81,15 +81,15 @@ describe('relay/local.ts: the word of the moment', () => {
     assert.deepEqual(named({ first_name: '  Анна  ', username: ' anna_k ' }), { id: '9', name: 'Анна', username: 'anna_k' });
     assert.deepEqual(named({ first_name: '   ', username: '' }), { id: '9', name: null, username: null });
     assert.deepEqual(named({ first_name: { toString: () => 'x' }, username: 42 }), { id: '9', name: null, username: null });
-    const long = named({ first_name: 'я'.repeat(500), username: 'u'.repeat(500) });
-    assert.deepEqual([long.name.length, long.username.length], [64, 64]);
+    const long = named({ first_name: 'я'.repeat(500), username: 'u'.repeat(500) })!;
+    assert.deepEqual([long.name!.length, long.username!.length], [64, 64]);
   });
 });
 
 describe('a relay on the computer of its person (end to end; Telegram is played by a function)', () => {
-  let sandbox;
-  let relay;
-  let key;
+  let sandbox: string;
+  let relay: Awaited<ReturnType<typeof botRelay>>;
+  let key: string;
 
   before(async () => {
     sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-local-'));
@@ -102,14 +102,14 @@ describe('a relay on the computer of its person (end to end; Telegram is played 
     await removeFolder(sandbox);
   });
 
-  const asked = async (pathname, method, authorization) => {
+  const asked = async (pathname: string, method: string, authorization: string | undefined) => {
     const response = await fetch(`${relay.base}${pathname}`, { method, headers: authorization ? { authorization } : {}, signal: AbortSignal.timeout(5000) });
     return { status: response.status, body: await response.json() };
   };
   const link = async () => (await asked('/api/local/link', 'GET', key)).body;
   const take = async () => (await asked('/api/local/link/take', 'POST', key)).body;
   /** Waits until the bot has sent somebody a message that matches. */
-  async function told(chat, pattern, ms = 10000) {
+  async function told(chat: number, pattern: RegExp, ms = 10000) {
     for (const deadline = Date.now() + ms; ;) {
       const found = relay.sent().filter(message => String(message.chat) === String(chat)).find(message => pattern.test(message.text));
       if (found) return found.text;

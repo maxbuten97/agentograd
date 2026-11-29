@@ -35,43 +35,43 @@ const RETRYING = '44444444-4444-4444-8444-444444444444';
 const QUESTION = 'Какую базу данных использовать: PostgreSQL или SQLite?';
 const SHOP = 'C:\\Users\\ivan\\projects\\shop';
 
-const kindOf = message => (
+const kindOf = (message: string) => (
   message.startsWith('❓') ? 'question'
     : message.startsWith('🔐') ? 'approval'
       : message.startsWith('✅') ? 'finished'
         : message.startsWith('⚠') ? 'error'
           : `unknown: ${message}`
 );
-const kinds = messages => messages.map(kindOf);
+const kinds = (messages: string[]) => messages.map(kindOf);
 
-let projectsDir;
+let projectsDir: string;
 /** The moment the transcripts below start at: two minutes before the tests run. */
-let base;
-let now;
+let base: number;
+let now: number;
 /** Fact sheets as the collector reads them from the transcripts. */
 let facts;
 let notifierDeps;
 
 /** Writes the transcripts of four sessions the way Claude Code lays them out on disk. */
 function writeTranscripts() {
-  const iso = ms => new Date(base + ms).toISOString();
-  const context = cwd => ({ cwd, gitBranch: 'feature/login', entrypoint: 'cli' });
-  const prompt = (ms, cwd, text) => ({ type: 'user', timestamp: iso(ms), ...context(cwd), origin: { kind: 'human' }, message: { role: 'user', content: text } });
-  const request = ms => ({ type: 'api-request', timestamp: iso(ms) });
-  const toolUse = (ms, cwd, calls) => ({
+  const iso = (ms: number) => new Date(base + ms).toISOString();
+  const context = (cwd: string) => ({ cwd, gitBranch: 'feature/login', entrypoint: 'cli' });
+  const prompt = (ms: number, cwd: string, text: string) => ({ type: 'user', timestamp: iso(ms), ...context(cwd), origin: { kind: 'human' }, message: { role: 'user', content: text } });
+  const request = (ms: number) => ({ type: 'api-request', timestamp: iso(ms) });
+  const toolUse = (ms: number, cwd: string, calls) => ({
     type: 'assistant', timestamp: iso(ms), ...context(cwd),
     message: { role: 'assistant', model: 'claude-fable-5-2', stop_reason: 'tool_use', content: calls.map(([id, name, input]) => ({ type: 'tool_use', id, name, input })) },
   });
-  const toolResult = (ms, cwd, id, isError = false) => ({
+  const toolResult = (ms: number, cwd: string, id: string, isError = false) => ({
     type: 'user', timestamp: iso(ms), ...context(cwd),
     message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: 'output' }] },
   });
-  const answer = (ms, cwd, text) => ({
+  const answer = (ms: number, cwd: string, text: string) => ({
     type: 'assistant', timestamp: iso(ms), ...context(cwd),
     message: { role: 'assistant', model: 'claude-fable-5-2', stop_reason: 'end_turn', content: [{ type: 'text', text }] },
   });
 
-  const write = (file, entries) => {
+  const write = (file: string, entries) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, entries.map(entry => `${JSON.stringify(entry)}\n`).join(''));
   };
@@ -159,7 +159,7 @@ after(() => {
   fs.rmSync(projectsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-const byId = id => facts.find(fact => fact.id === id);
+const byId = (id: string) => facts.find(fact => fact.id === id);
 
 describe('pipeline: from the collector to the relay', () => {
   test('the collector reads the transcripts as expected (the tests below rest on this)', () => {
@@ -191,13 +191,13 @@ describe('pipeline: from the collector to the relay', () => {
     const shift = -7 * MIN - 123;
     // (everything the watcher knows, as a collector that keeps nothing back sends it)
     const sent = outgoing(facts, { detail: 'full', digest: true }, null);
-    const cleaned = cleanFacts(wire(sent), shift);
-    const asking = cleaned.find(fact => fact.id === ASKING);
+    const cleaned = cleanFacts(wire(sent), shift)!;
+    const asking = cleaned.find(fact => fact.id === ASKING)!;
     assert.equal(asking.lastEventAt, byId(ASKING).lastEventAt + shift);
     assert.equal(asking.turnStartedAt, base + shift);
     assert.deepEqual(asking.recent.map(item => item.at), byId(ASKING).recent.map(item => item.at + shift));
     assert.deepEqual(asking.pending.map(item => item.at), byId(ASKING).pending.map(item => item.at + shift));
-    assert.equal(cleaned.find(fact => fact.id === RETRYING).apiRetry.at, base + 40000 + shift);
+    assert.equal(cleaned.find(fact => fact.id === RETRYING)!.apiRetry!.at, base + 40000 + shift);
     const timeless = sheets => JSON.parse(JSON.stringify(sheets, (key, value) => (['at', 'lastEventAt', 'turnStartedAt'].includes(key) ? undefined : value)));
     assert.deepEqual(timeless(cleaned), timeless(sent));
   });
@@ -224,11 +224,11 @@ describe('pipeline: from the collector to the relay', () => {
 
 describe('pipeline: from the transcripts to the messages', () => {
   /** One report of the collector, taken in by a relay. */
-  function relayWith(level, shift = 0) {
+  function relayWith(level: string, shift = 0) {
     const hub = new Hub(HUB_LIMITS);
     const notifier = inWords(createNotifier(notifierDeps));
-    const receive = (userId, machineId, relayNow, clockShift = shift) => {
-      hub.accept(userId, machineId, cleanFacts(wire(redactFacts(facts, level)), clockShift), relayNow);
+    const receive = (userId: string, machineId: string, relayNow: number, clockShift = shift) => {
+      hub.accept(userId, machineId, cleanFacts(wire(redactFacts(facts, level)), clockShift)!, relayNow);
       return notifier.review(userId, hub.view(userId, relayNow).agents, relayNow, { watched: hub.isWatched(userId) });
     };
     return { hub, notifier, receive };
@@ -261,7 +261,7 @@ describe('pipeline: from the transcripts to the messages', () => {
   test('the sessions that are finished, supervising or retrying give no message when first seen', () => {
     const relay = relayWith('full');
     const others = facts.filter(fact => fact.id !== ASKING);
-    relay.hub.accept('501', 'machine-1', cleanFacts(wire(others), 0), now);
+    relay.hub.accept('501', 'machine-1', cleanFacts(wire(others), 0)!, now);
     assert.deepEqual(relay.notifier.review('501', relay.hub.view('501', now).agents, now, unwatched), []);
   });
 
@@ -295,10 +295,10 @@ describe('pipeline: from the transcripts to the messages', () => {
     const shop = facts.filter(fact => fact.project === 'shop');
     const blog = facts.filter(fact => fact.project === 'blog');
     assert.ok(shop.length >= 2 && blog.length >= 2);
-    hub.accept('anna', 'pc', cleanFacts(wire(shop), 0), now);
-    hub.accept('boris', 'pc', cleanFacts(wire(blog), 0), now);
+    hub.accept('anna', 'pc', cleanFacts(wire(shop), 0)!, now);
+    hub.accept('boris', 'pc', cleanFacts(wire(blog), 0)!, now);
 
-    const round = at => Object.fromEntries([...hub.reports(at)].map(([userId, view]) => [userId, notifier.review(userId, view.agents, at, { watched: hub.isWatched(userId) })]));
+    const round = (at: number) => Object.fromEntries([...hub.reports(at)].map(([userId, view]) => [userId, notifier.review(userId, view.agents, at, { watched: hub.isWatched(userId) })]));
     const first = round(now);
     assert.deepEqual(Object.keys(first).sort(), ['anna', 'boris']);
     assert.deepEqual(kinds(first.anna), ['question']);
@@ -307,7 +307,7 @@ describe('pipeline: from the transcripts to the messages', () => {
 
     // Boris's helper finishes: his supervised turn is over, and it is his message alone
     const finishedBlog = blog.map(fact => (fact.role === 'sub' ? { ...fact, finished: true } : fact));
-    hub.accept('boris', 'pc', cleanFacts(wire(finishedBlog), 0), now + SEC);
+    hub.accept('boris', 'pc', cleanFacts(wire(finishedBlog), 0)!, now + SEC);
     const second = round(now + SEC);
     assert.deepEqual(second.anna, []);
     assert.doesNotMatch(second.boris.join('\n'), /shop|PostgreSQL/);

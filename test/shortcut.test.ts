@@ -63,7 +63,7 @@ describe('keeper/shortcut.ts: a shortcut in one of the person\'s own folders', (
 
   test('made, read, written anew and removed, in each place of a profile whose name has spaces and Russian letters', { skip }, () => {
     for (const place of PLACES) {
-      const link = path.join(profile.folders[place], LINK_NAME);
+      const link = path.join(profile.folders![place], LINK_NAME);
       assert.equal(shortcut.read(place, LINK_NAME), null, place);
       assert.equal(shortcut.remove(place, LINK_NAME), null, `${place}: nothing to remove`);
 
@@ -77,7 +77,7 @@ describe('keeper/shortcut.ts: a shortcut in one of the person\'s own folders', (
       assert.deepEqual(shortcut.read(place, LINK_NAME), { link, target: keeper.node, args: `"${keeper.script}" open`, cwd: keeper.cwd, window: 7, icon: `${emblem},0` });
 
       // other files of the folder are nobody's business
-      const other = path.join(profile.folders[place], 'Другое.lnk');
+      const other = path.join(profile.folders![place], 'Другое.lnk');
       fs.writeFileSync(other, 'x');
       assert.deepEqual(shortcut.remove(place, LINK_NAME), { link });
       assert.deepEqual([fs.existsSync(link), fs.existsSync(other)], [false, true]);
@@ -85,15 +85,15 @@ describe('keeper/shortcut.ts: a shortcut in one of the person\'s own folders', (
       assert.equal(shortcut.remove(place, LINK_NAME), null);
     }
     // each place is a folder of its own: what was done in one left the others alone
-    for (const place of PLACES) assert.equal(fs.existsSync(path.join(profile.folders[place], 'Другое.lnk')), true, place);
+    for (const place of PLACES) assert.equal(fs.existsSync(path.join(profile.folders![place], 'Другое.lnk')), true, place);
   });
 
   test('a profile without the folder of a place: nothing is made, read or removed there, and that is said', { skip }, () => {
     // (from the innermost: the Startup folder is inside that of the programs)
     for (const place of PLACES) {
-      fs.rmSync(profile.folders[place], { recursive: true });
+      fs.rmSync(profile.folders![place], { recursive: true });
       for (const act of [() => shortcut.read(place, LINK_NAME), () => shortcut.remove(place, LINK_NAME), () => shortcut.write(place, LINK_NAME, says)]) assert.throws(act, noFolder(place));
-      assert.equal(fs.existsSync(profile.folders[place]), false, `${place}: no folder was made for it`);
+      assert.equal(fs.existsSync(profile.folders![place]), false, `${place}: no folder was made for it`);
     }
     assert.match(shortcut.PLACES.Startup, /автозагрузки/);
     assert.match(shortcut.PLACES.DesktopDirectory, /рабочего стола/);
@@ -102,7 +102,7 @@ describe('keeper/shortcut.ts: a shortcut in one of the person\'s own folders', (
 
   test('when Windows does not let it be made, that is said in words', { skip }, () => {
     // (something else stands where the shortcut would be: a folder of its name)
-    fs.mkdirSync(path.join(profile.folders.DesktopDirectory, LINK_NAME));
+    fs.mkdirSync(path.join(profile.folders!.DesktopDirectory, LINK_NAME));
     assert.throws(() => shortcut.write('DesktopDirectory', LINK_NAME, says), error => {
       assert.ok(error instanceof shortcut.Failed, String(error));
       assert.ok(error.message.includes(LINK_NAME) && !error.message.includes('CLIXML') && !error.message.includes('AGENTOGRAD-TROUBLE'), error.message);
@@ -118,8 +118,8 @@ describe('keeper/shortcut.ts: a shortcut in one of the person\'s own folders', (
     // the script's own name for the shortcut it has just made.)
     const hostileNote = 'x"; Remove-Item -LiteralPath $link; $(Remove-Item -LiteralPath $link) \'';
     shortcut.write('Startup', LINK_NAME, { target: keeper.node, args: hostile, cwd: keeper.cwd, note: hostileNote });
-    assert.deepEqual(fs.readdirSync(profile.folders.Startup), [LINK_NAME], 'the shortcut is there');
-    assert.equal(shortcut.read('Startup', LINK_NAME).args, hostile, 'kept as it is, as text');
+    assert.deepEqual(fs.readdirSync(profile.folders!.Startup), [LINK_NAME], 'the shortcut is there');
+    assert.equal(shortcut.read('Startup', LINK_NAME)!.args, hostile, 'kept as it is, as text');
     assert.equal(fs.existsSync(marker), false, 'and nothing of it was run');
   });
 
@@ -154,19 +154,19 @@ describe('keeper/autostart.ts: the shortcut that starts the keeper when the pers
   });
 
   test('switched on, read, switched on again with other programs, and off: one shortcut, in the Startup folder and nowhere else', { skip }, () => {
-    const link = path.join(profile.folders.Startup, 'Агентоград.lnk');
+    const link = path.join(profile.folders!.Startup, 'Агентоград.lnk');
     assert.equal(autostart.read(), null);
     assert.equal(autostart.disable(), null, 'nothing to switch off');
 
     assert.deepEqual(autostart.enable(autostart.shortcutFor({ ...keeper, names: [] })), { link });
     assert.deepEqual(autostart.read(), { link, target: keeper.node, args: '"C:\\Мои проекты\\Агентоград\\keeper.ts" start', cwd: keeper.cwd, window: 7, icon: ',0' });
     autostart.enable(autostart.shortcutFor({ ...keeper, names: ['server'] }));
-    assert.equal(autostart.read().args, '"C:\\Мои проекты\\Агентоград\\keeper.ts" start server');
-    assert.deepEqual(fs.readdirSync(profile.folders.Startup), ['Агентоград.lnk']);
-    assert.deepEqual([fs.readdirSync(profile.folders.DesktopDirectory), fs.readdirSync(profile.folders.Programs)], [[], ['Startup']], 'the desktop and the Start menu were left alone');
+    assert.equal(autostart.read()!.args, '"C:\\Мои проекты\\Агентоград\\keeper.ts" start server');
+    assert.deepEqual(fs.readdirSync(profile.folders!.Startup), ['Агентоград.lnk']);
+    assert.deepEqual([fs.readdirSync(profile.folders!.DesktopDirectory), fs.readdirSync(profile.folders!.Programs)], [[], ['Startup']], 'the desktop and the Start menu were left alone');
 
     assert.deepEqual(autostart.disable(), { link });
-    assert.deepEqual(fs.readdirSync(profile.folders.Startup), []);
+    assert.deepEqual(fs.readdirSync(profile.folders!.Startup), []);
     assert.equal(autostart.read(), null);
   });
 });
@@ -189,8 +189,8 @@ describe('keeper/desktop.ts: the shortcuts a person opens the town by', () => {
 
   test('switched on: «Агентоград» on the desktop and in the Start menu, with the emblem; off: both are gone', { skip }, () => {
     const emblem = emblemFile();
-    const onDesktop = path.join(profile.folders.DesktopDirectory, 'Агентоград.lnk');
-    const inMenu = path.join(profile.folders.Programs, 'Агентоград.lnk');
+    const onDesktop = path.join(profile.folders!.DesktopDirectory, 'Агентоград.lnk');
+    const inMenu = path.join(profile.folders!.Programs, 'Агентоград.lnk');
     assert.deepEqual(desktop.read(), []);
     assert.deepEqual(desktop.disable(), [], 'nothing to switch off');
 
@@ -198,13 +198,13 @@ describe('keeper/desktop.ts: the shortcuts a person opens the town by', () => {
     assert.deepEqual(desktop.enable(what), [{ place: 'на рабочем столе', link: onDesktop }, { place: 'в меню «Пуск»', link: inMenu }]);
     const each = { target: keeper.node, args: '"C:\\Мои проекты\\Агентоград\\keeper.ts" open', cwd: keeper.cwd, window: 7, icon: `${emblem},0` };
     assert.deepEqual(desktop.read(), [{ place: 'на рабочем столе', link: onDesktop, ...each }, { place: 'в меню «Пуск»', link: inMenu, ...each }]);
-    assert.deepEqual(fs.readdirSync(profile.folders.Startup), [], 'the Startup folder was left alone');
+    assert.deepEqual(fs.readdirSync(profile.folders!.Startup), [], 'the Startup folder was left alone');
 
     // only one of them is left (the person threw the other away): that one is told of, and removed
     fs.rmSync(onDesktop);
     assert.deepEqual(desktop.read().map(found => found.place), ['в меню «Пуск»']);
     assert.deepEqual(desktop.disable(), [{ place: 'в меню «Пуск»', link: inMenu }]);
-    assert.deepEqual([fs.readdirSync(profile.folders.DesktopDirectory), fs.readdirSync(profile.folders.Programs)], [[], ['Startup']]);
+    assert.deepEqual([fs.readdirSync(profile.folders!.DesktopDirectory), fs.readdirSync(profile.folders!.Programs)], [[], ['Startup']]);
     assert.deepEqual(desktop.disable(), []);
   });
 });

@@ -26,7 +26,7 @@ import { pack, unpack } from '../keeper/pak.ts';
 import { GEOCODING, FORECAST } from '../testkit/weather.ts';
 import { ROOT, SETTINGS_NAME, REAL_SETTINGS, pause, freePort, environment, start, snapshot, removeFolder, botRelay } from '../testkit/programs.ts';
 
-let sandbox;
+let sandbox: string;
 let folders = 0;
 let real;
 
@@ -48,7 +48,7 @@ function folder(name = 'folder') {
 }
 
 /** Waits until something has happened; fails when it has not in time. */
-async function until(happened, what, ms = 15000) {
+async function until(happened, what: string, ms = 15000) {
   for (const deadline = Date.now() + ms; !(await happened());) {
     assert.ok(Date.now() < deadline, `it did not happen in ${ms} ms: ${what}`);
     await pause(50);
@@ -202,7 +202,7 @@ async function ownTown({ zone = 'UTC', secrets = null, kept = true, env: more = 
   fs.writeFileSync(stage, WEATHER_STAGE);
 
   /** (`busy`: while it is set, the stand-in keeper takes its time over starting programs anew: until it is settled) */
-  const keeper = { asked: [], states: { server: 'running', tunnel: 'refused', collector: 'refused' }, pipe: null, busy: null };
+  const keeper = { asked: [] as string[], states: { server: 'running', tunnel: 'refused', collector: 'refused' }, pipe: null as Awaited<ReturnType<typeof listen>> | null, busy: null };
   if (kept) {
     keeper.pipe = await listen(state, async (question, said) => {
       keeper.asked.push(question === 'restart' ? `restart ${said.programs.join(' ')}` : question);
@@ -221,7 +221,7 @@ async function ownTown({ zone = 'UTC', secrets = null, kept = true, env: more = 
     assert.fail(`the town did not start:\n${town.printed()}`);
   }
   const origin = `http://127.0.0.1:${port}`;
-  const get = async pathname => {
+  const get = async (pathname: string) => {
     const response = await fetch(`${base}${pathname}`, { signal: AbortSignal.timeout(20000) });
     return { status: response.status, body: await response.json() };
   };
@@ -253,13 +253,13 @@ async function ownTown({ zone = 'UTC', secrets = null, kept = true, env: more = 
     secrets: () => (fs.existsSync(secretsFile) ? fs.readFileSync(secretsFile, 'utf8') : null),
     async end() {
       await town.end();
-      if (keeper.pipe) await new Promise(resolve => keeper.pipe.close(resolve));
+      if (keeper.pipe) await new Promise(resolve => keeper.pipe!.close(resolve));
     },
   };
 }
 
 describe('server/setup.ts: what the page of the town is told, and who may change anything', () => {
-  let it;
+  let it: Awaited<ReturnType<typeof ownTown>>;
   before(async () => {
     it = await ownTown({ kept: false });
   });
@@ -314,7 +314,7 @@ describe('server/setup.ts: what the page of the town is told, and who may change
     assert.equal((await it.post('/api/setup/city', { city: 'x'.repeat(5000) })).status, 413, 'more than a page of the town sends');
     // (the town answers nobody who calls it by a name that is not this computer's: a page of another
     // site that was given this computer's address under its own name)
-    const calledAs = host => new Promise((resolve, reject) => {
+    const calledAs = (host: string) => new Promise((resolve, reject) => {
       http.get({ host: '127.0.0.1', port: it.port, path: '/api/setup', headers: { host } }, response => {
         response.resume();
         resolve(response.statusCode);
@@ -337,7 +337,7 @@ describe('server/setup.ts: what the page of the town is told, and who may change
 });
 
 describe('server/setup.ts: the city of the weather', () => {
-  let it;
+  let it: Awaited<ReturnType<typeof ownTown>>;
   before(async () => {
     it = await ownTown();
   });
@@ -416,7 +416,7 @@ describe('server/setup.ts: the city of the weather', () => {
 });
 
 describe('server/setup.ts: the city, on a computer whose clock is in the zone of a place', () => {
-  let it;
+  let it: Awaited<ReturnType<typeof ownTown>>;
   before(async () => {
     it = await ownTown({ zone: 'Europe/Berlin' });
   });
@@ -440,7 +440,7 @@ describe('server/setup.ts: the city, on a computer whose clock is in the zone of
 });
 
 describe('server/setup.ts: a bot of one\'s own', () => {
-  let it;
+  let it: Awaited<ReturnType<typeof ownTown>>;
   before(async () => {
     it = await ownTown({ secrets: '# of the person\nAGENTOGRAD_MAX_USERS=3\n' });
   });
@@ -545,7 +545,7 @@ describe('server/setup.ts: where there is no keeper, or one that keeps other pro
     assert.deepEqual([it.saved().detail, it.secrets()], ['none', null], 'neither of the refused ones did anything');
     // (asking how things stand is no change: it is answered meanwhile)
     assert.equal((await it.told()).sending.detail, 'none');
-    done();
+    done!();
     it.keeper.busy = null;
     assert.deepEqual([(await first).status, (await first).body.said], [200, 'Сохранено.']);
     const third = await it.post('/api/setup/sending', { detail: 'full' });
@@ -568,8 +568,8 @@ describe('server/setup.ts: where there is no keeper, or one that keeps other pro
 });
 
 describe('server/setup.ts: this computer in Telegram (the relay runs for real; Telegram is played by a function)', () => {
-  let relay;
-  let it;
+  let relay: Awaited<ReturnType<typeof botRelay>>;
+  let it: Awaited<ReturnType<typeof ownTown>>;
   const anna = { id: 5005, first_name: 'Анна', username: 'anna_k' };
 
   before(async () => {
@@ -591,7 +591,7 @@ describe('server/setup.ts: this computer in Telegram (the relay runs for real; T
    * it, to the last thing it does (asking the keeper to start the collector anew). A test that goes
    * on before that would find that asking among its own.
    */
-  async function tiedBy(link, person) {
+  async function tiedBy(link, person: { id: number; first_name: string; username: string; } | { id: number; first_name: string; }) {
     it.keeper.asked.length = 0;
     relay.write(`/start ${new URL(link).searchParams.get('start')}`, person);
     await until(() => it.saved() && it.saved().code, 'the collector was given a code');
@@ -698,8 +698,8 @@ describe('server/setup.ts: this computer in Telegram (the relay runs for real; T
 
   test('a letter as the person\'s own word: their rule is among their rules of Claude Code while the switch is on, and goes with the letters', async () => {
     const rule = path.join(it.home, '.claude', 'rules', 'agentograd-letters.md');
-    const signIn = () => /^Мой знак: ([0-9a-f-]{19})$/m.exec(fs.readFileSync(rule, 'utf8'))[1];
-    const word = on => it.post('/api/setup/word', { on });
+    const signIn = () => /^Мой знак: ([0-9a-f-]{19})$/m.exec(fs.readFileSync(rule, 'utf8'))![1];
+    const word = (on: boolean) => it.post('/api/setup/word', { on });
 
     // where letters are not taken there is nothing to give the word to
     const early = await word(true);

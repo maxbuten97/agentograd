@@ -10,8 +10,8 @@ const T0 = 1800000000000;
 const SEC = 1000;
 const MIN = 60 * SEC;
 
-let statusOf;
-let hintMs;
+let statusOf: ReturnType<typeof createStatusLine>;
+let hintMs: number;
 
 before(async () => {
   const town = await loadTown();
@@ -19,7 +19,7 @@ before(async () => {
   hintMs = town.tiers.blockedHintMs;
 });
 
-const call = (kind, tool, detail = null, detailType = 'text') => ({ id: `${tool}-1`, kind, tool, detail, detailType: detail === null ? null : detailType, at: T0, failed: false });
+const call = (kind: string, tool: string | null, detail = null, detailType = 'text') => ({ id: `${tool}-1`, kind, tool, detail, detailType: detail === null ? null : detailType, at: T0, failed: false });
 
 const sheet = (overrides = {}) => ({
   id: 'session-1', role: 'main', parentId: null, title: null, agentType: null, finished: false, project: 'shop', branch: 'main',
@@ -64,7 +64,7 @@ test('an instant call that stays pending is told as a probable wait for approval
 });
 
 test('after the turn: how it ended and how long ago', () => {
-  const done = how => sheet({ phase: 'done', ended: how, error: how === 'error' ? 'rate_limit' : null });
+  const done = (how: string) => sheet({ phase: 'done', ended: how, error: how === 'error' ? 'rate_limit' : null });
   assert.equal(statusOf(done('completed'), [], T0 + 6 * MIN), 'закончил ход, ждёт новую задачу, 6 мин назад');
   assert.equal(statusOf(done('completed'), [], T0 + 5 * 60 * MIN + 9 * MIN), 'закончил ход, ждёт новую задачу, 5 ч 9 мин назад');
   assert.equal(statusOf(done('interrupted'), [], T0 + 40 * SEC), 'остановлен вами, 40 с назад');

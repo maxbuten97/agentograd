@@ -145,11 +145,11 @@ describe('the page, as a person reads it', () => {
   test('the help window says whose weather it is and how to change that, and cuts nothing short: long lines are broken', async () => {
     for (const [place, how] of [['Томск', {}], ['Петропавловск-Камчатский', {}], ['Ростов-на-Дону', { telegram: true, touch: true, window: [375, 812, 2] }], [null, { telegram: true, touch: true, window: [375, 812, 2] }], [null, {}]]) {
       const page = await open(how);
-      const also = how.telegram ? { collector: { online: true, seenAt: START }, settings: { notify: false, botCanWrite: false } } : {};
+      const also = how!.telegram ? { collector: { online: true, seenAt: START }, settings: { notify: false, botCanWrite: false } } : {};
       await page.tell({ agents: [agent('s1')], day: null, weather: overcast(AHEAD), place, ...also });
       page.press('KeyH');
       const help = helpOf(page);
-      const label = `${place || 'no city told'}, ${how.telegram ? 'a phone in Telegram' : 'this computer'}`;
+      const label = `${place || 'no city told'}, ${how!.telegram ? 'a phone in Telegram' : 'this computer'}`;
       const width = Math.min(page.width - 8, 300);
       for (const line of help.lines) {
         assert.ok(!line.text.includes(read('…')), `${label}: cut short: ${line.text}`);
@@ -158,12 +158,12 @@ describe('the page, as a person reads it', () => {
       assert.ok(help.text.includes(read('(OPEN-METEO.COM)')), `${label}: ${help.text}`);
       if (place) assert.ok(help.text.replace(/\s/g, '').includes(read(place).replace(/\s/g, '')), `${label}: the city is named`);
       // where the city is said: on this computer, in the settings the cog-wheel opens; for a town in Telegram, to the collector
-      const where = how.telegram ? 'СБОРЩИК С --CITY ГОРОД' : 'КНОПКА ⚙ ВВЕРХУ';
-      const advice = place || !how.telegram ? where : '--SHOW-CITY';
+      const where = how!.telegram ? 'СБОРЩИК С --CITY ГОРОД' : 'КНОПКА ⚙ ВВЕРХУ';
+      const advice = place || !how!.telegram ? where : '--SHOW-CITY';
       assert.ok(help.text.includes(read(advice)), `${label}: ${advice} is not in: ${help.text}`);
       assert.equal(help.text.includes(read('NODE SERVER.JS')), false, `${label}: nobody is sent to a command line for the city of this computer`);
       assert.equal(help.text.includes(read('W ПОГОДА')), false, 'no key picks the weather');
-      if (!how.touch) assert.ok(help.text.includes(read('P НАСТРОЙКИ')), `${label}: the key of the window is named`);
+      if (!how!.touch) assert.ok(help.text.includes(read('P НАСТРОЙКИ')), `${label}: the key of the window is named`);
 
       // without any weather the window says how to get one, whole
       await page.tell({ agents: [agent('s1')], day: null, weather: null, place, ...also });

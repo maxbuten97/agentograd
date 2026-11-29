@@ -11,7 +11,7 @@ import { redactFacts, LEVELS } from '../server/redact.ts';
 
 const T = 1800000000000;
 
-const call = (kind, tool, detail, detailType, at = T, failed = false) => ({ kind, tool, detail, detailType, at, failed });
+const call = (kind: string, tool: string | null, detail: string | null, detailType: string | number | boolean | string[] | { is: string; } | null | undefined, at = T, failed = false) => ({ kind, tool, detail, detailType, at, failed });
 
 const EDIT = call('code', 'Edit', 'NAME_FILE.js', 'file', T - 9000);
 const READ = call('research', 'Read', 'NAME_OTHER_FILE.md', 'file', T - 8000);
@@ -138,8 +138,8 @@ describe('redactFacts: levels', () => {
     const [alone, itsHelper] = redactFacts([main(), helper()], 'names');
     assert.equal(alone.title, null);
     assert.equal(itsHelper.title, null, 'the task of a helper is free text as well');
-    assert.equal(alone.activity.detail, null, 'the question');
-    assert.equal(itsHelper.activity.detail, null, 'the command');
+    assert.equal(alone.activity!.detail, null, 'the question');
+    assert.equal(itsHelper.activity!.detail, null, 'the command');
     assert.doesNotMatch(JSON.stringify([alone, itsHelper]), /TEXT_/);
   });
 
@@ -163,7 +163,7 @@ describe('redactFacts: levels', () => {
     for (const detailType of [null, undefined, 'text', 'TEXT', 'File', 'path', '', 0, true, ['file'], { is: 'file' }]) {
       const fact = { ...main(), activity: call('other', 'Skill', 'TEXT_MAYBE', detailType), pending: [], recent: [] };
       const [redacted] = redactFacts([fact], 'names');
-      assert.equal(redacted.activity.detail, null, `detailType ${JSON.stringify(detailType)}`);
+      assert.equal(redacted.activity!.detail, null, `detailType ${JSON.stringify(detailType)}`);
     }
   });
 
@@ -187,7 +187,7 @@ describe('redactFacts: levels', () => {
     const tools = redacted.recent.map(item => item.tool);
     assert.deepEqual(tools, ['Edit', 'Read', 'LS', 'Grep', 'Bash', 'WebSearch', 'WebFetch', null, null, null, 'Agent', 'Skill', 'AskUserQuestion']);
     assert.deepEqual(redacted.pending.map(item => item.tool), ['Edit', null, 'AskUserQuestion']);
-    assert.equal(redacted.activity.tool, 'AskUserQuestion');
+    assert.equal(redacted.activity!.tool, 'AskUserQuestion');
     for (const tool of BUILT_IN_TOOLS) assert.ok(tools.includes(tool), tool);
     for (const item of activitiesOf(redacted)) assert.ok(item.tool === null || !item.tool.startsWith('mcp__'));
   });

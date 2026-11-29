@@ -15,7 +15,7 @@ const TEXT = /\.(?:ts|js|mjs|cjs|json|html|css|md)$/;
 /** A module of the project: TypeScript, as all of them are. (A file of declarations alone is no module: it runs nowhere.) */
 const isModule = file => /\.ts$/.test(file) && !/\.d\.ts$/.test(file);
 
-function sourcesIn(dir) {
+function sourcesIn(dir: string) {
   const files = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (NOT_SOURCES.has(entry.name)) continue;
@@ -29,11 +29,11 @@ function sourcesIn(dir) {
 test('no source holds a character that cannot be seen', () => {
   const files = sourcesIn(ROOT);
   assert.ok(files.length > 60, `only ${files.length} sources were found: the search is looking in the wrong place`);
-  const found = [];
+  const found: string[] = [];
   for (const file of files) {
     fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
       for (const character of line.replace(/\r$/, '')) {
-        const code = character.codePointAt(0);
+        const code = character.codePointAt(0)!;
         // (a tab is a control one can see the effect of; U+FFFD is what is left of a character that was lost)
         if (code !== 9 && (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(character) || code === 0xFFFD)) {
           found.push(`${path.relative(ROOT, file)}:${i + 1} U+${code.toString(16).toUpperCase().padStart(4, '0')}`);
@@ -87,7 +87,7 @@ test('no module requires or imports a name it does not use', () => {
 // ---------------------------------------------------------------------------------------------
 
 /** What a module imports, statement by statement: [whether it is of types alone, what is between `import` and `from`, the module named]. */
-function importsOf(source) {
+function importsOf(source: string) {
   return [...source.matchAll(/^import\s+(type\s+)?([^;'"]*?)\s*from\s+(['"])([^'"\n]+)\3\s*;/gm)].map(([, typesOnly, names, , from]) => ({ typesOnly: Boolean(typesOnly), names, from }));
 }
 

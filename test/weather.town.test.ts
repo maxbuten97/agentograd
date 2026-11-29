@@ -24,7 +24,7 @@ describe('the weather at the relay', () => {
   });
 
   test('how the clock of the place stands is told apart from the sun, and is taken from the sun where a collector says it only there', () => {
-    const offsetOf = raw => cleanWeather(raw).offsetMin;
+    const offsetOf = raw => cleanWeather(raw)!.offsetMin;
     // a place where the sun does not rise today has a clock all the same
     assert.deepEqual(cleanWeather({ ...REPORT, sun: null, offsetMin: 420 }), { ...REPORT, sun: null, offsetMin: 420 });
     // a collector of an earlier version: the clock is said with the sun, or not at all
@@ -57,29 +57,29 @@ describe('the weather at the relay', () => {
 
   test('numbers are put where they can be; a sky nothing falls from has no force, one that falls has some', () => {
     const cleaned = changes => cleanWeather({ ...REPORT, ...changes });
-    assert.equal(cleaned({ sky: 'clear', force: 3 }).force, 0);
-    assert.equal(cleaned({ sky: 'fog', force: 2 }).force, 0);
-    assert.equal(cleaned({ sky: 'snow', force: 0 }).force, 1);
-    assert.equal(cleaned({ sky: 'storm', force: undefined }).force, 1);
-    assert.equal(cleaned({ force: 9 }).force, 3);
-    assert.equal(cleaned({ force: 2.4 }).force, 2);
-    assert.equal(cleaned({ tempC: 400 }).tempC, 60);
-    assert.equal(cleaned({ tempC: -400 }).tempC, -90);
-    assert.equal(cleaned({ tempC: 4.6 }).tempC, 5);
-    assert.equal(cleaned({ windKmh: -5 }).windKmh, 0);
-    assert.equal(cleaned({ windKmh: 'gale' }).windKmh, 0);
-    assert.equal(cleaned({ windFrom: 360 }).windFrom, 0);
-    assert.equal(cleaned({ windFrom: 725 }).windFrom, 0);
-    assert.equal(cleaned({ cloud: 250 }).cloud, 100);
-    assert.equal(cleaned({ snowCm: 1e9 }).snowCm, 1000);
-    assert.equal(cleaned({ snowCm: null }).snowCm, 0);
-    assert.equal(cleaned({ south: 'yes' }).south, false);
-    assert.equal(cleaned({ south: true }).south, true);
-    assert.equal(cleaned({ at: 1795351500000.4 }).at, 1795351500000);
+    assert.equal(cleaned({ sky: 'clear', force: 3 })!.force, 0);
+    assert.equal(cleaned({ sky: 'fog', force: 2 })!.force, 0);
+    assert.equal(cleaned({ sky: 'snow', force: 0 })!.force, 1);
+    assert.equal(cleaned({ sky: 'storm', force: undefined })!.force, 1);
+    assert.equal(cleaned({ force: 9 })!.force, 3);
+    assert.equal(cleaned({ force: 2.4 })!.force, 2);
+    assert.equal(cleaned({ tempC: 400 })!.tempC, 60);
+    assert.equal(cleaned({ tempC: -400 })!.tempC, -90);
+    assert.equal(cleaned({ tempC: 4.6 })!.tempC, 5);
+    assert.equal(cleaned({ windKmh: -5 })!.windKmh, 0);
+    assert.equal(cleaned({ windKmh: 'gale' })!.windKmh, 0);
+    assert.equal(cleaned({ windFrom: 360 })!.windFrom, 0);
+    assert.equal(cleaned({ windFrom: 725 })!.windFrom, 0);
+    assert.equal(cleaned({ cloud: 250 })!.cloud, 100);
+    assert.equal(cleaned({ snowCm: 1e9 })!.snowCm, 1000);
+    assert.equal(cleaned({ snowCm: null })!.snowCm, 0);
+    assert.equal(cleaned({ south: 'yes' })!.south, false);
+    assert.equal(cleaned({ south: true })!.south, true);
+    assert.equal(cleaned({ at: 1795351500000.4 })!.at, 1795351500000);
   });
 
   test('a day that does not begin and end within the day is no day', () => {
-    const sunOf = sun => cleanWeather({ ...REPORT, sun }).sun;
+    const sunOf = sun => cleanWeather({ ...REPORT, sun })!.sun;
     for (const sun of [undefined, null, 'x', 5, [], {}, { rise: 9, set: 8, offsetMin: 0 }, { rise: 9, set: 9.2, offsetMin: 0 }, { rise: -1, set: 10, offsetMin: 0 },
       { rise: 5, set: 25, offsetMin: 0 }, { rise: 5, set: 20 }, { rise: '5', set: 20, offsetMin: 0 }, { rise: 5, set: 20, offsetMin: 'east' }]) {
       assert.equal(sunOf(sun), null, JSON.stringify(sun));
@@ -92,22 +92,22 @@ describe('the weather at the relay', () => {
   test('the town of a person with several computers has the weather observed last; among equals the choice does not flip', () => {
     const hub = new Hub({ offlineMs: 45e3, keepMs: 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 });
     const T = 1_800_000_000_000;
-    const weather = (tempC, at) => ({ ...REPORT, tempC, at });
+    const weather = (tempC: number, at: number) => ({ ...REPORT, tempC, at });
     const shown = () => hub.view('anna', T + 100).weather;
     assert.equal(shown(), null);
 
     hub.accept('anna', 'b-laptop', [], T, { weather: weather(1, 100) });
-    assert.equal(shown().tempC, 1);
+    assert.equal(shown()!.tempC, 1);
     hub.accept('anna', 'a-desktop', [], T + 1, { weather: weather(2, 100) });
-    assert.equal(shown().tempC, 2, 'observations of the same moment: the smaller id');
+    assert.equal(shown()!.tempC, 2, 'observations of the same moment: the smaller id');
     hub.accept('anna', 'b-laptop', [], T + 2, { weather: weather(1, 100) });
-    assert.equal(shown().tempC, 2, 'whoever reported last does not matter');
+    assert.equal(shown()!.tempC, 2, 'whoever reported last does not matter');
     hub.accept('anna', 'b-laptop', [], T + 3, { weather: weather(7, 200) });
-    assert.equal(shown().tempC, 7, 'a later observation wins');
+    assert.equal(shown()!.tempC, 7, 'a later observation wins');
     hub.accept('anna', 'c-silent', [], T + 4);
-    assert.equal(shown().tempC, 7, 'a computer without a city hides nothing');
+    assert.equal(shown()!.tempC, 7, 'a computer without a city hides nothing');
     hub.accept('anna', 'b-laptop', [], T + 5);
-    assert.equal(shown().tempC, 2, 'a computer that stopped reporting the weather no longer counts');
+    assert.equal(shown()!.tempC, 2, 'a computer that stopped reporting the weather no longer counts');
 
     hub.accept('boris', 'pc', [], T + 6);
     assert.equal(hub.view('boris', T + 100).weather, null);
@@ -129,7 +129,7 @@ describe('the weather at the relay', () => {
   test('the name of the city travels with the weather it is the name of, and with no other', () => {
     const hub = new Hub({ offlineMs: 45e3, keepMs: 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 });
     const T = 1_800_000_000_000;
-    const weather = (tempC, at) => ({ ...REPORT, tempC, at });
+    const weather = (tempC: number, at: number) => ({ ...REPORT, tempC, at });
     const shown = () => {
       const view = hub.view('anna', T + 100);
       return [view.weather && view.weather.tempC, view.place];
@@ -157,7 +157,7 @@ describe('the weather at the relay', () => {
     // nobody else sees it
     hub.accept('anna', 'b-laptop', [], T + 6, { weather: weather(1, 300), place: 'Томск' });
     hub.accept('boris', 'pc', [], T + 7, { weather: weather(20, 300) });
-    assert.deepEqual([hub.view('boris', T + 100).weather.tempC, hub.view('boris', T + 100).place], [20, null]);
+    assert.deepEqual([hub.view('boris', T + 100).weather!.tempC, hub.view('boris', T + 100).place], [20, null]);
     assert.equal(hub.view('nobody', T + 100).place, null);
   });
 });
@@ -167,12 +167,12 @@ describe('the weather at the relay', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('the air of the town', () => {
-  let air;
-  let text;
-  let config;
-  let fall;
-  let machines;
-  let demo;
+  let air: typeof import('../public/js/sim/weather.ts');
+  let text: typeof import('../public/js/ui/text.ts');
+  let config: typeof import('../public/js/config.ts');
+  let fall: typeof import('../public/js/world/weather.ts');
+  let machines: typeof import('../public/js/gfx/machines.ts');
+  let demo: typeof import('../public/js/data/demo.ts');
 
   before(async () => {
     [air, text, config, fall, machines, demo] = await Promise.all([
@@ -181,7 +181,7 @@ describe('the air of the town', () => {
     ]);
   });
 
-  const day = month => new Date(2026, month, 15, 12);
+  const day = (month: number) => new Date(2026, month, 15, 12);
   const JULY = day(6);
   const JANUARY = day(0);
   const AIR_KEYS = ['cloud', 'fall', 'force', 'from', 'gloom', 'season', 'sky', 'snow', 'tempC', 'thunder', 'wind'];
@@ -209,7 +209,7 @@ describe('the air of the town', () => {
     assert.ok(Math.abs(rain.wind - 1) < 1e-9, 'a west wind at full strength blows to the right');
     assert.ok(Math.abs(rain.gloom - 0.6) < 1e-9);
 
-    const windOf = (windKmh, windFrom) => air.airOf({ ...REPORT, windKmh, windFrom }, JULY).wind;
+    const windOf = (windKmh: number, windFrom: number) => air.airOf({ ...REPORT, windKmh, windFrom }, JULY).wind;
     assert.ok(Math.abs(windOf(45, 90) + 1) < 1e-9, 'an east wind blows to the left');
     assert.ok(Math.abs(windOf(45, 0)) < 1e-9, 'a north wind blows neither way across the picture');
     assert.ok(Math.abs(windOf(200, 270) - 1) < 1e-9, 'no harder than the picture can show');
@@ -255,7 +255,7 @@ describe('the air of the town', () => {
 
   test('the clock of the town is the clock of its city, wherever the device is; without a report it is the device\'s', () => {
     // a city seven hours ahead of UTC (Tomsk), at 17:30 UTC of Monday 23 November 2026: half past midnight on Tuesday
-    const there = offsetMin => ({ ...REPORT, sun: { rise: 9, set: 17.5, offsetMin }, offsetMin });
+    const there = (offsetMin: number) => ({ ...REPORT, sun: { rise: 9, set: 17.5, offsetMin }, offsetMin });
     const now = Date.UTC(2026, 10, 23, 17, 30, 59);
     const device = new Date(2026, 10, 23, 3, 4, 5);
     assert.deepEqual(air.townClock(there(420), now, device), { weekday: 2, hour: 0, minute: 30, ofCity: true });
@@ -265,7 +265,7 @@ describe('the air of the town', () => {
     assert.deepEqual(air.townClock(there(330), now, device), { weekday: 1, hour: 23, minute: 0, ofCity: true });
     assert.deepEqual(air.townClock(there(345), now, device), { weekday: 1, hour: 23, minute: 15, ofCity: true });
     // the day turns at midnight there, not here
-    const at = (hour, minute) => air.townClock(there(420), Date.UTC(2026, 10, 23, hour, minute), device);
+    const at = (hour: number, minute: number) => air.townClock(there(420), Date.UTC(2026, 10, 23, hour, minute), device);
     assert.deepEqual(at(16, 59), { weekday: 1, hour: 23, minute: 59, ofCity: true });
     assert.deepEqual(at(17, 0), { weekday: 2, hour: 0, minute: 0, ofCity: true });
     // every day of a week, and a moment before 1970 for good measure
@@ -302,9 +302,9 @@ describe('the air of the town', () => {
     const { sunrise, sunset } = config.DAYLIGHT;
     const sun = { rise: 8, set: 16, offsetMin: 180 }; // a place three hours ahead of UTC
     /** the moment the clock of that place shows `hour` */
-    const at = hour => Date.UTC(2026, 10, 22) + (hour - 3) * 3600e3;
-    const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} is not ${expected}`);
-    const hourAt = hour => air.skyHour({ sun }, at(hour), 99);
+    const at = (hour: number) => Date.UTC(2026, 10, 22) + (hour - 3) * 3600e3;
+    const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} is not ${expected}`);
+    const hourAt = (hour: number) => air.skyHour({ sun }, at(hour), 99);
 
     near(hourAt(8), sunrise);
     near(hourAt(12), (sunrise + sunset) / 2);
@@ -361,12 +361,12 @@ describe('the air of the town', () => {
       assert.match(text.skyName(sky), /^[А-ЯЁ]+$/, sky);
       for (const force of [0, 1, 2, 3]) assert.match(wordOf({ ...REPORT, sky, force }), /^[А-ЯЁ]+$/, `${sky} ${force}`);
     }
-    for (const odd of ['hail', 'constructor', undefined, '']) assert.equal(text.skyName(odd), '');
+    for (const odd of ['hail', 'constructor', undefined, '']) assert.equal(text.skyName(odd!), '');
   });
 
   test('the roof sign tells of the weather turning, and of nothing less', () => {
-    const of = (sky, force = 2) => air.airOf({ ...REPORT, sky, force }, JULY);
-    const news = (before, after) => text.weatherNews(of(before), of(after));
+    const of = (sky: string, force = 2) => air.airOf({ ...REPORT, sky, force }, JULY);
+    const news = (before: string, after: string) => text.weatherNews(of(before), of(after));
     assert.equal(news('clear', 'rain'), 'ПОШЁЛ ДОЖДЬ');
     assert.equal(news('overcast', 'snow'), 'ПОШЁЛ СНЕГ');
     assert.equal(news('snow', 'rain'), 'ПОШЁЛ ДОЖДЬ');
@@ -418,9 +418,9 @@ describe('the air of the town', () => {
         source.read(start + second * 1000);
         const { weather } = source.meta;
         assert.deepEqual(cleanWeather(wire(weather)), weather, `month ${month + 1}, second ${second}`);
-        seen.add(weather.sky);
-        assert.equal(weather.snowCm > 0, month === 0);
-        assert.equal(weather.tempC < 0, month === 0, `${weather.tempC}° in month ${month + 1}`);
+        seen.add(weather!.sky);
+        assert.equal(weather!.snowCm > 0, month === 0);
+        assert.equal(weather!.tempC < 0, month === 0, `${weather!.tempC}° in month ${month + 1}`);
       }
       const fallen = [...seen].filter(sky => ['rain', 'snow', 'storm'].includes(sky)).sort();
       assert.deepEqual(fallen, falls, `month ${month + 1}`);
@@ -434,10 +434,10 @@ describe('the air of the town', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('the clock, the city and the degrees at the top of the screen', () => {
-  let clockLine;
-  let lineWidth;
-  let PART_GAP;
-  let font;
+  let clockLine: typeof import('../public/js/ui/clockline.ts').clockLine;
+  let lineWidth: (parts: Array<{ text: string; }>) => number;
+  let PART_GAP: number;
+  let font: typeof import('../public/js/gfx/font.ts');
 
   before(async () => {
     const [line, fontModule] = await Promise.all([import('../public/js/ui/clockline.ts'), import('../public/js/gfx/font.ts')]);
@@ -483,7 +483,7 @@ describe('the clock, the city and the degrees at the top of the screen', () => {
     for (let whole = full - 1; whole >= 60; whole -= 7) {
       const line = clockLine(town, 0, whole);
       assert.ok(lineWidth(line.parts) <= whole, `${whole} px: ${textsOf(line).join(' ')} is ${lineWidth(line.parts)} px`);
-      assert.deepEqual([line.parts[0].text, line.parts.at(-1).text], ['ПН 21:22', '−3°'], 'the clock and the degrees are never cut');
+      assert.deepEqual([line.parts[0].text, line.parts.at(-1)!.text], ['ПН 21:22', '−3°'], 'the clock and the degrees are never cut');
       const place = line.parts.find(part => part.kind === 'place');
       if (place) assert.match(place.text, /^\(Ф[^()]*…\)$/, `${whole} px: ${place.text}`);
     }
@@ -500,10 +500,10 @@ describe('the clock, the city and the degrees at the top of the screen', () => {
 
 describe('the town in the weather', () => {
   let Director;
-  let air;
-  let map;
+  let air: typeof import('../public/js/sim/weather.ts');
+  let map: typeof import('../public/js/world/map.ts');
   let tiers;
-  let text;
+  let text: typeof import('../public/js/ui/text.ts');
 
   before(async () => {
     const [director, weather, mapModule, config, textModule] = await Promise.all([
@@ -519,9 +519,9 @@ describe('the town in the weather', () => {
   const NOW = 1_800_000_000_000;
   const JULY = new Date(2026, 6, 15, 12);
   /** The air of a town whose city reports this sky. */
-  const skyOfTown = sky => air.airOf({ ...REPORT, sky, force: 2, snowCm: 0 }, JULY);
+  const skyOfTown = (sky: string | boolean) => air.airOf({ ...REPORT, sky, force: 2, snowCm: 0 }, JULY);
   /** Fact sheets of sessions whose turn ended long enough ago to be out in town. */
-  const idlers = count => Array.from({ length: count }, (_, i) => ({
+  const idlers = (count: number) => Array.from({ length: count }, (_, i) => ({
     id: `session-${i}`, role: 'main', parentId: null, phase: 'done', ended: 'completed', endId: `end-${i}`, project: 'shop',
     lastEventAt: NOW - (tiers.breakMs + tiers.leisureMs) / 2, turnStartedAt: null, pending: [], recent: [], turn: { calls: 0, failed: 0, files: 0 },
   }));
@@ -530,7 +530,7 @@ describe('the town in the weather', () => {
   const allDifferent = spots => new Set(spots.map(spot => spot.id)).size === spots.length;
 
   /** A town in fair weather with `count` idlers seated on the first `count` places of the town: three in the open, the rest under roofs. */
-  function seated(count) {
+  function seated(count: number) {
     const director = new Director(tiers);
     director.setAir(skyOfTown('clear'));
     director.cast(idlers(count), NOW);
@@ -659,7 +659,7 @@ describe('the town in the weather', () => {
     // eight idlers at home, where there are eight places: for hours each moves only to a free one, or stays
     const home = new Director(tiers);
     home.setAir(skyOfTown('clear'));
-    const atHome = count => idlers(count).map(fact => ({ ...fact, lastEventAt: NOW - (tiers.leisureMs + tiers.sleepMs) / 2 }));
+    const atHome = (count: number) => idlers(count).map(fact => ({ ...fact, lastEventAt: NOW - (tiers.leisureMs + tiers.sleepMs) / 2 }));
     for (let step = 0; step <= 60; step++) {
       const now = NOW + step * tiers.wanderMs[1];
       home.cast(atHome(8).map(fact => ({ ...fact, lastEventAt: fact.lastEventAt + step * tiers.wanderMs[1] })), now);
@@ -715,7 +715,7 @@ describe('the town in the weather', () => {
   test('a thunderstorm: lightning now and then, each stroke heard a moment later all over the town; then quiet', () => {
     const director = new Director(tiers);
     director.setAir(skyOfTown('clear'));
-    const run = seconds => {
+    const run = (seconds: number) => {
       let strokes = 0;
       const heard = [];
       for (let i = 0; i < seconds * 10; i++) {
