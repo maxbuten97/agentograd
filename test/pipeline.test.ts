@@ -199,7 +199,7 @@ describe('pipeline: from the collector to the relay', () => {
     assert.deepEqual(asking.recent.map(item => item.at), byId(ASKING).recent.map(item => item.at + shift));
     assert.deepEqual(asking.pending.map(item => item.at), byId(ASKING).pending.map(item => item.at + shift));
     assert.equal(cleaned.find(fact => fact.id === RETRYING)!.apiRetry!.at, base + 40000 + shift);
-    const timeless = (sheets: unknown) =>JSON.parse(JSON.stringify(sheets, (key, value) => (['at', 'lastEventAt', 'turnStartedAt'].includes(key) ? undefined : value)));
+    const timeless = (sheets: unknown) =>JSON.parse(JSON.stringify(sheets, (key, value) => (['at', 'lastEventAt', 'turnStartedAt', 'endedAt'].includes(key) ? undefined : value)));
     assert.deepEqual(timeless(cleaned), timeless(sent));
   });
 

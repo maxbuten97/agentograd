@@ -20,11 +20,17 @@
  * Whatever the bot says to a person — news, or an answer to what they wrote or pressed — goes
  * through one queue for each chat (relay/outbox.ts): Telegram that cannot be reached for a while
  * delays a message, and does not lose it.
+ *
+ * A Telegram that cannot be reached for long does lose it: a message is tried for so long and no
+ * longer, and a relay that is started anew meanwhile has forgotten what it had to say. So the bot
+ * remembers, with each person, since when it has not been getting through to them (relay/store.ts
+ * keeps that moment over a restart), and once it gets through again they are told what they missed
+ * (`gapOf`, `catchUp`; what there is to tell, relay/notifier.ts reads from their town).
  */
 
 import { failureReason } from '../server/fetchFailure.ts';
 import { pairingCommands } from './pairing.ts';
-import { createOutbox } from './outbox.ts';
+import { createOutbox, unanswered } from './outbox.ts';
 import { namesOf } from './names.ts';
 import { createAsks, choose, toggle, settle, own, complete, OWN_MAX } from './asks.ts';
 import { logTime, span } from './log.ts';
@@ -219,6 +225,10 @@ interface Saying {
   direct?: boolean;
   /** the part of a question it shows (relay/asks.ts) */
   ask?: {ask: Ask, item: number};
+  /** it is a piece of news of the notifier (and not an answer of the bot's own to a command or a press) */
+  news?: boolean;
+  /** it is a part of what the person missed while Telegram could not be reached (see `catchUp`) */
+  catchUp?: boolean;
 }
 
 /**
@@ -235,7 +245,7 @@ interface Saying {
  * @param deps.pace other waits than the usual ones: of the asking for messages (PACE), and of the
  *        sending of notifications (relay/outbox.ts)
  */
-function createBot({ api, config, store, codes, hub, admit, forget, statusOf, dayLines, local = null, post = null, threads = null, pace }: {
+function createBot({ api: telegram, config, store, codes, hub, admit, forget, statusOf, dayLines, local = null, post = null, threads = null, pace }: {
   api: ReturnType<typeof telegramApi>;
   config: Pick<Config, 'publicUrl'|'miniAppReady'>;
   store: InstanceType<typeof Store>;
@@ -264,6 +274,66 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
   const mailing: Mailing|null = post && threads ? { post, threads } : null;
   /** the questions of agents that are put to people and not answered yet */
   const asks = createAsks();
+
+  // ---- whether the bot gets through ---------------------------------------------------------------
+
+  /**
+   * How the bot stands with Telegram, as its own calls tell: `lostAt` — since when Telegram has not
+   * answered (null while it does); `backAt` — when it last answered again after it had not (null: it
+   * has not been lost since this bot was started).
+   */
+  const link: {lostAt: number|null, backAt: number|null} = { lostAt: null, backAt: null };
+  /**
+   * The people something the bot said to was lost for. Either a message to them was given up, or it
+   * waited to be sent when the bot before this one was stopped: the store names whoever that one
+   * could not get through to (relay/store.ts `silentSince`), and what it had still to say went with
+   * it, however short the break was. They are owed a word on what they missed (`gapOf`).
+   */
+  const lost = new Set([...store.users].filter(([, user]) => user.silentSince !== undefined).map(([userId]) => userId));
+
+  /** The person's silence is over: they have been told what they missed, or missed nothing. */
+  function heard(userId: string) {
+    lost.delete(userId);
+    store.heard(userId);
+  }
+
+  /**
+   * Since when a person is owed a word on what they missed: something said to them was lost, in a
+   * silence that is not over. Null for whoever is owed nothing. (One who has left since, and is back
+   * as a new person, is among them.)
+   */
+  function owedSince(userId: string): number|null {
+    const user = store.get(userId);
+    if (user && user.silentSince !== undefined) return lost.has(userId) ? user.silentSince : null;
+    lost.delete(userId);
+    return null;
+  }
+
+  /** Telegram has answered (if only to refuse what was asked): the bot gets through. */
+  function reached() {
+    if (link.lostAt === null) return;
+    link.lostAt = null;
+    link.backAt = Date.now();
+  }
+
+  /** The Bot API, with every call telling how the bot stands with Telegram. */
+  const api: typeof telegram = async (method, params, timeoutMs) => {
+    try {
+      const result = await telegram(method, params, timeoutMs);
+      reached();
+      return result;
+    } catch (err) {
+      // (what a call of the Bot API rejects with: see `telegramApi`)
+      if (!unanswered(err as ApiFailure)) reached();
+      else if (link.lostAt === null) link.lostAt = Date.now();
+      throw err;
+    }
+  };
+
+  /** A piece of news of the notifier about an agent, as it waits to be sent (see `tell`). */
+  const ofAgent = (message: Saying) => message.news === true && typeof message.agent === 'string';
+  /** A part of what a person missed, as it waits to be sent (see `catchUp`). */
+  const late = (message: Saying) => message.catchUp === true;
 
   const openButton = config.miniAppReady
     ? { inline_keyboard: [[{ text: '🏙 Открыть городок', web_app: { url: config.publicUrl } }]] }
@@ -342,22 +412,93 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
     /** @param userId @param message */
     async deliver(userId: string, message: Saying) {
       // (a part of a question that was answered elsewhere while this waited to be sent is not shown any more)
-      if (message.ask && !asks.isOpen(message.ask.ask)) return;
-      const sent = await send(userId, message.html, message.extra);
-      // (whoever answers a message about an agent is answering that agent)
-      if (threads && message.agent && sent) threads.note(userId, sent.message_id, message.agent);
-      // (and whoever answers a message that shows a part of a question is answering that part —
-      // unless the question was closed while the message was on its way: then its buttons go at once)
-      if (message.ask && sent) {
-        if (asks.isOpen(message.ask.ask)) asks.shown(message.ask.ask, sent.message_id, message.ask.item);
-        else unbutton(userId, sent.message_id);
+      if (!message.ask || asks.isOpen(message.ask.ask)) {
+        const sent = await send(userId, message.html, message.extra);
+        // (whoever answers a message about an agent is answering that agent)
+        if (threads && message.agent && sent) threads.note(userId, sent.message_id, message.agent);
+        // (and whoever answers a message that shows a part of a question is answering that part —
+        // unless the question was closed while the message was on its way: then its buttons go at once)
+        if (message.ask && sent) {
+          if (asks.isOpen(message.ask.ask)) asks.shown(message.ask.ask, sent.message_id, message.ask.item);
+          else unbutton(userId, sent.message_id);
+        }
       }
+      // A message has reached the person, and with it whatever was said to them before it (the queue
+      // goes in order). If nothing was lost on the way, their silence is over: should the next
+      // message not get through, another begins with that one. And where something was lost, it is
+      // over with the last of what they missed (which has reached them, or is not to be shown any more).
+      if (!lost.has(userId) || (late(message) && !outbox.holds(userId, other => late(other) && other !== message))) heard(userId);
     },
     wanted: wantsNews,
     // the person blocked the bot or never started it: nothing is written until they send /start again
     blocked: userId => store.update(userId, { started: false }),
+    // A message could not be sent. The person has not been hearing the bot since it was said — or
+    // since the bot found that Telegram does not answer, where it found that before.
+    unreached: (userId, since) => store.silent(userId, link.lostAt === null ? since : Math.min(since, link.lostAt)),
+    // A message Telegram could not be reached for is given up: something the bot said is lost for
+    // the person. From here on they are told of their agents in one piece, once the bot gets through
+    // (`gapOf`): what still waits to be said of the agents is taken back, and so is what was being
+    // told of the same already — it is told whole, or told again.
+    gaveUp(userId, message, refused) {
+      // A message Telegram refuses as wrong is a loss of another kind: sent again, it would be
+      // refused again, so there is nothing to tell of it later. Where it was a part of what the
+      // person missed, the rest of that is theirs all the same; with nothing more of it on its way,
+      // their silence is over (and not begun anew for a word Telegram will never take).
+      if (refused) {
+        if (late(message) && !outbox.holds(userId, late)) heard(userId);
+        return;
+      }
+      const user = store.get(userId);
+      if (!user || user.silentSince === undefined) return;
+      lost.add(userId);
+      outbox.drop(userId, other => late(other) || ofAgent(other));
+    },
+    // Nothing waits for the person any more, and nothing was lost: what was said to them in the
+    // silence has gone out late, or was not wanted any more. The silence is over without a word.
+    drained(userId) {
+      if (!lost.has(userId)) heard(userId);
+    },
     pace,
   });
+
+  /**
+   * Queues a piece of news of the notifier for a person (see `notify`).
+   * @param missed it is a part of what the person missed while Telegram could not be reached (see `catchUp`)
+   */
+  function tell(userId: string, news: News, missed: boolean) {
+    // A question that was put to the person is held no more on its computer (it was answered in the
+    // window of the session, or the turn was stopped): its buttons go, without a word.
+    if (news.askOver !== undefined) {
+      const ask = news.agent ? asks.held(userId, news.agent, news.askOver) : null;
+      if (ask) closeAsk(userId, ask);
+      return;
+    }
+    // What is said of an agent to a person who has lost something of what the bot said, and has not
+    // been told yet what they missed, is said into the same silence. It is not queued: once the bot
+    // gets through, it is told with the rest, read from their town as it stands then (`catchUp`) —
+    // so that nothing of that time reaches them twice, once late and once among what they missed.
+    // (With that word on its way already, what is said now follows it.)
+    if (!missed && typeof news.agent === 'string' && owedSince(userId) !== null && !outbox.holds(userId, late)) return;
+    const marks = { news: true, ...(missed ? { catchUp: true } : {}) };
+    // An agent asks, and its computer holds the question for Telegram: put to the person with a
+    // button for each variant, a message for each thing asked.
+    if (mailing && news.ask && news.agent) {
+      const ask = asks.put(userId, { agent: news.agent, key: news.ask.key, name: news.ask.name, items: news.ask.items });
+      ask.items.forEach((part, item) => outbox.push(userId, {
+        html: askHtml(ask, item), extra: { reply_markup: askButtons(ask, item) }, agent: news.agent, direct: news.direct === true, ask: { ask, item }, ...marks,
+      }));
+      return;
+    }
+    const parts = partsOf(news.text);
+    parts.forEach((text, index) => outbox.push(userId, {
+      html: escapeHtml(text),
+      // (of a text that takes several messages, the buttons go under the last)
+      extra: { reply_markup: index < parts.length - 1 ? undefined : buttonsOf(news) },
+      agent: news.agent || null,
+      direct: news.direct === true,
+      ...marks,
+    }));
+  }
 
   /**
    * Says something to a person in answer to what they wrote or pressed. It is queued, not awaited:
@@ -847,30 +988,41 @@ function createBot({ api, config, store, codes, hub, admit, forget, statusOf, da
      * A text too long for one message goes as several.
      */
     notify(userId: string, news: News) {
-      // A question that was put to the person is held no more on its computer (it was answered in the
-      // window of the session, or the turn was stopped): its buttons go, without a word.
-      if (news.askOver !== undefined) {
-        const ask = news.agent ? asks.held(userId, news.agent, news.askOver) : null;
-        if (ask) closeAsk(userId, ask);
-        return;
+      tell(userId, news, false);
+    },
+
+    /**
+     * Whether a person is owed a word on what they missed, and can be given it now: `since` — when
+     * the bot stopped getting through to them, `until` — when it got through to Telegram again.
+     * Null when nothing is owed, when Telegram still does not answer, and while that word is on its
+     * way to them already.
+     *
+     * Nothing is owed for a silence in which nothing was lost: what was said in it waits in the queue
+     * (a message is kept there for so long), goes out late, and the silence ends without a word.
+     * @param now relay clock, ms
+     */
+    gapOf(userId: string, now: number): {since: number, until: number}|null {
+      const since = owedSince(userId);
+      if (since === null) return null;
+      // (whoever the bot may not write to is told nothing: not now, and not of this when they are back)
+      const user = store.get(userId);
+      if (!user || !user.started) {
+        heard(userId);
+        return null;
       }
-      // An agent asks, and its computer holds the question for Telegram: put to the person with a
-      // button for each variant, a message for each thing asked.
-      if (mailing && news.ask && news.agent) {
-        const ask = asks.put(userId, { agent: news.agent, key: news.ask.key, name: news.ask.name, items: news.ask.items });
-        ask.items.forEach((part, item) => outbox.push(userId, {
-          html: askHtml(ask, item), extra: { reply_markup: askButtons(ask, item) }, agent: news.agent, direct: news.direct === true, ask: { ask, item },
-        }));
-        return;
-      }
-      const parts = partsOf(news.text);
-      parts.forEach((text, index) => outbox.push(userId, {
-        html: escapeHtml(text),
-        // (of a text that takes several messages, the buttons go under the last)
-        extra: { reply_markup: index < parts.length - 1 ? undefined : buttonsOf(news) },
-        agent: news.agent || null,
-        direct: news.direct === true,
-      }));
+      if (link.lostAt !== null || outbox.holds(userId, late)) return null;
+      return { since, until: link.backAt === null ? now : Math.min(link.backAt, now) };
+    },
+
+    /**
+     * What a person missed while Telegram could not be reached (relay/notifier.ts `catchUp`, asked for
+     * the silence `gapOf` names) is said to them. With nothing to say, their silence is simply over;
+     * otherwise it is over when the last of it has reached them.
+     */
+    catchUp(userId: string, news: News[]) {
+      for (const piece of news) tell(userId, piece, true);
+      // (nothing of it waits to be sent: there was nothing to say, or the person wants no news)
+      if (!outbox.holds(userId, late)) heard(userId);
     },
 
     /** A letter has come to its outcome on the computer it was for (relay/post.ts): its writer is told. */

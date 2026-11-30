@@ -77,6 +77,25 @@ test('every end of a turn has a name of its own, and a running turn has none', (
   assert.notEqual(second, first);
 });
 
+test('the sheet says when the turn came to its end: what is written to an idle session afterwards moves the time of its last entry, and not that moment', () => {
+  const { state, feed } = sessionAfterOneTurn();
+  assert.deepEqual([toFact(state, IDENTITY).endedAt, toFact(state, IDENTITY).lastEventAt], [T0 + 600e3, T0 + 600e3]);
+
+  // three hours later the harness hands the idle session a notification of a hook: nothing takes it up
+  feed({ type: 'user', uuid: 'u-n', origin: { kind: 'task-notification' }, message: { content: 'a hook has something to say' }, timestamp: at(3 * 3600) });
+  const idle = toFact(state, IDENTITY);
+  assert.deepEqual([idle.phase, idle.endedAt, idle.lastEventAt], ['done', T0 + 600e3, T0 + 3 * 3600e3]);
+
+  // a turn that runs has no such moment
+  feed({ type: 'user', uuid: 'u-2', origin: { kind: 'human' }, message: { content: 'again' }, timestamp: at(4 * 3600) });
+  feed({ type: 'api-request', timestamp: at(4 * 3600 + 1) });
+  assert.equal(toFact(state, IDENTITY).endedAt, null);
+  // (the message that ends it is written as several lines, each saying that the turn is over: it is over with the last of them)
+  feed({ type: 'assistant', uuid: 'a-2', message: { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '…' }] }, timestamp: at(4 * 3600 + 50) });
+  feed({ type: 'assistant', uuid: 'a-3', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] }, timestamp: at(4 * 3600 + 58) });
+  assert.equal(toFact(state, IDENTITY).endedAt, T0 + (4 * 3600 + 58) * 1000);
+});
+
 test('an idle session that compacts its context has not finished a turn: no message, no cheer', () => {
   const { feed, sheet } = sessionAfterOneTurn();
   const notifier = inWords(createNotifier(town));
@@ -97,6 +116,7 @@ test('an idle session that compacts its context has not finished a turn: no mess
   const after = sheet()!;
   assert.equal(after[0].phase, 'done');
   assert.equal(after[0].endId, idle[0].endId, 'the sheet names the end it named before');
+  assert.equal(after[0].endedAt, idle[0].endedAt, 'and the moment of it: a compaction is the end of no turn');
   assert.deepEqual(notifier.review('u', after, T0 + (later + 41) * 1000, unwatched), []);
   assert.deepEqual(events.eventsSince(midMemo, after[0]), []);
 

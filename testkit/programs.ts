@@ -179,9 +179,12 @@ const PERSON_ID = 4242;
  * Whatever else a test has somebody write to the bot (`write`), or press under one of its messages
  * (`press`), reaches it as Telegram would bring it.
  * @param sandbox a folder of the test's own: the relay's home and data go there
+ * @param more `data`: the folder of data of a relay that ran before (its `data`): this one is that
+ *        relay started anew, and knows the people that one knew
  */
-async function botRelay(sandbox: string) {
+async function botRelay(sandbox: string, { data: kept = null }: {data?: string|null} = {}) {
   const port = await freePort();
+  const data = kept || path.join(sandbox, `relay-data-${port}`);
   const stage = path.join(sandbox, `telegram-${port}.js`);
   /** what the test has people write to the bot, or press: a line each, { from, text, replyTo } or { from, press } */
   const mailbox = path.join(sandbox, `telegram-${port}.mailbox`);
@@ -246,7 +249,7 @@ async function botRelay(sandbox: string) {
     };
   `);
   const relay = start(['--require', stage, path.join(ROOT, 'relay.ts')], environment(sandbox, {
-    PORT: String(port), AGENTOGRAD_DATA_DIR: path.join(sandbox, `relay-data-${port}`), TELEGRAM_BOT_TOKEN: token, TZ: 'UTC',
+    PORT: String(port), AGENTOGRAD_DATA_DIR: data, TELEGRAM_BOT_TOKEN: token, TZ: 'UTC',
   }));
   // the bot answers Start with the command that connects a computer: the person's code is in it
   const paired = await relay.saw(/TELEGRAM [^\n]*--code ([\w.-]+)<\/pre>/);
@@ -265,6 +268,8 @@ async function botRelay(sandbox: string) {
     base,
     token,
     person,
+    /** where this relay keeps what it remembers between its starts */
+    data,
     messages,
     sent,
     /**

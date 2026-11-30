@@ -115,6 +115,63 @@ describe('Store: people', () => {
   });
 });
 
+describe('Store: since when the bot does not get through to a person', () => {
+  test('the moment is remembered once the bot says so, the earliest of those it names, and is gone when the person has heard', t => {
+    const store = scratch(t).open();
+    const person = asNow(store.ensure('42', 1000));
+    assert.equal(store.get('42')!.silentSince, undefined, 'none for a person the bot gets through to');
+
+    assert.deepEqual(store.silent('42', 5000), { ...person, silentSince: 5000 });
+    store.silent('42', 7000);
+    assert.equal(store.get('42')!.silentSince, 5000, 'a later failure is of the same break');
+    store.silent('42', 4000);
+    assert.equal(store.get('42')!.silentSince, 4000, 'what was said earlier did not reach them either');
+
+    store.heard('42');
+    assert.deepEqual(store.get('42'), person, 'nothing is left of the break');
+    store.heard('42');
+    store.heard('nobody');
+    assert.equal(store.silent('nobody', 5000), null, 'nobody is registered by it');
+    assert.equal(store.get('nobody'), null);
+  });
+
+  test('it is kept over a restart, only for whom it stands, and goes with the person who leaves', t => {
+    const { dir, open } = scratch(t);
+    const store = open();
+    const cutOff = asNow(store.ensure('42', 1000));
+    const reached = asNow(store.ensure('43', 2000));
+    store.silent('42', 5000);
+    store.flush();
+    assert.deepEqual(readUsers(dir), { 42: { ...cutOff, silentSince: 5000 }, 43: reached }, 'the file names the moment where there is one, and has no word of it elsewhere');
+
+    const again = open();
+    assert.equal(again.get('42')!.silentSince, 5000);
+    assert.deepEqual(again.get('43'), reached);
+    again.heard('42');
+    again.flush();
+    assert.deepEqual(readUsers(dir), { 42: cutOff, 43: reached });
+
+    again.silent('42', 9000);
+    again.remove('42');
+    again.flush();
+    assert.deepEqual(readUsers(dir), { 43: reached });
+  });
+
+  test('it is not for a person to set, and what the file has for it must be a moment', t => {
+    const { dir, open } = scratch(t);
+    const store = open();
+    const person = asNow(store.ensure('42', 1000));
+    // (handed over together with a setting, by a caller the compiler did not stop)
+    store.update('42', { notify: true, ...{ silentSince: 5 } });
+    assert.deepEqual(store.get('42'), person);
+
+    for (const silentSince of ['5000', null, true, [], {}]) {
+      fs.writeFileSync(usersFile(dir), JSON.stringify({ 42: { ...person, silentSince } }));
+      assert.throws(() => new Store(dir), /запись "42" не похожа на пользователя/, JSON.stringify(silentSince));
+    }
+  });
+});
+
 describe('Store: the generation of a person\'s codes', () => {
   const codes = createCodes(Buffer.alloc(32, 7));
 

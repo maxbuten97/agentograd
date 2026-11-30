@@ -189,7 +189,7 @@ export class DemoSource {
       fact: {
         id: `demo-${i + 1}`, role: 'main', parentId: null, title: profile.title, agentType: null, finished: false,
         project: profile.project, branch: profile.branch, model: profile.model, entrypoint: profile.entrypoint,
-        phase: 'done', ended: 'completed', endId: `demo-start-${i}`, error: null, limit: null, activity: null, pending: [], apiRetry: null,
+        phase: 'done', ended: 'completed', endId: `demo-start-${i}`, endedAt: now, error: null, limit: null, activity: null, pending: [], apiRetry: null,
         lastEventAt: now, turnStartedAt: null, recent: [], turn: { calls: 0, failed: 0, files: 0 },
         // (nobody of the demo runs into a limit, writes a report for Telegram or gets a letter: a real sheet says so with nulls)
         report: null, letter: null, answer: null,
@@ -201,7 +201,9 @@ export class DemoSource {
       if (idleFor[i] === null) {
         this.beginTurn(session, now - 1000);
       } else {
+        // (their turn was over that long ago, and nothing was written since)
         session.fact.lastEventAt = now - idleFor[i] * 1000;
+        session.fact.endedAt = session.fact.lastEventAt;
         session.nextAt = now + (6 + i * 5) * 1000;
       }
     });
@@ -213,7 +215,7 @@ export class DemoSource {
     session.steps = writeTurn(this.random, session.traits);
     session.index = -1;
     session.nextAt = at;
-    Object.assign(session.fact, { phase: 'thinking', ended: null, endId: null, turnStartedAt: at, lastEventAt: at, turn: { calls: 0, failed: 0, files: 0 } });
+    Object.assign(session.fact, { phase: 'thinking', ended: null, endId: null, endedAt: null, turnStartedAt: at, lastEventAt: at, turn: { calls: 0, failed: 0, files: 0 } });
     session.turnFiles = new Set();
     session.workedUntil = at;
   }
@@ -244,7 +246,7 @@ export class DemoSource {
     const step = session.steps[session.index];
     fact.lastEventAt = at;
     if (!step) {
-      Object.assign(fact, { phase: 'done', ended: 'completed', endId: `demo-end-${++this.endCount}`, pending: [] });
+      Object.assign(fact, { phase: 'done', ended: 'completed', endId: `demo-end-${++this.endCount}`, endedAt: at, pending: [] });
       session.day.turns++;
       session.steps = null;
       session.nextAt = at + RESTS[session.rests++ % RESTS.length] * 1000;
@@ -278,7 +280,7 @@ export class DemoSource {
         id: `${session.id}/helper-${++this.helperCount}`, role: 'sub', parentId: session.id,
         title: HELPER_TASKS[Math.floor(random() * HELPER_TASKS.length)], agentType: random() < 0.5 ? 'Explore' : 'general-purpose',
         finished: false, project: session.profile.project, branch: session.profile.branch, model: session.profile.model,
-        entrypoint: session.profile.entrypoint, phase: 'thinking', ended: null, endId: null, error: null, limit: null, activity: null,
+        entrypoint: session.profile.entrypoint, phase: 'thinking', ended: null, endId: null, endedAt: null, error: null, limit: null, activity: null,
         pending: [], apiRetry: null, lastEventAt: at, turnStartedAt: at, recent: [], turn: { calls: 0, failed: 0, files: 0 },
         report: null, letter: null, answer: null,
       },
@@ -291,7 +293,7 @@ export class DemoSource {
     const fact = helper.fact;
     fact.lastEventAt = at;
     if (at >= helper.endsAt) {
-      Object.assign(fact, { finished: true, phase: 'done', ended: 'completed', endId: `demo-end-${++this.endCount}`, pending: [] });
+      Object.assign(fact, { finished: true, phase: 'done', ended: 'completed', endId: `demo-end-${++this.endCount}`, endedAt: at, pending: [] });
       // like the real server, the sheet of a finished helper stays for a while: time to bring the report upstairs
       helper.goneAt = at + 24000;
       helper.nextAt = Infinity;

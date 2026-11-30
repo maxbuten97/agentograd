@@ -50,10 +50,20 @@ async function until(happened: () => boolean, what: string, ms = 5000) {
  * @param options.polls what the first requests for new messages end with, in order; later ones bring nothing
  * @param options.greetings what the first askings of the bot's own name (getMe) end with, in order; later ones are answered
  * @param options.local the tie to the computer the relay runs on (relay/local.ts), where there is one
+ * @param options.link while its `down` is true, Telegram cannot be reached at all: neither for a message nor for new
+ *        ones. (With `only` said as well, it is only the messages holding those words that it cannot be reached for.)
+ *        `later`: Telegram answers, and puts off every message that holds these words
+ * @param options.silentSince the person 777 has started the bot, and a bot before this one could not
+ *        get through to them from that moment on (the store remembers it over a restart)
  */
-function setup(t: test.TestContext, { publicUrl = 'https://agents.example.com', admit = () => 'ok', refuse = null, outcomes = [], polls = [], greetings = [], local = null, pace = PACE }: { publicUrl?: string; admit?: (userId: string) => 'ok' | 'closed' | 'full'; refuse?: number | null; outcomes?: Array<Error | null>; polls?: Array<Update[] | Error>; greetings?: Error[]; local?: ReturnType<typeof createLocal> | null; pace?: typeof PACE } = {}) {
+function setup(t: test.TestContext, { publicUrl = 'https://agents.example.com', admit = () => 'ok', refuse = null, outcomes = [], polls = [], greetings = [], local = null, pace = PACE, link = { down: false }, silentSince = null }: { publicUrl?: string; admit?: (userId: string) => 'ok' | 'closed' | 'full'; refuse?: number | null; outcomes?: Array<Error | null>; polls?: Array<Update[] | Error>; greetings?: Error[]; local?: ReturnType<typeof createLocal> | null; pace?: typeof PACE; link?: { down: boolean; only?: string; later?: string }; silentSince?: number | null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-bot-'));
   const store = new Store(dir);
+  if (silentSince !== null) {
+    store.ensure('777', Date.now());
+    store.update('777', { started: true });
+    store.silent('777', silentSince);
+  }
   const codes = createCodes(store.secret());
   const hub = new Hub(LIMITS);
   const calls: Array<{ method: string; params: Params }> = [];
@@ -65,6 +75,7 @@ function setup(t: test.TestContext, { publicUrl = 'https://agents.example.com', 
   const api = async (method: string, params?: object) => {
     if (method === 'getUpdates') {
       await settle(2); // the real request waits for messages; this one must not spin
+      if (link.down && !link.only) throw new Error('getUpdates: ECONNRESET');
       const outcome = polled.shift();
       if (outcome instanceof Error) throw outcome;
       return outcome || [];
@@ -72,6 +83,8 @@ function setup(t: test.TestContext, { publicUrl = 'https://agents.example.com', 
     calls.push({ method, params } as { method: string; params: Params });
     if (method === 'getMe' && greeted.length) throw greeted.shift();
     if (method === 'sendMessage') {
+      if (link.down && (!link.only || (params as Params).text.includes(link.only))) throw noAnswer();
+      if (link.later && (params as Params).text.includes(link.later)) throw refusal(429, { retryAfter: 0.005 });
       if (refuse) throw refusal(refuse);
       const failure = pending.shift();
       if (failure) throw failure;
@@ -462,6 +475,281 @@ test('what waits in the queue is not sent to somebody who has left meanwhile', a
   bot.notify('777', { text: 'второе' } as News);
   store.remove('777'); // /stop while Telegram cannot be reached
   await settle();
+  assert.deepEqual(delivered, []);
+});
+
+// ---- what a person missed while Telegram could not be reached ---------------------------------------
+
+/** What a person missed, as the notifier words it (relay/notifier.ts `catchUp`): a piece of news of their whole town. */
+const MISSED: News = { text: '🔌 Не было связи с Telegram 12 мин. Что было за это время:\n\n✅ shop: ход закончен', agent: null, reply: false, direct: false };
+/** A piece of news of the whole town that is no part of that. */
+const LIFTED: News = { text: '🟢 Пятичасовой лимит сброшен: можно продолжать', agent: null, reply: false, direct: false };
+/** A piece of news about an agent. */
+const about = (agent: string, text: string, direct = false): News => ({ text, agent, reply: false, direct });
+/** The lines of the log that say a message was given up. */
+const givenUp = (errors: Spied) => errors.mock.calls.filter(call => /сообщение не отправлено/.test(String(call.arguments[0]))).length;
+/** Waits until the bot says a person is owed a word on what they missed, and can be given it: the silence it names. */
+async function owedGap(bot: ReturnType<typeof setup>['bot'], userId = '777') {
+  const gaps: Array<{ since: number; until: number }> = [];
+  await until(() => {
+    const gap = bot.gapOf(userId, Date.now());
+    if (gap) gaps.push(gap);
+    return gaps.length > 0;
+  }, 'the person is owed a word on what they missed');
+  return gaps[0];
+}
+
+test('a short break loses nothing: what was said in it goes out late, and the silence is over without a word', async t => {
+  const link = { down: true };
+  const began = Date.now();
+  const { bot, store, delivered, started } = setup(t, { link });
+  started();
+  bot.notify('777', about('session-1', '✅ shop: ход закончен'));
+  await until(() => store.get('777')!.silentSince !== undefined, 'the bot remembers since when it does not get through');
+  const since = store.get('777')!.silentSince!;
+  assert.ok(since >= began && since <= Date.now(), `${since}: the moment the message was said`);
+  assert.equal(bot.gapOf('777', Date.now()), null, 'nothing is lost yet: the message waits');
+
+  link.down = false;
+  await until(() => delivered.length === 1, 'the notification delivered, late');
+  await until(() => store.get('777')!.silentSince === undefined, 'the silence over');
+  assert.equal(bot.gapOf('777', Date.now()), null, 'nothing to tell: it has all gone out');
+  assert.deepEqual(delivered, ['✅ shop: ход закончен']);
+});
+
+test('a silence in which nothing was lost is over as well when what waited is not wanted any more', async t => {
+  const link = { down: true };
+  const { bot, store, delivered, started } = setup(t, { link });
+  started();
+  bot.notify('777', about('session-1', '✅ shop: ход закончен'));
+  await until(() => store.get('777')!.silentSince !== undefined, 'the silence begun');
+  store.update('777', { notify: false });
+  await until(() => store.get('777')!.silentSince === undefined, 'the silence over');
+  assert.deepEqual(delivered, []);
+});
+
+test('what has reached the person late is not among what they missed: a message that is lost after it begins a silence of its own', async t => {
+  const link: { down: boolean; only?: string } = { down: true };
+  const { bot, store, delivered, started } = setup(t, { link, pace: { ...PACE, keepMs: 300 } });
+  started();
+  const errors = t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  await bot.start();
+  bot.notify('777', about('session-1', 'первое'));
+  await until(() => store.get('777')!.silentSince !== undefined, 'the silence begun');
+  const first = store.get('777')!.silentSince!;
+  await settle(40);
+  bot.notify('777', about('session-2', 'второе'));
+
+  // Telegram answers again, but not for the second message: the first goes out, the second is given up
+  link.only = 'второе';
+  await until(() => delivered.length === 1, 'the first message delivered, late');
+  await until(() => givenUp(errors) === 1, 'the second given up');
+  link.down = false;
+  const { since } = await owedGap(bot);
+  assert.ok(since >= first + 30, `${since - first} ms after the first silence began: the person missed what was said from the second message on`);
+  assert.deepEqual(delivered, ['первое']);
+});
+
+test('a message is given up: the person is owed what they missed, and is given it when Telegram answers again', async t => {
+  const link = { down: false };
+  const { bot, store, delivered, started } = setup(t, { link, pace: { ...PACE, keepMs: 300 } });
+  started();
+  const errors = t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  await bot.start();
+  const began = Date.now();
+  link.down = true;
+  bot.notify('777', about('session-1', '✅ shop: ход закончен'));
+  await until(() => givenUp(errors) === 1, 'the notification given up');
+  assert.equal(bot.gapOf('777', Date.now()), null, 'not while Telegram still does not answer');
+  assert.deepEqual(delivered, []);
+
+  link.down = false;
+  const { since, until: back } = await owedGap(bot);
+  assert.ok(since >= began && since <= back && back <= Date.now(), JSON.stringify({ began, since, back }));
+
+  bot.catchUp('777', [MISSED]);
+  assert.equal(bot.gapOf('777', Date.now()), null, 'it is on its way: it is not asked for twice');
+  await until(() => delivered.length === 1, 'what they missed delivered');
+  assert.deepEqual(delivered, [MISSED.text]);
+  await until(() => store.get('777')!.silentSince === undefined, 'the silence over');
+  assert.equal(bot.gapOf('777', Date.now()), null);
+});
+
+test('once something is lost, what is said of the agents is kept for that word: nothing of that time reaches the person twice', async t => {
+  // (a bot before this one could not get through to the person: what it had still to say went with it)
+  const { bot, store, delivered, say } = setup(t, { silentSince: Date.now() - 5000 });
+  bot.notify('777', about('session-1', '✅ shop: ход закончен'));
+  bot.notify('777', LIFTED);
+  await say('/help');
+  assert.deepEqual(delivered.map(text => text.split(/[:—]/)[0].trim()), ['🟢 Пятичасовой лимит сброшен', '/code'], 'news of the whole town and answers go out as ever; the news of the agent is not sent');
+  assert.notEqual(bot.gapOf('777', Date.now()), null, 'the person is owed it still');
+
+  // what they missed is on its way: what is said of an agent now follows it
+  bot.catchUp('777', [MISSED]);
+  bot.notify('777', about('session-2', '❓ api: ждёт вашего ответа'));
+  await until(() => delivered.length === 4, 'what they missed, and what was said after it');
+  assert.deepEqual(delivered.slice(2), [MISSED.text, '❓ api: ждёт вашего ответа']);
+  await until(() => store.get('777')!.silentSince === undefined, 'the silence over');
+
+  // and from then on the news of the agents goes out as it is said
+  bot.notify('777', about('session-1', '✅ shop: ход закончен за 2 мин'));
+  await until(() => delivered.length === 5, 'the next piece of news');
+  assert.equal(delivered[4], '✅ shop: ход закончен за 2 мин');
+});
+
+test('the moment something is lost, what still waits to be said of the agents is taken back: it will be told with the rest', async t => {
+  const link = { down: true };
+  const { bot, store, delivered, started } = setup(t, { link, pace: { ...PACE, keepMs: 200 } });
+  started();
+  const errors = t.mock.method(console, 'error', () => {});
+  bot.notify('777', about('session-1', '✅ shop: ход закончен'));
+  bot.notify('777', about('session-2', '❓ api: ждёт вашего ответа'));
+  bot.notify('777', LIFTED);
+  await until(() => givenUp(errors) === 2, 'the first piece of news given up, and the news of the town after it');
+  await settle(30);
+  assert.equal(givenUp(errors), 2, 'the second piece of news about an agent was not tried on: it was taken back');
+  assert.deepEqual(delivered, []);
+  assert.notEqual(store.get('777')!.silentSince, undefined);
+});
+
+test('a bot that was started anew in a silence owes the person the whole of it, however short it was', t => {
+  const since = Date.now() - 2000;
+  const { bot, store, delivered } = setup(t, { silentSince: since });
+  const now = Date.now();
+  assert.deepEqual(bot.gapOf('777', now), { since, until: now }, 'what the bot before it had still to say went with it');
+  // (nothing to tell of in the person's town: the silence is simply over)
+  bot.catchUp('777', []);
+  assert.equal(store.get('777')!.silentSince, undefined);
+  assert.equal(bot.gapOf('777', Date.now()), null);
+  assert.deepEqual(delivered, []);
+});
+
+test('whoever wants no notifications is given only what answers them; whoever does not let the bot write is owed nothing', async t => {
+  const quiet = setup(t, { silentSince: Date.now() - 2000 });
+  quiet.store.update('777', { notify: false });
+  assert.notEqual(quiet.bot.gapOf('777', Date.now()), null);
+  quiet.bot.catchUp('777', [MISSED, about('session-1', '💬 shop:\nГотово.', true)]);
+  await until(() => quiet.delivered.length === 1, 'the answer to their letter');
+  assert.deepEqual(quiet.delivered, ['💬 shop:\nГотово.']);
+  await until(() => quiet.store.get('777')!.silentSince === undefined, 'the silence over');
+
+  const gone = setup(t, { silentSince: Date.now() - 2000 });
+  gone.store.update('777', { started: false });
+  assert.equal(gone.bot.gapOf('777', Date.now()), null);
+  assert.equal(gone.store.get('777')!.silentSince, undefined, 'nor will they be told of this silence when they are back');
+});
+
+test('a message Telegram refuses as wrong, while the bot gets through, leaves the person owed nothing: the news of their agents goes on', async t => {
+  const { bot, store, delivered, started } = setup(t, { outcomes: [refusal(400), null, null] });
+  started();
+  t.mock.method(console, 'error', () => {});
+  bot.notify('777', about('session-1', 'первое'));
+  bot.notify('777', about('session-2', 'второе'));
+  await until(() => delivered.length === 1, 'the second piece of news delivered');
+  assert.equal(store.get('777')!.silentSince, undefined);
+  assert.equal(bot.gapOf('777', Date.now()), null);
+  bot.notify('777', about('session-1', 'третье'));
+  await until(() => delivered.length === 2, 'the third');
+  assert.deepEqual(delivered, ['второе', 'третье']);
+});
+
+test('a message Telegram keeps putting off is given up when it is too old, and that is no silence: what waits behind it goes out', async t => {
+  const link = { down: false, later: 'первое' };
+  const { bot, store, delivered, started } = setup(t, { link, pace: { ...PACE, keepMs: 100 } });
+  started();
+  const errors = t.mock.method(console, 'error', () => {});
+  bot.notify('777', about('session-1', 'первое'));
+  bot.notify('777', about('session-2', 'второе'));
+  await until(() => givenUp(errors) === 1, 'the first piece of news given up');
+  await until(() => delivered.length === 1, 'the second delivered');
+  assert.deepEqual(delivered, ['второе']);
+  assert.equal(store.get('777')!.silentSince, undefined, 'Telegram answered all the while');
+  assert.equal(bot.gapOf('777', Date.now()), null);
+});
+
+test('a person who has left and is back as a new one is owed nothing of the silence before', async t => {
+  const { bot, store, delivered } = setup(t, { silentSince: Date.now() - 2000 });
+  store.remove('777'); // /stop
+  store.ensure('777', Date.now());
+  store.update('777', { started: true });
+  assert.equal(bot.gapOf('777', Date.now()), null);
+  bot.notify('777', about('session-1', '✅ shop: ход закончен'));
+  await until(() => delivered.length === 1, 'the news of their agent goes out as it is said');
+  assert.deepEqual(delivered, ['✅ shop: ход закончен']);
+});
+
+test('notifications that were given up or taken back have not gone to the person: what they missed is not refused for the count of their hour', async t => {
+  const link = { down: true };
+  const { bot, delivered, started } = setup(t, { link, pace: { ...PACE, keepMs: 100 } });
+  started();
+  const errors = t.mock.method(console, 'error', () => {});
+  // (as many as may go to one person in an hour)
+  for (let index = 0; index < 30; index++) bot.notify('777', about('session-1', `уведомление ${index}`));
+  await until(() => givenUp(errors) === 1, 'the first of them given up: the rest are taken back');
+  link.down = false;
+  bot.catchUp('777', [MISSED]);
+  await until(() => delivered.length === 1, 'what they missed goes out');
+  assert.deepEqual(delivered, [MISSED.text]);
+});
+
+test('the silence is counted from the moment the bot found that Telegram does not answer, where it found that before the message was said', async t => {
+  const link = { down: false };
+  const { bot, store, started } = setup(t, { link });
+  started();
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  await bot.start();
+  const before = Date.now();
+  link.down = true;
+  await until(() => bot.state === 'retrying', 'the break found by the asking for new messages');
+  const found = Date.now();
+  assert.equal(store.get('777')!.silentSince, undefined, 'nothing was said to the person yet: nothing is remembered of them');
+
+  await settle(30);
+  bot.notify('777', about('session-1', '✅ shop: ход закончен'));
+  await until(() => store.get('777')!.silentSince !== undefined, 'the message that could not be sent');
+  const since = store.get('777')!.silentSince!;
+  assert.ok(since >= before && since <= found, JSON.stringify({ before, since, found }));
+});
+
+test('a part of what the person missed that Telegram refuses as wrong is not told again and again: the rest reaches them, and their silence is over', async t => {
+  const errors = t.mock.method(console, 'error', () => {});
+  // the first part is refused, the second is taken
+  const first = setup(t, { silentSince: Date.now() - 5000, outcomes: [refusal(400), null] });
+  first.bot.catchUp('777', [MISSED, about('session-1', '💬 shop:\nГотово.', true)]);
+  await until(() => first.delivered.length === 1, 'the part Telegram takes');
+  assert.deepEqual(first.delivered, ['💬 shop:\nГотово.']);
+  await until(() => first.store.get('777')!.silentSince === undefined, 'the silence over');
+
+  // all there was to tell is refused: it is not owed any more, or it would be tried for ever
+  const only = setup(t, { silentSince: Date.now() - 5000, outcomes: [refusal(400)] });
+  only.bot.catchUp('777', [MISSED]);
+  await until(() => givenUp(errors) === 2, 'the refusal written to the log');
+  await until(() => only.store.get('777')!.silentSince === undefined, 'the silence over');
+  assert.equal(only.bot.gapOf('777', Date.now()), null);
+  assert.deepEqual(only.delivered, []);
+});
+
+test('what a person missed is told whole or told again: with a part of it given up, the rest is not sent, and they are owed all of it still', async t => {
+  const link = { down: false };
+  const since = Date.now() - 5000;
+  const { bot, delivered } = setup(t, { link, silentSince: since, pace: { ...PACE, keepMs: 200 } });
+  const errors = t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  await bot.start();
+  link.down = true;
+  // (so many turns ended that telling of them takes more than one message)
+  const long: News = { ...MISSED, text: `${MISSED.text}\n\n${Array.from({ length: 300 }, (_, index) => `✅ shop · ${index}: ход закончен`).join('\n\n')}` };
+  bot.catchUp('777', [long, about('session-1', '💬 shop:\nГотово.', true)]);
+  await until(() => givenUp(errors) === 1, 'the first part given up');
+  await settle(30);
+  assert.equal(givenUp(errors), 1, 'the other parts are not tried on: they went with the first');
+  assert.deepEqual(delivered, []);
+
+  link.down = false;
+  assert.equal((await owedGap(bot)).since, since, 'they are owed it again, from the same moment as before');
   assert.deepEqual(delivered, []);
 });
 

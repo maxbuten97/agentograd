@@ -125,6 +125,10 @@ async function main() {
   function announce(userId: string, now: number) {
     const view = hub.view(userId, now);
     if (!view.collector.online) return; // an old report says nothing about what is happening now
+    // What the person was not told while the bot could not reach Telegram comes first, and in one
+    // piece: read from their town as it stands now (the review that follows adds who waits for them).
+    const gap = bot ? bot.gapOf(userId, now) : null;
+    if (bot && gap) bot.catchUp(userId, notifier.catchUp(userId, view.agents, now, { ...gap, weather: view.weather }));
     tell(userId, notifier.review(userId, view.agents, now, { watched: hub.isWatched(userId), weather: view.weather }));
   }
 

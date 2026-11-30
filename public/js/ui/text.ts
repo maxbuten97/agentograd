@@ -375,12 +375,12 @@ export function timeText({ hour, minute }: {hour: number, minute: number}) {
 const DAY_MS = 24 * 3600e3;
 
 /**
- * A moment to come, as the town's clock will show it: "21:00" while that is still today, "ЧТ 09:00"
- * when it is another day.
- * @param then what the clock will show at that moment
+ * A moment to come, or one that has been, as the town's clock shows it: "21:00" while that is today,
+ * "ЧТ 09:00" when it is another day.
+ * @param then what the clock shows at that moment
  * @param today what it shows now (both of sim/weather.ts townClock)
- * @param aheadMs how far ahead that moment is
+ * @param apartMs how far from now that moment is
  */
-export function untilText(then: {weekday: number, hour: number, minute: number}, today: {weekday: number}, aheadMs: number) {
-  return then.weekday === today.weekday && aheadMs < DAY_MS ? timeText(then) : clockText(then);
+export function untilText(then: {weekday: number, hour: number, minute: number}, today: {weekday: number}, apartMs: number) {
+  return then.weekday === today.weekday && apartMs < DAY_MS ? timeText(then) : clockText(then);
 }

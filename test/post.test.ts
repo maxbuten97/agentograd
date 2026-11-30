@@ -351,6 +351,8 @@ describe('the bot takes letters', () => {
     const taken: Taken[] = [];
     /** what the first sendMessage requests end with, in order: an Error, or null for a message that is taken */
     const pending = [...outcomes];
+    /** how many messages Telegram has given an id to */
+    let numbered = 0;
     const api = async (method: string, params?: object) => {
       if (method === 'getUpdates') {
         await settle(2);
@@ -360,8 +362,11 @@ describe('the bot takes letters', () => {
       if (method === 'sendMessage') {
         const failure = pending.shift();
         if (failure) throw failure;
-        taken.push({ id: 101 + taken.length, ...params } as Taken);
-        return { message_id: taken.at(-1)!.id };
+        const id = 101 + numbered++;
+        // A message is among those taken once the bot has heard so: a test that sees it there may
+        // go on at once (answer it, say), and the bot has by then noted what the message was about.
+        setImmediate(() => taken.push({ id, ...params } as Taken));
+        return { message_id: id };
       }
       return method === 'getMe' ? { username: 'test_bot' } : true;
     };

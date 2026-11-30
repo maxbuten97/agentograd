@@ -14,7 +14,7 @@ const T = 1800000000000;
 
 const FACT_FIELDS = [
   'id', 'role', 'parentId', 'title', 'agentType', 'finished', 'project', 'branch', 'model', 'entrypoint',
-  'phase', 'ended', 'endId', 'error', 'limit', 'activity', 'pending', 'apiRetry', 'lastEventAt', 'turnStartedAt', 'recent', 'turn', 'report',
+  'phase', 'ended', 'endId', 'endedAt', 'error', 'limit', 'activity', 'pending', 'apiRetry', 'lastEventAt', 'turnStartedAt', 'recent', 'turn', 'report',
   'takesLetters', 'letter', 'answer', 'asksHere', 'question',
 ];
 const ACTIVITY_FIELDS = ['id', 'kind', 'tool', 'detail', 'detailType', 'at', 'failed'];
@@ -52,6 +52,7 @@ const sheet = (overrides: Record<string, unknown> = {}) => ({
   phase: 'tool',
   ended: null,
   endId: null,
+  endedAt: null,
   error: null,
   limit: null,
   activity: call({ kind: 'ask', tool: 'AskUserQuestion', detail: 'Which database?', detailType: 'text', at: T - 4000 }),
@@ -79,19 +80,19 @@ const sheet = (overrides: Record<string, unknown> = {}) => ({
 
 /** An agent whose turn ran to its end, with the gist of its report (sent when the person asked for that). */
 const reported = (report: unknown, overrides: Record<string, unknown> = {}) => sheet({
-  id: 'session-9', phase: 'done', ended: 'completed', endId: 'end-9', activity: null, pending: [], apiRetry: null, report, ...overrides,
+  id: 'session-9', phase: 'done', ended: 'completed', endId: 'end-9', endedAt: T - 4000, activity: null, pending: [], apiRetry: null, report, ...overrides,
 });
 const reportOf = (report: unknown, overrides?: Record<string, unknown>) => clean([reported(report, overrides)])![0].report;
 
 /** An agent whose turn a limit of the account broke off (server/limit.ts). */
 const limited = (limit: unknown, overrides: Record<string, unknown> = {}) => sheet({
-  id: 'session-8', phase: 'done', ended: 'error', endId: 'end-8', error: 'rate_limit', activity: null, pending: [], apiRetry: null, limit, ...overrides,
+  id: 'session-8', phase: 'done', ended: 'error', endId: 'end-8', endedAt: T - 4000, error: 'rate_limit', activity: null, pending: [], apiRetry: null, limit, ...overrides,
 });
 const limitOf = (limit: unknown, overrides?: Record<string, unknown>, shift = 0) => clean([limited(limit, overrides)], shift)![0].limit;
 
 const helper = (overrides: Record<string, unknown> = {}) => sheet({
   id: 'session-1/agent-7', role: 'sub', parentId: 'session-1', title: 'Look for usages', agentType: 'Explore', finished: true,
-  phase: 'done', ended: 'completed', endId: 'end-of-helper', activity: null, pending: [], apiRetry: null, turnStartedAt: null, recent: [], ...overrides,
+  phase: 'done', ended: 'completed', endId: 'end-of-helper', endedAt: T - 4000, activity: null, pending: [], apiRetry: null, turnStartedAt: null, recent: [], ...overrides,
 });
 
 const clean = (sheets: unknown, shift = 0) => cleanFacts(wire(sheets), shift);
@@ -180,6 +181,8 @@ function assertSheetShape(cleaned: Fact) {
   assert.ok(cleaned.ended === null || ENDINGS.includes(cleaned.ended), 'ended');
   assert.ok(Number.isFinite(cleaned.lastEventAt), 'lastEventAt');
   assert.ok(momentOrNull(cleaned.turnStartedAt), 'turnStartedAt');
+  assert.ok(momentOrNull(cleaned.endedAt), 'endedAt');
+  if (cleaned.endedAt !== null) assert.equal(cleaned.phase, 'done', 'a turn that is not over has no moment it ended at');
   if (cleaned.activity !== null) assertActivityShape(cleaned.activity, 'activity');
   assert.ok(Array.isArray(cleaned.pending), 'pending');
   assert.ok(Array.isArray(cleaned.recent), 'recent');
@@ -211,7 +214,7 @@ describe('cleanFacts: the payload', () => {
       helper(),
       sheet({ id: 'session-2', phase: 'done', ended: 'error', error: 'rate_limit', activity: null, pending: [], apiRetry: null }),
       sheet({ id: 'session-3', phase: 'thinking', title: null, project: null, branch: null, model: null, entrypoint: null, activity: null, pending: [], apiRetry: null, turnStartedAt: null, recent: [] }),
-      helper({ id: 'session-3/agent-1', parentId: 'session-3', finished: false, phase: 'unknown', ended: null, endId: null }),
+      helper({ id: 'session-3/agent-1', parentId: 'session-3', finished: false, phase: 'unknown', ended: null, endId: null, endedAt: null }),
       reported('Починил форму входа: пароль больше не теряется.\n• login.js\n• 12 тестов зелёные'),
       limited({ kind: 'hours', resetsAt: T + 3600e3 }),
       limited({ kind: 'model', resetsAt: null }, { id: 'session-8/agent-1', role: 'sub', parentId: 'session-8' }),
@@ -598,8 +601,22 @@ describe('cleanFacts: clocks', () => {
   });
 
   test('nothing else is changed by the shift', () => {
-    const strip = (cleaned: ReturnType<typeof clean>) => JSON.parse(JSON.stringify(cleaned, (key, value) => (['at', 'lastEventAt', 'turnStartedAt'].includes(key) ? undefined : value)));
+    const strip = (cleaned: ReturnType<typeof clean>) => JSON.parse(JSON.stringify(cleaned, (key, value) => (['at', 'lastEventAt', 'turnStartedAt', 'endedAt'].includes(key) ? undefined : value)));
     assert.deepEqual(strip(clean([stamped(), helper()], 98765)), strip(clean([stamped(), helper()], 0)));
+  });
+
+  test('the moment a turn ended at is moved like the others, and is said of a turn that is over alone', () => {
+    const over = { phase: 'done', ended: 'completed', endId: 'end-1' };
+    for (const shift of [0, 5000, -86400e3]) {
+      assert.equal(cleanOne({ ...over, endedAt: T + 150 }, shift).endedAt, T + 150 + shift, `shift ${shift}`);
+    }
+    for (const phase of ['tool', 'thinking', 'unknown']) assert.equal(cleanOne({ phase, endedAt: T + 150 }).endedAt, null, `a turn that is ${phase}`);
+    // (a collector of an earlier version does not say it; and what is no moment is not known either)
+    for (const endedAt of [undefined, null, 0, -5, String(T), '2027-01-15', true, [T], {}]) {
+      const cleaned = cleanOne({ ...over, endedAt });
+      assert.equal(cleaned.endedAt, null, `endedAt = ${JSON.stringify(endedAt)}`);
+      assertSheetShape(cleaned);
+    }
   });
 
   test('a shift with a fraction moves the timestamps by that much, to the millisecond', () => {

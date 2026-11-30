@@ -3,8 +3,11 @@
  * Agent activity is never written to disk. (Beside this, the relay writes down which of the bot's
  * latest messages was about which session, by their names alone: relay/threads.ts.)
  *
- *   <dataDir>/users.json   { "<telegram user id>": { generation, notify, started, createdAt } }
+ *   <dataDir>/users.json   { "<telegram user id>": { generation, notify, started, createdAt, silentSince? } }
  *   <dataDir>/secret.key   key that signs collector codes
+ *
+ * `silentSince` stands only while the bot cannot get through to the person, or could not and has
+ * not told them yet what they missed: the moment that began, and nothing of what was missed.
  *
  * Of a person who has removed themself (/stop in the bot) nothing is kept: their entry goes whole,
  * the id with it. The code they had stays void all the same, should they come back: see `firstGeneration`.
@@ -29,6 +32,12 @@ interface User {
   /** whether they have started the bot (it may write to nobody else) */
   started: boolean;
   createdAt: number;
+  /**
+   * since when what the bot says may not have reached them: Telegram could not be reached from here
+   * (relay/bot.ts). It stands until they have been told what they missed; there is none while the
+   * bot gets through to them
+   */
+  silentSince?: number;
 }
 
 /** What of a person is set from outside; the rest is the store's own to keep. */
@@ -76,10 +85,15 @@ class Store {
     if (!isRecord(parsed)) throw new Error(`${this.file}: ожидается список пользователей, а не ${JSON.stringify(parsed).slice(0, 40)}`);
     for (const [id, user] of Object.entries(parsed)) {
       if (!/^\d+$/.test(id) || !isRecord(user) || !isGeneration(user.generation)
-        || typeof user.notify !== 'boolean' || typeof user.started !== 'boolean' || !isNumber(user.createdAt)) {
+        || typeof user.notify !== 'boolean' || typeof user.started !== 'boolean' || !isNumber(user.createdAt)
+        || !(user.silentSince === undefined || isNumber(user.silentSince))) {
         throw new Error(`${this.file}: запись "${id}" не похожа на пользователя`);
       }
-      this.users.set(id, { generation: user.generation, notify: user.notify, started: user.started, createdAt: user.createdAt });
+      this.users.set(id, {
+        generation: user.generation, notify: user.notify, started: user.started, createdAt: user.createdAt,
+        // (kept only while it stands: a person the bot gets through to has no such moment)
+        ...(user.silentSince === undefined ? {} : { silentSince: user.silentSince }),
+      });
     }
   }
 
@@ -142,6 +156,28 @@ class Store {
     user.generation += 1;
     this.scheduleSave();
     return user;
+  }
+
+  /**
+   * The bot could not get through to a person at `since`. Remembered as the moment their silence
+   * began, unless an earlier one is remembered already: a break is one, however many times it was met.
+   * @returns the person; null for somebody unknown
+   */
+  silent(userId: string, since: number) {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    if (user.silentSince !== undefined && user.silentSince <= since) return user;
+    user.silentSince = since;
+    this.scheduleSave();
+    return user;
+  }
+
+  /** The person has been told what they missed, or missed nothing: their silence is over. */
+  heard(userId: string) {
+    const user = this.users.get(userId);
+    if (!user || user.silentSince === undefined) return;
+    delete user.silentSince;
+    this.scheduleSave();
   }
 
   /** Removes a person, whole: nothing of them is kept. (What becomes of the code they had: see `ensure`.) */

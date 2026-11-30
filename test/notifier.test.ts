@@ -10,7 +10,8 @@ import { inWords } from '../testkit/words.ts';
 import { createNotifier } from '../relay/notifier.ts';
 import { loadTown } from '../relay/town.ts';
 import { cleanFacts } from '../relay/sanitize.ts';
-import type { Activity, Ending, Fact, Kind } from '../types/facts.ts';
+import type { News } from '../relay/notifier.ts';
+import type { Activity, Ending, Fact, Kind, Question, Weather } from '../types/facts.ts';
 
 const T0 = 1800000000000;
 const SEC = 1000;
@@ -51,6 +52,7 @@ const sheet = (overrides: Partial<Fact> = {}) => ({
   entrypoint: 'cli',
   phase: 'thinking',
   ended: null,
+  endedAt: null,
   error: null,
   activity: null,
   pending: [] as Activity[],
@@ -69,8 +71,8 @@ const calling = (calls: Activity[], overrides: Partial<Fact> = {}) => sheet({
   phase: 'tool', pending: calls, activity: calls[calls.length - 1], recent: calls, lastEventAt: Math.max(...calls.map(item => item.at)), ...overrides,
 });
 
-/** The turn is over. */
-const ended = (how: Ending, lastEventAt: number, overrides: Partial<Fact> = {}) => sheet({ phase: 'done', ended: how, lastEventAt, ...overrides });
+/** The turn is over: it ended with the last entry of the session, unless said otherwise. */
+const ended = (how: Ending, lastEventAt: number, overrides: Partial<Fact> = {}) => sheet({ phase: 'done', ended: how, endedAt: lastEventAt, lastEventAt, ...overrides });
 
 const helperOf = (parentId: string, finished: boolean, lastEventAt: number) => sheet({
   id: `${parentId}/agent-7`, role: 'sub', parentId, finished, title: 'Look for usages', agentType: 'Explore',
@@ -577,5 +579,192 @@ describe('notifier: fact sheets from a hostile collector, as the sanitizer lets 
       const escaped = message.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       assert.ok(escaped.length <= 4096, `a message of ${escaped.length} characters`);
     }
+  });
+});
+
+describe('notifier: what a person missed while the bot could not reach Telegram', () => {
+  /** The notifier as the relay has it: its news whole, with whom each piece is about. */
+  const whole = () => createNotifier({ ...deps, minTurnMs: MIN_TURN_MS });
+  const textsOf = (news: News[]) => news.map(one => one.text);
+  /** The weather of a city whose clock is seven hours ahead of UTC: T0 is three in the afternoon of a Friday there. */
+  const CITY: Weather = { sky: 'clear', force: 0, tempC: 3, windKmh: 0, windFrom: 0, cloud: 0, snowCm: 0, south: false, sun: null, offsetMin: 7 * 60, at: T0 };
+
+  // The break of these tests: the bot stopped getting through ten minutes after T0, got through
+  // again at fifty-five, and the person's town is looked at on the hour.
+  const SINCE = T0 + 10 * MIN;
+  const UNTIL = T0 + 55 * MIN;
+  const NOW = T0 + 60 * MIN;
+  const gap = { since: SINCE, until: UNTIL };
+
+  /** A turn of seventeen minutes that ran to its end a quarter of an hour into the break. */
+  const finished = (overrides: Partial<Fact> = {}) => ended('completed', T0 + 25 * MIN, { turnStartedAt: T0 + 8 * MIN, endId: 'end-1', ...overrides });
+  const broken = (overrides: Partial<Fact> = {}) => ended('error', T0 + 40 * MIN, { id: 'session-2', project: 'api', title: null, endId: 'end-2', ...overrides });
+
+  test('the turns that ended in the break are told of in one piece of news of the whole town, under a line that says when the bot was cut off', () => {
+    const news = whole().catchUp('u1', [finished(), broken()], NOW, { ...gap, weather: CITY });
+    assert.deepEqual(news, [{
+      text: [
+        '🔌 Не было связи с Telegram с 15:10 до 15:55. Что было за это время:',
+        '✅ shop: ход закончен в 15:25, шёл 17 мин\nFix the login form',
+        '⚠️ api: ход прерван ошибкой API в 15:40',
+      ].join('\n\n'),
+      agent: null, reply: false, direct: false,
+    }]);
+  });
+
+  test('where the clock of the person\'s city is not known, it says how long instead of when', () => {
+    const news = whole().catchUp('u1', [finished(), broken()], NOW, gap);
+    assert.deepEqual(textsOf(news), [[
+      '🔌 Не было связи с Telegram 45 мин. Что было за это время:',
+      '✅ shop: ход закончен 35 мин назад, шёл 17 мин\nFix the login form',
+      '⚠️ api: ход прерван ошибкой API 20 мин назад',
+    ].join('\n\n')]);
+  });
+
+  test('a break that began on another day is told with the day of the week', () => {
+    const since = NOW - 26 * 60 * MIN;
+    const late = finished({ lastEventAt: NOW - 20 * 60 * MIN, endedAt: NOW - 20 * 60 * MIN, turnStartedAt: null });
+    const news = whole().catchUp('u1', [late], NOW, { since, until: UNTIL, weather: CITY });
+    assert.deepEqual(textsOf(news), ['🔌 Не было связи с Telegram с чт 14:00 до 15:55. Что было за это время:\n\n✅ shop: ход закончен в чт 20:00\nFix the login form']);
+  });
+
+  test('what the turn did is said with it: its counts, the title of its session, the gist of its report', () => {
+    const told = finished({ turn: { calls: 12, failed: 1, files: 3 }, report: 'Починил форму входа.\n• login.ts' });
+    assert.deepEqual(textsOf(whole().catchUp('u1', [told], NOW, gap)), [
+      '🔌 Не было связи с Telegram 45 мин. Что было за это время:\n\n✅ shop: ход закончен 35 мин назад, шёл 17 мин\nДействий: 12 · файлов: 3 · ошибок: 1\nFix the login form\n\nПочинил форму входа.\n• login.ts',
+    ]);
+    // (a turn whose beginning was not read has no known length, and its counts are of the part that was read)
+    const midway = finished({ turnStartedAt: null, turn: { calls: 4, failed: 0, files: 1 } });
+    assert.deepEqual(textsOf(whole().catchUp('u1', [midway], NOW, gap)), [
+      '🔌 Не было связи с Telegram 45 мин. Что было за это время:\n\n✅ shop: ход закончен 35 мин назад\nFix the login form',
+    ]);
+  });
+
+  test('nothing is told of what did not end in the break: a turn that ended before it, one that runs, one the person stopped, one too short to be news', () => {
+    const sheets = [
+      finished({ id: 'before', lastEventAt: SINCE - 20 * SEC, endedAt: SINCE - 20 * SEC, turnStartedAt: T0 }),
+      thinking(T0 + 59 * MIN, { id: 'running' }),
+      ended('interrupted', T0 + 30 * MIN, { id: 'stopped' }),
+      finished({ id: 'short', turnStartedAt: T0 + 25 * MIN - 20 * SEC }),
+    ];
+    assert.deepEqual(whole().catchUp('u1', sheets, NOW, gap), []);
+  });
+
+  test('an idle session that was only written to in the break is not taken for one whose turn ended then; nor is a sheet that does not say when its turn ended', () => {
+    // (a notification the harness hands an idle session is an entry of its transcript, and no end of a turn)
+    const touched = finished({ id: 'touched', endedAt: T0 - 5 * 60 * MIN, lastEventAt: T0 + 30 * MIN });
+    // (the sheet of a collector of an earlier version)
+    const silent = finished({ id: 'earlier', endedAt: null });
+    const toCome = finished({ id: 'to-come', endedAt: NOW + MIN, lastEventAt: NOW + MIN });
+    assert.deepEqual(whole().catchUp('u1', [touched, silent, toCome], NOW, gap), []);
+  });
+
+  test('a turn that ended a moment before the break is told of: a moment of a sheet is not the same to the second from one report to the next', () => {
+    const justBefore = finished({ lastEventAt: SINCE - 5 * SEC, endedAt: SINCE - 5 * SEC, turnStartedAt: T0 });
+    assert.equal(whole().catchUp('u1', [justBefore], NOW, gap).length, 1);
+  });
+
+  test('the answer to a letter of the person comes as the piece of news it always is, after the line about the break', () => {
+    const answered = finished({ letter: 'letter-1', answer: 'Готово: тесты зелёные.', takesLetters: true });
+    assert.deepEqual(whole().catchUp('u1', [answered], NOW, gap), [
+      { text: '🔌 Не было связи с Telegram 45 мин.', agent: null, reply: false, direct: false },
+      { text: '💬 shop:\nГотово: тесты зелёные.', agent: 'session-1', reply: true, direct: true },
+    ]);
+  });
+
+  test('a limit the turns ran into is told of once, however many of them it broke off, and is remembered as told', () => {
+    const limit = { kind: 'hours' as const, resetsAt: NOW + 2 * 60 * MIN };
+    const notifier = whole();
+    const held = [broken({ id: 'session-1', project: 'shop', error: 'rate_limit', limit }), broken({ error: 'rate_limit', limit })];
+    assert.deepEqual(textsOf(notifier.catchUp('u1', held, NOW, gap)), ['🔌 Не было связи с Telegram 45 мин. Что было за это время:\n\n⏳ shop: ход остановлен — исчерпан пятичасовой лимит\nСброс через 2 ч.']);
+    assert.deepEqual(notifier.review('u1', held, NOW + SEC, unwatched), [], 'the review that follows does not tell of it again');
+    assert.deepEqual(notifier.due(limit.resetsAt + SEC).map(([userId, lifted]) => [userId, textsOf(lifted)]), [['u1', ['🟢 Пятичасовой лимит сброшен: можно продолжать']]]);
+  });
+
+  test('the review that follows has nothing to add to it, and the next turn is told of as every turn is', () => {
+    // a relay that was started anew in the break: it saw nothing of the turn
+    const fresh = whole();
+    assert.deepEqual(fresh.review('u1', [finished()], NOW - SEC, unwatched), []);
+    assert.equal(fresh.catchUp('u1', [finished()], NOW, gap).length, 1);
+    assert.deepEqual(fresh.review('u1', [finished()], NOW + SEC, unwatched), []);
+    assert.deepEqual(fresh.review('u1', [thinking(NOW + MIN, { turnStartedAt: NOW + MIN })], NOW + MIN + SEC, unwatched), []);
+    const next = ended('completed', NOW + 3 * MIN, { turnStartedAt: NOW + MIN, endId: 'end-9' });
+    assert.deepEqual(textsOf(fresh.review('u1', [next], NOW + 3 * MIN + SEC, unwatched)), ['✅ shop: ход закончен за 2 мин\nFix the login form']);
+
+    // a relay that went on running: it told of the end as it came, into the break
+    const same = whole();
+    assert.deepEqual(same.review('u1', [thinking(T0 + 9 * MIN, { turnStartedAt: T0 + 8 * MIN })], T0 + 9 * MIN, unwatched), []);
+    assert.equal(same.review('u1', [finished()], T0 + 25 * MIN + SEC, unwatched).length, 1, 'said when the turn ended: it did not reach the person');
+    assert.equal(same.catchUp('u1', [finished()], NOW, gap).length, 1);
+    assert.deepEqual(same.review('u1', [finished()], NOW + SEC, unwatched), []);
+  });
+
+  test('a turn that ends in the very report the bot gets through with is told of once: by this, not by the review as well', () => {
+    const notifier = whole();
+    assert.deepEqual(notifier.review('u1', [thinking(T0 + 9 * MIN, { turnStartedAt: T0 + 8 * MIN })], T0 + 9 * MIN, unwatched), []);
+    const justNow = finished({ lastEventAt: NOW - SEC, endedAt: NOW - SEC });
+    assert.equal(notifier.catchUp('u1', [justNow], NOW, gap).length, 1);
+    assert.deepEqual(notifier.review('u1', [justNow], NOW, unwatched), []);
+  });
+
+  test('whoever waits for the person was told so into the break: it is forgotten that they were, and the review that follows says it', () => {
+    const notifier = whole();
+    const asking = calling([call('ask', 'AskUserQuestion', T0 + 50 * MIN, 'Which database should I use?')]);
+    assert.equal(notifier.review('u1', [asking], T0 + 50 * MIN + SEC, unwatched).length, 1, 'said into the break');
+    assert.deepEqual(notifier.review('u1', [asking], T0 + 54 * MIN, unwatched), [], 'and not repeated by itself');
+
+    assert.deepEqual(notifier.catchUp('u1', [asking], NOW, gap), [], 'no line about the break for this alone');
+    assert.deepEqual(textsOf(notifier.review('u1', [asking], NOW, unwatched)), ['❓ shop: ждёт вашего ответа\nWhich database should I use?']);
+    assert.deepEqual(notifier.review('u1', [asking], NOW + MIN, unwatched), []);
+  });
+
+  test('what was announced before the break reached the person: it is not said again', () => {
+    const notifier = whole();
+    // (the agent has waited for a quarter of an hour; the bot was cut off for the last ten minutes of it)
+    const asking = calling([call('ask', 'AskUserQuestion', NOW - 15 * MIN, 'Which database should I use?')]);
+    assert.equal(notifier.review('u1', [asking], NOW - 15 * MIN + SEC, unwatched).length, 1);
+    assert.deepEqual(notifier.catchUp('u1', [asking], NOW, { since: NOW - 10 * MIN, until: NOW - MIN }), []);
+    assert.deepEqual(notifier.review('u1', [asking], NOW, unwatched), []);
+  });
+
+  test('a question that was put into the break with its variants is held open no more, and is put anew by the review that follows', () => {
+    const notifier = whole();
+    const question: Question = { key: 'ask-key-1', items: [{ question: 'Which database should I use?', header: null, multiSelect: false, options: [{ label: 'Postgres', description: null }, { label: 'SQLite', description: null }] }] };
+    const asking = calling([call('ask', 'AskUserQuestion', T0 + 50 * MIN, 'Which database should I use?')], { asksHere: true, question });
+    const [put] = notifier.review('u1', [asking], T0 + 50 * MIN + SEC, unwatched);
+    assert.deepEqual(put.ask, { ...question, name: 'shop' });
+
+    assert.deepEqual(notifier.catchUp('u1', [asking], NOW, gap), [{ agent: 'session-1', askOver: 'ask-key-1' }]);
+    const [again, ...rest] = notifier.review('u1', [asking], NOW, unwatched);
+    assert.deepEqual(again.ask, { ...question, name: 'shop' });
+    assert.deepEqual(rest, [], 'and the question it has just put is not taken for one that is over');
+  });
+
+  test('a question held for Telegram is put anew although the agent has waited too long to be taken for one at work: once for a break', () => {
+    const question: Question = { key: 'ask-key-2', items: [{ question: 'Выкатывать сейчас?', header: null, multiSelect: false, options: [{ label: 'Да', description: null }, { label: 'Позже', description: null }] }] };
+    // (asked forty minutes ago, in the break: the town counts such a turn as one that runs no more)
+    const asking = calling([call('ask', 'AskUserQuestion', T0 + 20 * MIN, 'Выкатывать сейчас?')], { asksHere: true, question });
+    const again = { text: '❓ shop: ждёт вашего ответа\nВыкатывать сейчас?', agent: 'session-1', reply: false, direct: false, ask: { ...question, name: 'shop' } };
+
+    // a relay that was started anew in the break: by itself it announces nothing of this agent
+    const fresh = whole();
+    assert.deepEqual(fresh.review('u1', [asking], NOW - SEC, unwatched), []);
+    assert.deepEqual(fresh.catchUp('u1', [asking], NOW, gap), [again]);
+    assert.deepEqual(fresh.review('u1', [asking], NOW + SEC, unwatched), [], 'the question it has just put is not taken for one that is over');
+    assert.deepEqual(fresh.catchUp('u1', [asking], NOW + 30 * MIN, { since: NOW + 10 * MIN }), [], 'put before the next break, it stands');
+    // (and when the agent has its answer, the buttons go as they always do)
+    assert.deepEqual(fresh.review('u1', [thinking(NOW + 31 * MIN)], NOW + 31 * MIN, unwatched), [{ agent: 'session-1', askOver: 'ask-key-2' }]);
+
+    // a relay that went on running had put it into the break: what was open of it is closed, and it is put anew
+    const same = whole();
+    assert.equal(same.review('u1', [asking], T0 + 20 * MIN + SEC, unwatched).length, 1);
+    assert.deepEqual(same.catchUp('u1', [asking], NOW, gap), [{ agent: 'session-1', askOver: 'ask-key-2' }, again]);
+  });
+
+  test('one person is told of their own town alone', () => {
+    const notifier = whole();
+    assert.deepEqual(notifier.catchUp('u2', [], NOW, gap), []);
+    assert.equal(notifier.catchUp('u1', [finished()], NOW, gap).length, 1);
+    assert.deepEqual(notifier.review('u2', [finished()], NOW + SEC, unwatched), [], 'a session first seen finished, as ever');
   });
 });

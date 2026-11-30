@@ -10,6 +10,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { standInPage, START } from '../testkit/page.ts';
 import type { StreamState } from '../types/stream.ts';
+import type { Sheet } from '../types/facts.ts';
 
 const SKY_WORDS = ['ЯСНО', 'ОБЛАЧНО', 'ПАСМУРНО', 'ТУМАН', 'ДОЖДИК', 'ДОЖДЬ', 'ЛИВЕНЬ', 'СНЕЖОК', 'СНЕГ', 'СНЕГОПАД', 'ГРОЗА'];
 
@@ -277,5 +278,23 @@ describe('the page, as a person reads it', () => {
     assert.equal(SKY_WORDS.filter(word => page.has(word, { x: 4 })).length, 1);
     page.press('KeyH');
     assert.ok(helpOf(page).text.includes(read('В ДЕМО ПОГОДА ВЫДУМАНА')));
+  });
+
+  test('the panel counts a finished turn up to the moment it ended, whatever was written to the session afterwards', async () => {
+    const page = await open({ window: WIDE });
+    // A turn of twelve minutes ended two minutes ago; a minute and a half later the harness handed
+    // the idle session a notification of a hook, and that is the last entry of its transcript.
+    const ended = START - 2 * 60e3;
+    const rested: Sheet = { ...agent('s1'), turnStartedAt: ended - 12 * 60e3, endedAt: ended, lastEventAt: START - 30e3, turn: { calls: 34, failed: 1, files: 5 } };
+    await page.tell({ agents: [rested], day: null, weather: overcast(AHEAD) });
+    page.run(2);
+    const shown = page.texts().map(entry => entry.text);
+    assert.ok(shown.some(text => text.includes(read('12 МИН · ДЕЙСТВИЙ: 34'))), shown.join(' | '));
+    assert.equal(shown.some(text => text.includes(read('13 МИН'))), false, 'the time after the turn is not counted into it');
+
+    // (a sheet that does not say when the turn ended — of a server of an earlier version — is read as before: up to its last entry)
+    await page.tell({ agents: [{ ...rested, endedAt: null }], day: null, weather: overcast(AHEAD) });
+    page.run(2);
+    assert.ok(page.texts().some(entry => entry.text.includes(read('13 МИН · ДЕЙСТВИЙ: 34'))), page.texts().map(entry => entry.text).join(' | '));
   });
 });

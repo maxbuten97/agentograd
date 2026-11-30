@@ -411,7 +411,7 @@ function standInPage() {
 
   const agent = (id: string): Sheet => ({
     id, role: 'main', parentId: null, title: 'Задача', agentType: null, finished: false, project: 'shop', branch: 'main', model: 'claude-fable-5-2', entrypoint: 'cli',
-    phase: 'done', ended: 'completed', endId: `end-${id}`, error: null, limit: null, activity: null, pending: [], apiRetry: null, lastEventAt: START - 60e3, turnStartedAt: null, recent: [], turn: { calls: 0, failed: 0, files: 0 },
+    phase: 'done', ended: 'completed', endId: `end-${id}`, endedAt: START - 60e3, error: null, limit: null, activity: null, pending: [], apiRetry: null, lastEventAt: START - 60e3, turnStartedAt: null, recent: [], turn: { calls: 0, failed: 0, files: 0 },
     report: null, letter: null, answer: null,
   });
   /** An overcast +3° in a city whose clock is `offsetMin` ahead of UTC. */

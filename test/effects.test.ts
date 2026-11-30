@@ -442,4 +442,25 @@ describe('words over the heads of the agents', () => {
     assert.ok(words > 40, `only ${words} words in five minutes of the demo`);
     assert.ok(together >= 2, 'the demo never had two words on the screen at once: the test saw nothing');
   });
+
+  test('the sheets of the demo say when a turn ended, as those of a real session do: while it is over, and not while one runs', () => {
+    const start = new Date(2026, 6, 15, 12).getTime();
+    const source = new demo.DemoSource(start);
+    let over = 0;
+    let running = 0;
+    for (let second = 0; second < 300; second += 0.5) {
+      for (const fact of source.read(start + second * 1000)) {
+        const what = `${fact.id} at second ${second}`;
+        if (fact.phase === 'done') {
+          // (nothing is written to a session of the demo after its turn: the turn ended with its last entry)
+          assert.equal(fact.endedAt, fact.lastEventAt, what);
+          over++;
+        } else {
+          assert.equal(fact.endedAt, null, what);
+          running++;
+        }
+      }
+    }
+    assert.ok(over > 100 && running > 100, `the test saw ${over} sheets of a turn that is over and ${running} of one that runs`);
+  });
 });

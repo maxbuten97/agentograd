@@ -1023,10 +1023,17 @@ describe('the bot puts a question to its person, and takes their answer', () => 
   const LIMITS = { offlineMs: 45e3, keepMs: 3600e3, maxViewersPerUser: 4, maxMachinesPerUser: 4 };
   const PACE = { gapMs: 1, retryMs: [2, 4], keepMs: 60e3, pollRetryMs: 2, pollRetryMaxMs: 8 };
 
-  /** A bot with a post and a memory of its messages; one person (777) has started it. `sent` are the messages Telegram took. */
-  function office(t: test.TestContext) {
+  /**
+   * A bot with a post and a memory of its messages; one person (777) has started it. `sent` are the messages Telegram took.
+   * @param options.silentSince a bot before this one could not get through to the person from that
+   *        moment on: this one owes them a word on what they missed
+   */
+  function office(t: test.TestContext, { silentSince = null }: { silentSince?: number | null } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentograd-asks-'));
     const store = new Store(dir);
+    store.ensure('777', Date.now());
+    store.update('777', { started: true });
+    if (silentSince !== null) store.silent('777', silentSince);
     const hub = new Hub(LIMITS);
     const threads = new Threads(dir);
     const calls: Array<{ method: string; params: Params }> = [];
@@ -1056,14 +1063,12 @@ describe('the bot puts a question to its person, and takes their answer', () => 
       threads.flush();
       fs.rmSync(dir, { recursive: true, force: true });
     });
-    store.ensure('777', Date.now());
-    store.update('777', { started: true });
     const handed = async (update: Update) => {
       await bot.handle(update);
       await bot.idle();
     };
     return {
-      bot, hub, post, calls,
+      bot, store, hub, post, calls,
       sent: () => [...taken],
       texts: () => taken.map(message => message.text),
       /** The person's computer reports its agents. */
@@ -1254,6 +1259,23 @@ describe('the bot puts a question to its person, and takes their answer', () => 
     await bot.idle();
     assert.deepEqual(sent().map(message => message.text.split('\n')[0]), ['❓ <b>shop</b> спрашивает (1 из 2): <b>Цвет</b>'], 'the part that was being sent already');
     assert.deepEqual(edits(), [{ chat_id: '777', message_id: 101, reply_markup: { inline_keyboard: [] } }]);
+  });
+
+  test('a question that is over before the person is told what they missed: the rest of it reaches them, and they are owed nothing more', async t => {
+    // (Telegram could not be reached for a while: the person is owed a word on what they missed)
+    const { bot, store, texts } = office(t, { silentSince: Date.now() - 5000 });
+    assert.notEqual(bot.gapOf('777', Date.now()), null);
+    const missed = '🔌 Не было связи с Telegram 12 мин. Что было за это время:\n\n✅ api: ход закончен';
+    bot.catchUp('777', [
+      { text: missed, agent: null, reply: false, direct: false },
+      { text: '❓ shop: ждёт вашего ответа', agent: SESSION, reply: false, direct: false, ask: { key: 'k-late-1', items: [COLOUR], name: 'shop' } },
+    ]);
+    // the question is answered in the window of the session before its turn to be sent has come
+    bot.notify('777', { agent: SESSION, askOver: 'k-late-1' });
+    await bot.idle();
+    assert.deepEqual(texts(), [missed], 'the question is not shown any more');
+    assert.equal(store.get('777')!.silentSince, undefined, 'what there was to tell has been told');
+    assert.equal(bot.gapOf('777', Date.now()), null, 'it is not told again');
   });
 
   test('a bot that takes no letters says that the agent waits, in words, as it always did', async t => {

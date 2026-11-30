@@ -51,7 +51,7 @@ import type { Book } from './turnBook.ts';
 import type { Notes } from './turnReport.ts';
 
 /** How a turn ended: see `end` of createState. */
-type End = {how: Ending, error: string|null, id: string|null, limit: Limit|null};
+type End = {how: Ending, error: string|null, id: string|null, at: number, limit: Limit|null};
 
 /** A prompt the model has not taken up yet: see `prompt` of createState. */
 type Prompt = {at: number, letter: string|null};
@@ -116,6 +116,7 @@ function createState(): State {
      *   how    'completed' | 'interrupted' | 'error'
      *   error  what the harness calls the error that broke the turn off
      *   id     a short name of the entry that ended the turn: tells one end of a turn from another
+     *   at     the time of that entry: when the turn was over
      *   limit  the limit of the account the turn ran into (server/limit.ts), when that is what broke it off
      */
     end: null,
@@ -214,7 +215,7 @@ function finishTurn(state: State, entry: Entry, at: number, how: Ending, error: 
   state.idleBefore = null;
   const mark = text(entry.uuid) || text(entry.timestamp);
   state.phase = 'done';
-  state.end = { how, error, id: mark ? callId(mark) : null, limit: how === 'error' ? limitOf(entry) : null };
+  state.end = { how, error, id: mark ? callId(mark) : null, at, limit: how === 'error' ? limitOf(entry) : null };
   state.pending.clear();
   state.apiRetry = null;
   state.told = conclude(state.told, how === 'completed');
@@ -419,6 +420,8 @@ function toFact(state: State, identity: Identity): Sheet {
     error: end ? end.error : null,
     /** which end of a turn this is, while the turn is over: the same value means the same end */
     endId: end ? end.id : null,
+    /** when the turn came to that end (the last entry of the transcript may be later: an idle session is written to as well) */
+    endedAt: end ? end.at : null,
     /**
      * The limit of the account that broke the turn off, while that turn is the last one:
      * { kind, resetsAt } of server/limit.ts. Whether it still holds is a question of what time it is.

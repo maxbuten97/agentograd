@@ -336,8 +336,9 @@ export class Hud {
     // line 4: the score of the turn while it is fresh, otherwise the title of the session
     const { mode } = actor.intent;
     const fresh = ['work', 'attention', 'supervise', 'break'].includes(mode);
-    // (a turn that runs has run until now; one that is over, until its last entry)
-    const until = mode === 'work' || mode === 'attention' ? model.now : fact.lastEventAt;
+    // (a turn that runs has run until now; one that is over, until it ended: until the last entry of
+    // the session, where an earlier version's sheet does not say when that was)
+    const until = mode === 'work' || mode === 'attention' ? model.now : fact.endedAt || fact.lastEventAt;
     const scores = fresh && actor.kind === 'agent' ? turnScore(fact, until) : [];
     // the fullest wording the panel has room for: a narrow one keeps the counts and drops the labels around them
     const score = scores.find(wording => textWidth(wording) <= textW) || scores.at(-1);

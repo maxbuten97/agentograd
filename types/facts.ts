@@ -73,6 +73,12 @@ export interface Sheet extends Identity {
   error: string | null;
   /** which end of a turn this is, while the turn is over */
   endId: string | null;
+  /**
+   * when the turn came to that end; null while a turn runs, and where the sheet does not say (it was
+   * made by an earlier version of the program). Not `lastEventAt`: an idle session is written to
+   * as well (a notification the harness hands it), and that is no end of anything
+   */
+  endedAt: number | null;
   limit: Limit | null;
   activity: Activity | null;
   /** every call that has no result yet, oldest first */

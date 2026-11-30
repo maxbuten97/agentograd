@@ -177,6 +177,8 @@ function cleanFact(raw: unknown, moment: (value: unknown) => number|null): Fact|
     phase: raw.phase,
     ended: isOneOf(ENDINGS, raw.ended) ? raw.ended : null,
     endId: raw.phase === 'done' ? text(raw.endId, 40) : null,
+    // (a collector of an earlier version does not say when the turn ended: then it is not known here)
+    endedAt: raw.phase === 'done' ? moment(raw.endedAt) : null,
     error: text(raw.error, 60),
     // a limit is what broke a turn off: a sheet of a turn that runs, or ended otherwise, has none
     limit: raw.phase === 'done' && raw.ended === 'error' ? cleanLimit(raw.limit) : null,

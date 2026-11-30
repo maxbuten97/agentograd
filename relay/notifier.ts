@@ -8,6 +8,10 @@
  *   - an agent has answered a letter the person wrote to it from Telegram: its answer, whole.
  * It remembers what it has already reported, so every event is announced once.
  *
+ * What it reported while the bot could not reach Telegram did not reach the person. Once the bot gets
+ * through again, they are told what they missed, as far as their town still shows it (`catchUp`):
+ * the turns that ended meanwhile in one piece of news, and who waits for them now.
+ *
  * A piece of news is { text, agent, reply, direct, ask }:
  *   `agent`   the agent it is about (the id of its sheet), null for news of the whole town: whoever
  *             answers the message it becomes is answering that agent;
@@ -68,6 +72,8 @@ export type News = Said | AskOver;
 interface Memo {
   /** the call already announced as waiting for the person */
   attention: string|null;
+  /** when it was announced (0: nothing was) */
+  attentionAt: number;
   /** the question whose variants are waited for, and since when */
   asking: {key: string, since: number}|null;
   /** the question that was put to the person with its variants, by its key */
@@ -120,6 +126,16 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
     return known;
   }
 
+  /** What is remembered of an agent: begun here, where nothing is yet. */
+  function memoOf(memos: Known['agents'], id: string): Memo {
+    let memo = memos.get(id);
+    if (!memo) {
+      memo = { attention: null, attentionAt: 0, asking: null, asked: null, running: false, startedAt: null, seenAt: 0, ended: null };
+      memos.set(id, memo);
+    }
+    return memo;
+  }
+
   /** The town's wording as the first words of a line. */
   const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
@@ -140,6 +156,24 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
    * sheet has none (a collector sends it only when the person asked it to).
    */
   const gistOf = (fact: Fact) => (fact.report ? `\n\n${fact.report}` : '');
+
+  /**
+   * The words for a turn that ran to its end. When it ended and how long it took is worded by whoever
+   * tells of it: of a turn that has just ended no moment is said, of one told of afterwards it is.
+   * @param said.counted whether the sheet's counts are of this turn from its beginning
+   */
+  function finishedText(fact: Fact, names: ReturnType<typeof namesOf>, { when = '', took = '', counted }: {when?: string, took?: string, counted: boolean}) {
+    // (the title of the session has a line of its own, unless the name has said it already)
+    const title = fact.title && !names.saysTitle(fact) ? `\n${fact.title}` : '';
+    // (the gist is of this very end of the turn: a sheet has one only while that turn is over)
+    return `✅ ${names.of(fact)}: ход закончен${when}${took}${counted ? workOf(fact) : ''}${title}${gistOf(fact)}`;
+  }
+
+  /** The words for a turn that an error of the API broke off. @param when the moment, where one is said */
+  const brokenText = (fact: Fact, name: string, when = '') => `⚠️ ${name}: ход прерван ошибкой API${when}${fact.error ? `\n${capital(errorName(fact.error).toLowerCase())}` : ''}`;
+
+  /** The words for an answer to a letter the person wrote: what the agent wrote at the end of that turn. */
+  const answerText = (fact: Fact, name: string) => `💬 ${name}:\n${fact.answer || 'Ход закончен, текста в ответе нет.'}`;
 
   /** @param name what the agent is called (relay/names.ts) */
   function attentionText(name: string, presence: Extract<Presence, {mode: 'attention'}>) {
@@ -202,11 +236,7 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
       const name = names.of(fact);
       const helpers = agents.filter(other => other.role === 'sub' && other.parentId === fact.id);
       const presence = derivePresence(fact, helpers, now, tiers);
-      let memo = memos.get(fact.id);
-      if (!memo) {
-        memo = { attention: null, asking: null, asked: null, running: false, startedAt: null, seenAt: 0, ended: null };
-        memos.set(fact.id, memo);
-      }
+      const memo = memoOf(memos, fact.id);
 
       // The question that was put to the person with its variants is held no more on its computer: it
       // was answered (in the window of the session, or from Telegram), or the turn was stopped.
@@ -228,6 +258,7 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
           // (of a question on its way it is remembered since when: by the line above, if not before)
           if (!onItsWay || now - memo.asking!.since >= ASK_GRACE_MS) {
             memo.attention = key;
+            memo.attentionAt = now;
             memo.asking = null;
             if (ask) memo.asked = ask.key;
             messages.push({ ...about(fact, attentionText(name, presence)), ...(ask ? { ask } : {}) });
@@ -248,8 +279,9 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
         // Going quiet without an end is no news; neither is naming the same end again: what ran in
         // between was no turn (an idle session compacting its context).
         const turnEnded = fact.phase === 'done' && !(Boolean(fact.endId) && fact.endId === memo.ended);
-        // a turn of unknown beginning lasted at least as long as it was seen running
-        const lasted = fact.lastEventAt - (memo.startedAt === null ? memo.seenAt : memo.startedAt);
+        // A turn of unknown beginning lasted at least as long as it was seen running. (When it ended,
+        // the sheet says; one of an earlier version does not, and its last entry is that end just now.)
+        const lasted = (fact.endedAt || fact.lastEventAt) - (memo.startedAt === null ? memo.seenAt : memo.startedAt);
         const limit = turnEnded && fact.ended === 'error' ? limitAt(fact, now) : null;
         if (limit && !limit.lifted) {
           // A limit is one piece of news, whoever runs into it and however many times: the person
@@ -258,11 +290,11 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
           if (!(held && held.told)) messages.push(about(fact, reachedText(name, limit, now, weather)));
           keep(known.limits, limit, true);
         } else if (turnEnded && fact.ended === 'error') {
-          messages.push(about(fact, `⚠️ ${name}: ход прерван ошибкой API${fact.error ? `\n${capital(errorName(fact.error).toLowerCase())}` : ''}`));
+          messages.push(about(fact, brokenText(fact, name)));
         } else if (turnEnded && fact.ended === 'completed' && fact.letter) {
           // The turn began with a letter of the person: what the agent wrote at its end is the answer
           // to it. However short the turn was, and whether or not the town is being watched: it was asked for.
-          messages.push(about(fact, `💬 ${name}:\n${fact.answer || 'Ход закончен, текста в ответе нет.'}`, true));
+          messages.push(about(fact, answerText(fact, name), true));
         } else if (turnEnded && fact.ended === 'completed' && lasted >= minTurnMs && !watched) {
           // How long it took is said when the relay saw the turn begin. What was done is said only when,
           // besides, the sheet's counts are of that turn from its beginning: a collector that started
@@ -271,10 +303,7 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
           // (`begun`: it is known when)
           const counted = begun && fact.turnStartedAt !== null && Math.abs(fact.turnStartedAt - memo.startedAt!) <= SAME_MOMENT_MS;
           const took = begun && lasted >= 60e3 ? ` за ${duration(lasted).toLowerCase()}` : '';
-          // (the title of the session has a line of its own, unless the name has said it already)
-          const title = fact.title && !names.saysTitle(fact) ? `\n${fact.title}` : '';
-          // (the gist is of this very end of the turn: a sheet has one only while that turn is over)
-          messages.push(about(fact, `✅ ${name}: ход закончен${took}${counted ? workOf(fact) : ''}${title}${gistOf(fact)}`));
+          messages.push(about(fact, finishedText(fact, names, { took, counted })));
         }
       }
       if (!running && fact.phase === 'done') memo.ended = fact.endId;
@@ -288,6 +317,118 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
     }
     noteLimits(known, agents, now);
     return messages;
+  }
+
+  /**
+   * What a person was not told while the bot could not reach Telegram, as far as their town still
+   * shows it. Asked once the bot gets through again, with the sheets of that moment; since when it
+   * did not, the bot knows (relay/bot.ts), and from that moment on it has sent the person nothing
+   * about their agents. It is read from the sheets, not from what was said meanwhile: that is gone
+   * with the relay that said it, where the relay was started anew since.
+   *   - The turns that came to their end in that time: all in one piece of news of the whole town,
+   *     under a line that says how long the bot was cut off. Of a session only its last turn is on
+   *     its sheet: one that is at work again is not told of. (Whether the person has their town open
+   *     now makes no difference to it: they did not watch these turns end.)
+   *   - The answers to the person's own letters among those turns: each the piece of news it always is.
+   *   - Whoever waits for the person now was announced into the break, if at all: that is forgotten
+   *     here, and the review that follows announces them the way it always does.
+   *   - A question that is held for Telegram still, of an agent the review announces no more (its
+   *     turn has been silent for too long to be taken for running), is put to the person anew.
+   * @param agents the person's current fact sheets
+   * @param now relay clock, ms
+   * @param gap `since`: when the bot stopped getting through to the person; `until`: when it got
+   *        through to Telegram again (now, where that is not known); `weather`: the weather report of
+   *        their town, for the clock of their city
+   */
+  function catchUp(userId: string, agents: Fact[], now: number, { since, until = now, weather = null }: {since: number, until?: number, weather?: Weather|null}): News[] {
+    const known = memoryOf(userId);
+    const names = namesOf(agents);
+    // (a moment of a sheet is moved onto this clock anew with every report: within that much it is the same moment)
+    const from = since - SAME_MOMENT_MS;
+    const clock = (at: number) => townClock(weather, at, new Date(at));
+    const today = clock(now);
+    /** A moment that has been: the time of day in the person's city where its clock is known, else how long ago. */
+    const moment = (at: number) => (today.ofCity ? `в ${untilText(clock(at), today, now - at).toLowerCase()}` : `${duration(now - at).toLowerCase()} назад`);
+
+    /** the questions that were put into the break: they are held open no more */
+    const over: News[] = [];
+    /** what came to its end meanwhile, a paragraph each */
+    const ended: string[] = [];
+    const answers: News[] = [];
+    /** the questions that are held for the person still, and that the review will not put: each is put anew */
+    const asked: News[] = [];
+    /** the limits told of here: one is one piece of news, however many turns it broke off */
+    const reached = new Set<string>();
+
+    for (const fact of agents) {
+      if (fact.role !== 'main') continue;
+      const name = names.of(fact);
+      const helpers = agents.filter(other => other.role === 'sub' && other.parentId === fact.id);
+      const presence = derivePresence(fact, helpers, now, tiers);
+      const memo = memoOf(known.agents, fact.id);
+
+      if (presence.mode === 'attention') {
+        const key = `${presence.reason}:${presence.waitingFor.id}`;
+        // (what was announced before the break reached the person: it stands)
+        if (memo.attention === key && memo.attentionAt < from) continue;
+        if (memo.asked !== null) over.push({ agent: fact.id, askOver: memo.asked });
+        memo.attention = null;
+        memo.asking = null;
+        memo.asked = null;
+        continue;
+      }
+
+      // a turn whose helpers are still at work is not over yet
+      const running = presence.mode === 'work' || presence.mode === 'supervise';
+
+      // An agent whose question is held for Telegram waits for the person, however long ago it asked.
+      // (The town takes a turn that has been silent for long for one that runs no more, and announces
+      // nothing of it: the question is open all the same.) One that was put into the break, or by a
+      // relay that is no more, is put anew here: once for a break, not with every start of a relay.
+      // (A question of a turn that is taken for running is the review's to put: the sheet will show
+      // in a moment that the agent asks.)
+      const held = fact.question;
+      if (held && !running && !(memo.asked === held.key && memo.attentionAt < from)) {
+        if (memo.asked !== null) over.push({ agent: fact.id, askOver: memo.asked });
+        memo.asked = held.key;
+        memo.attentionAt = now;
+        asked.push({ ...about(fact, `❓ ${name}: ждёт вашего ответа\n${held.items[0].question}`), ask: { ...held, name } });
+        continue;
+      }
+
+      const endedAt = fact.endedAt;
+      // (a sheet that does not say when its turn ended tells nothing of this break; nor does one that names a moment to come)
+      if (running || fact.phase !== 'done' || endedAt === null || endedAt < from || endedAt > now + SAME_MOMENT_MS) continue;
+      // This end is told of here, or is nothing to tell: the review that follows has nothing to add.
+      memo.running = false;
+      memo.ended = fact.endId;
+      const limit = fact.ended === 'error' ? limitAt(fact, now) : null;
+      if (limit && !limit.lifted) {
+        if (!reached.has(limitKey(limit))) ended.push(reachedText(name, limit, now, weather));
+        reached.add(limitKey(limit));
+        keep(known.limits, limit, true);
+      } else if (fact.ended === 'error') {
+        ended.push(brokenText(fact, name, ` ${moment(endedAt)}`));
+      } else if (fact.ended === 'completed' && fact.letter) {
+        answers.push(about(fact, answerText(fact, name), true));
+      } else if (fact.ended === 'completed' && (fact.turnStartedAt === null || endedAt - fact.turnStartedAt >= minTurnMs)) {
+        // (a turn whose beginning was not read has no known length: it is told of, and its counts are not)
+        const lasted = fact.turnStartedAt === null ? null : endedAt - fact.turnStartedAt;
+        const took = lasted !== null && lasted >= 60e3 ? `, шёл ${duration(lasted).toLowerCase()}` : '';
+        ended.push(finishedText(fact, names, { when: ` ${moment(endedAt)}`, took, counted: lasted !== null }));
+      }
+      // (a turn the person stopped, or one too short to be news, is not told of here either)
+    }
+
+    // (with nothing that happened meanwhile there is no line about the break either: a question that
+    // waits is put as it always is)
+    if (!ended.length && !answers.length) return [...over, ...asked];
+    const back = Math.max(since, Math.min(until, now));
+    const span = today.ofCity
+      ? `с ${untilText(clock(since), today, now - since).toLowerCase()} до ${untilText(clock(back), today, now - back).toLowerCase()}`
+      : duration(back - since).toLowerCase();
+    const head = `🔌 Не было связи с Telegram ${span}.`;
+    return [...over, ofTown(ended.length ? `${head} Что было за это время:\n\n${ended.join('\n\n')}` : head), ...answers, ...asked];
   }
 
   /**
@@ -364,7 +505,7 @@ function createNotifier({ presence: reading, text: wording, weather: { townClock
     return out;
   }
 
-  return { review, due, forget: (userId: string) => memory.delete(userId) };
+  return { review, catchUp, due, forget: (userId: string) => memory.delete(userId) };
 }
 
 export { createNotifier };
