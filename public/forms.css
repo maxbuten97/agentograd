@@ -88,6 +88,11 @@
   border: 2px solid #4992ff;
   border-radius: 0;
   word-break: break-all;
+  /* As tall as the command in it takes at this width (a command is longer for a longer address of
+     the server, and for a longer code), and never less than the three lines the markup names: those
+     plus the padding and the border. A browser that does not know how keeps to three, and scrolls. */
+  field-sizing: content;
+  min-height: calc(3lh + 20px);
 }
 
 .sheet input[type="text"],

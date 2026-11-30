@@ -237,8 +237,8 @@ async function main() {
 
     if (pathname === '/api/tg/code') {
       // (the person as they stand now, the body read: see `personOf`)
-      const user = personOf(person.id);
-      if (body.rotate === true) store.update(person.id, { generation: user.generation + 1 });
+      personOf(person.id);
+      if (body.rotate === true) store.nextGeneration(person.id);
       // sending is possible only when a bot runs here and Telegram lets it write to this person
       const sent = body.send === true && bot ? await bot.sendPairing(person.id) : false;
       return sendJson(res, 200, { ...pairingOf(person.id), sent, botUsername: bot ? bot.username : null });
@@ -348,10 +348,11 @@ async function main() {
       console.log('РЕЖИМ ОТЛАДКИ: подписи входа можно подделать, поэтому сервер доступен только с этого компьютера.');
       const issuedAt = Math.floor(Date.now() / 1000);
       for (const id of [1001, 1002]) {
-        store.ensure(String(id), Date.now());
+        // (a test resident is one the data directory may have kept from an earlier start: the code is theirs as they stand now)
+        const resident = store.ensure(String(id), Date.now());
         const signIn = writeSignIn({ id, first_name: `Отладка ${id}` }, config.botToken, issuedAt);
         console.log(`  житель ${id}: ${config.publicUrl}/#tgWebAppData=${encodeURIComponent(signIn)}&tgWebAppVersion=8.0&tgWebAppPlatform=tdesktop`);
-        console.log(`    сборщик: node collector.ts --server ${config.publicUrl} --code ${codes.issue(String(id), 1)}`);
+        console.log(`    сборщик: node collector.ts --server ${config.publicUrl} --code ${codes.issue(String(id), resident.generation)}`);
       }
     } else if (config.miniAppReady) {
       console.log(`Адрес для Telegram: ${config.publicUrl}`);
